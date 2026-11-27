@@ -10,6 +10,7 @@ namespace NeneEngine::ECS
 	struct RenderSettings
 	{
 		bool useJobSystem = true;
+		bool submitAllObjects = false;
 	};
 
 	struct RenderStats

@@ -95,7 +95,7 @@ namespace NeneEngine::ECS
 		}
 	} // namespace
 
-	void RenderSystem::Render(World& world)
+	void RenderSystem::Render(World& world, std::optional<eastl::span<const Entity>> candidates)
 	{
 		NENE_PROFILE_SCOPE("RenderSystem");
 		const auto startTime = std::chrono::steady_clock::now();
@@ -148,16 +148,28 @@ namespace NeneEngine::ECS
 		const glm::mat4 projectionMatrix = activeCamera->GetProjectionMatrix();
 		const glm::mat4 viewProjectionMatrix = projectionMatrix * viewMatrix;
 
-		const VisibilityCamera visibilityCamera{viewProjectionMatrix, cameraPosition, cameraForward, activeCamera->farPlane};
+		if (!candidates)
 		{
-			NENE_PROFILE_SCOPE("Visibility Query");
-			const auto& visibility = world.GetVisibilityRegistry();
-			if (m_useJobs)
-				visibility.QueryVisible(visibilityCamera, m_visibleEntities, *m_jobs);
+			if (settings != nullptr && settings->submitAllObjects)
+			{
+				m_candidates.clear();
+				for (const Entity entity : registry.view<const MeshRendererComponent>())
+					m_candidates.push_back(entity);
+			}
 			else
-				visibility.QueryVisible(visibilityCamera, m_visibleEntities);
+			{
+				NENE_PROFILE_SCOPE("Visibility Query");
+				const VisibilityCamera visibilityCamera{viewProjectionMatrix, cameraPosition, cameraForward,
+				                                        activeCamera->farPlane};
+				const auto& visibility = world.GetVisibilityRegistry();
+				if (m_useJobs)
+					visibility.QueryVisible(visibilityCamera, m_candidates, *m_jobs);
+				else
+					visibility.QueryVisible(visibilityCamera, m_candidates);
+			}
+			candidates = eastl::span<const Entity>(m_candidates);
 		}
-		CollectDrawRecords(world);
+		CollectDrawRecords(world, *candidates);
 		BuildRenderItems(viewMatrix, projectionMatrix, viewProjectionMatrix);
 		SubmitRenderItems();
 
@@ -291,14 +303,14 @@ namespace NeneEngine::ECS
 		for (uint32_t level = 0; level < levelCount; ++level) computeLevel(level)(0, levelSize(level));
 	}
 
-	void RenderSystem::CollectDrawRecords(World& world)
+	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates)
 	{
 		NENE_PROFILE_SCOPE("Render Collect");
 		m_drawRecords.clear();
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
 
 		const auto& registry = world.GetRegistry();
-		for (const Entity entity : m_visibleEntities)
+		for (const Entity entity : candidates)
 		{
 			const uint32_t transformIndex = FindTransformIndex(entity);
 			if (transformIndex == kNoIndex) continue;
@@ -306,7 +318,7 @@ namespace NeneEngine::ECS
 			if (renderer == nullptr || !renderer->visible) continue;
 			const auto& meshRenderer = *renderer;
 
-			DrawRecord record{entity, transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
+			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
 			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
 			{
 				const RenderAssetKey key{meshRenderer.meshPath, meshRenderer.texturePath, meshRenderer.shaderPath,
@@ -357,18 +369,7 @@ namespace NeneEngine::ECS
 	void RenderSystem::SubmitRenderItems()
 	{
 		NENE_PROFILE_SCOPE("Render Submit");
-		NENE_LOG_DEBUG("RenderSystem: starting render pass");
-
-		for (uint32_t index = 0; index < m_items.size(); ++index)
-		{
-			const RenderItem& item = m_items[index];
-			m_renderer->SubmitRenderItem(item);
-
-			NENE_LOG_DEBUG("RenderSystem: submitted entity {} | primitive={} | mesh={} | material={} | shader={} | "
-			               "texture={}",
-			               ToEntityId(m_drawRecords[index].entity), static_cast<int>(item.primitiveType),
-			               item.meshId.value, item.materialId.value, item.shaderId.value, item.textureId.value);
-		}
+		m_renderer->SubmitRenderItems(m_items);
 	}
 
 	void RenderSystem::RenderColliderBounds(World& world, const glm::mat4& viewProjectionMatrix)
