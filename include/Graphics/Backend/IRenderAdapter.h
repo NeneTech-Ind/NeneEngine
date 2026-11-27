@@ -4,6 +4,7 @@
 
 #include "Graphics/Runtime/RenderTypes.h"
 
+#include <EASTL/span.h>
 #include <Windows.h>
 #include <cstdint>
 
@@ -51,8 +52,9 @@ namespace NeneEngine
 
 		virtual void BeginFrame() = 0;
 		virtual void SubmitRenderItem(const RenderItem& item) = 0;
+		// Items are copied into the current frame before this call returns.
+		virtual void SubmitRenderItems(eastl::span<const RenderItem> items);
 
-		// Debug helpers built on top of SubmitRenderItem with the DebugLine primitive; backends may override them.
 		virtual void DrawDebugLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color,
 		                           const glm::mat4& viewProjection);
 		virtual void DrawDebugAABB(const glm::vec3& min, const glm::vec3& max, const glm::vec4& color,
@@ -62,6 +64,9 @@ namespace NeneEngine
 
 		virtual void Resize(uint32_t width, uint32_t height) = 0;
 		virtual void SetClearColor(const glm::vec4& color) = 0;
+
+	  protected:
+		virtual void SubmitDebugLine(const RenderItem& item) { SubmitRenderItem(item); }
 	};
 
 } // namespace NeneEngine

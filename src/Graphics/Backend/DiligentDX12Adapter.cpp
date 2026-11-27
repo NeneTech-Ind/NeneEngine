@@ -652,6 +652,7 @@ namespace NeneEngine
 		if (m_shared && m_shared->immediateContext) m_shared->immediateContext->Flush();
 
 		m_renderQueue.clear();
+		m_debugLines.clear();
 		m_activeTarget = {};
 		m_renderTargets.clear();
 		m_swapChain.Release();
@@ -1124,6 +1125,8 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::BeginFrame()
 	{
+		m_renderQueue.clear();
+		m_debugLines.clear();
 		if (!m_swapChain || !m_shared->immediateContext) return;
 
 		ITextureView* renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
@@ -1149,14 +1152,22 @@ namespace NeneEngine
 			                          RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 		else
 			NENE_LOG_WARN("DiligentDX12Adapter: depth buffer DSV is missing");
-
-		m_renderQueue.clear();
 	}
 
 	void DiligentDX12Adapter::SubmitRenderItem(const RenderItem& item)
 	{
 		// Queueing keeps ECS submission separate from the backend draw execution in EndFrame().
 		m_renderQueue.push_back(item);
+	}
+
+	void DiligentDX12Adapter::SubmitRenderItems(eastl::span<const RenderItem> items)
+	{
+		if (!items.empty()) m_renderQueue.insert(m_renderQueue.end(), items.begin(), items.end());
+	}
+
+	void DiligentDX12Adapter::SubmitDebugLine(const RenderItem& item)
+	{
+		m_debugLines.push_back(item);
 	}
 
 	void DiligentDX12Adapter::EndFrame()
@@ -1183,6 +1194,7 @@ namespace NeneEngine
 			else
 				DrawPrimitive(item);
 		}
+		for (const auto& line : m_debugLines) DrawPrimitive(line);
 
 		if (targetIt != m_renderTargets.end())
 		{
