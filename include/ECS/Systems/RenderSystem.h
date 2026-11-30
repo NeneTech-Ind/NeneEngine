@@ -4,6 +4,7 @@
 
 #include "Core/JobSystem.h"
 #include "ECS/Entity.h"
+#include "ECS/RenderSettings.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
@@ -32,6 +33,7 @@ namespace NeneEngine::ECS
 		// An explicit list, including an empty list, overrides automatic candidate selection for this frame.
 		void Render(World& world, std::optional<eastl::span<const Entity>> candidates = std::nullopt);
 		void SetCameraEntity(Entity cameraEntity) { m_cameraEntity = cameraEntity; }
+		[[nodiscard]] const RenderStats& GetStats() const { return m_stats; }
 
 	  private:
 		struct DebugBounds
@@ -68,6 +70,7 @@ namespace NeneEngine::ECS
 		Entity m_cameraEntity = NullEntity;
 		bool m_useJobs = true;
 		bool m_reportedMissingCamera = false;
+		RenderStats m_stats;
 
 		eastl::vector<Entity> m_entities;
 		eastl::vector<const TransformComponent*> m_transforms;
@@ -80,6 +83,7 @@ namespace NeneEngine::ECS
 		eastl::vector<uint32_t> m_levelOrder;
 		eastl::vector<glm::mat4> m_worldMatrices;
 		eastl::vector<Entity> m_candidates;
+		eastl::vector<uint8_t> m_selected;
 		eastl::vector<DrawRecord> m_drawRecords;
 		eastl::vector<RenderItem> m_items;
 		eastl::vector<const ColliderComponent*> m_colliders;

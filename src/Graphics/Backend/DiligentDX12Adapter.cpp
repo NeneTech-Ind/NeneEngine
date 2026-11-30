@@ -11,6 +11,7 @@
 #include "Core/Profiler.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -391,8 +392,8 @@ namespace NeneEngine
 		}
 
 		RefCntAutoPtr<IBuffer> CreateBufferWithData(IRenderDevice& device, const char* name,
-		                                            Diligent::BIND_FLAGS bindFlags, const void* data, uint64_t sizeBytes,
-		                                            IDeviceContext* context = nullptr,
+		                                            Diligent::BIND_FLAGS bindFlags, const void* data,
+		                                            uint64_t sizeBytes, IDeviceContext* context = nullptr,
 		                                            Uint64 contextMask = BufferDesc{}.ImmediateContextMask)
 		{
 			BufferDesc bufferDesc{};
@@ -479,7 +480,8 @@ namespace NeneEngine
 			device->CreateFence(fenceDesc, &transferFence);
 			if (!transferFence)
 			{
-				NENE_LOG_WARN("DiligentDX12Adapter: could not create the transfer fence, using the graphics queue only");
+				NENE_LOG_WARN(
+				    "DiligentDX12Adapter: could not create the transfer fence, using the graphics queue only");
 				transferContext.Release();
 			}
 		}
@@ -660,6 +662,7 @@ namespace NeneEngine
 		m_debugLines.clear();
 		m_preparedDraws.clear();
 		m_submissionStats = {};
+		m_frameActive = false;
 		m_activeTarget = {};
 		m_renderTargets.clear();
 		m_swapChain.Release();
@@ -791,14 +794,14 @@ namespace NeneEngine
 			m_shared->RunOnTransferQueue(
 			    [&]()
 			    {
-				    prepared->vertexBuffer = CreateBufferWithData(
-				        *m_shared->device, "Mesh Vertex Buffer", BIND_VERTEX_BUFFER, meshData.vertices.data(),
-				        meshData.vertices.size() * sizeof(Vertex), m_shared->transferContext,
-				        kGraphicsAndTransferContexts);
-				    prepared->indexBuffer = CreateBufferWithData(
-				        *m_shared->device, "Mesh Index Buffer", BIND_INDEX_BUFFER, meshData.indices.data(),
-				        meshData.indices.size() * sizeof(uint32_t), m_shared->transferContext,
-				        kGraphicsAndTransferContexts);
+				    prepared->vertexBuffer =
+				        CreateBufferWithData(*m_shared->device, "Mesh Vertex Buffer", BIND_VERTEX_BUFFER,
+				                             meshData.vertices.data(), meshData.vertices.size() * sizeof(Vertex),
+				                             m_shared->transferContext, kGraphicsAndTransferContexts);
+				    prepared->indexBuffer =
+				        CreateBufferWithData(*m_shared->device, "Mesh Index Buffer", BIND_INDEX_BUFFER,
+				                             meshData.indices.data(), meshData.indices.size() * sizeof(uint32_t),
+				                             m_shared->transferContext, kGraphicsAndTransferContexts);
 			    });
 		}
 		if (!prepared->vertexBuffer || !prepared->indexBuffer)
@@ -1132,6 +1135,7 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::BeginFrame()
 	{
+		m_frameActive = false;
 		m_renderQueue.clear();
 		m_debugLines.clear();
 		m_preparedDraws.clear();
@@ -1161,6 +1165,7 @@ namespace NeneEngine
 			                          RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 		else
 			NENE_LOG_WARN("DiligentDX12Adapter: depth buffer DSV is missing");
+		m_frameActive = true;
 	}
 
 	void DiligentDX12Adapter::SubmitRenderItem(const RenderItem& item)
@@ -1181,7 +1186,8 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::EndFrame()
 	{
-		if (!m_shared->immediateContext || !m_swapChain) return;
+		if (!m_frameActive || !m_shared->immediateContext || !m_swapChain) return;
+		m_frameActive = false;
 
 		const auto& swapChainDesc = m_swapChain->GetDesc();
 		const auto targetIt = m_renderTargets.find(m_activeTarget.value);
@@ -1189,6 +1195,8 @@ namespace NeneEngine
 		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Width : swapChainDesc.Width;
 		const uint32_t height =
 		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Height : swapChainDesc.Height;
+		m_submissionStats.width = width;
+		m_submissionStats.height = height;
 		Viewport viewport{};
 		viewport.Width = static_cast<float>(width);
 		viewport.Height = static_cast<float>(height);
@@ -1198,8 +1206,14 @@ namespace NeneEngine
 
 		DrawState state;
 		DrawScene(state);
-		m_submissionStats = {static_cast<uint32_t>(m_renderQueue.size()), state.drawCalls, state.stateChanges};
-		for (const auto& line : m_debugLines) DrawPrimitive(line, state);
+		m_submissionStats.stateChanges = state.stateChanges;
+		for (const auto& line : m_debugLines)
+		{
+			const uint32_t previousDrawCalls = state.drawCalls;
+			DrawPrimitive(line, state);
+			m_submissionStats.debugDrawCalls += state.drawCalls - previousDrawCalls;
+		}
+		m_submissionStats.completed = true;
 
 		if (targetIt != m_renderTargets.end())
 		{
@@ -1217,10 +1231,10 @@ namespace NeneEngine
 	}
 
 	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const UploadedMesh* mesh,
-	                                       IShaderResourceBinding* shaderResourceBinding)
+	                                        IShaderResourceBinding* shaderResourceBinding)
 	{
-		if (state.drawCalls != 0 && (state.pipeline != pipeline || state.mesh != mesh ||
-		                             state.shaderResourceBinding != shaderResourceBinding))
+		if (state.drawCalls != 0 &&
+		    (state.pipeline != pipeline || state.mesh != mesh || state.shaderResourceBinding != shaderResourceBinding))
 			++state.stateChanges;
 		if (state.pipeline != pipeline) m_shared->immediateContext->SetPipelineState(pipeline);
 		state.pipeline = pipeline;
@@ -1279,6 +1293,7 @@ namespace NeneEngine
 	void DiligentDX12Adapter::PrepareSortedDraws()
 	{
 		NENE_PROFILE_SCOPE("Sort Render Packet");
+		const auto started = std::chrono::steady_clock::now();
 		m_preparedDraws.clear();
 		m_preparedDraws.reserve(m_renderQueue.size());
 		for (const auto& item : m_renderQueue)
@@ -1315,14 +1330,34 @@ namespace NeneEngine
 			first = current + 1;
 		}
 		std::sort(first, m_preparedDraws.end(), less);
+		m_submissionStats.sortingMs =
+		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 	}
 
 	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawState& state)
 	{
+		const uint32_t previousDrawCalls = state.drawCalls;
 		if (draw.mesh != nullptr)
 			DrawMesh(draw, state);
 		else
 			DrawPrimitive(*draw.item, state);
+		const uint32_t drawCalls = state.drawCalls - previousDrawCalls;
+		if (draw.item->primitiveType == PrimitiveType::DebugLine)
+		{
+			m_submissionStats.debugDrawCalls += drawCalls;
+			return;
+		}
+		if (drawCalls == 0)
+		{
+			m_submissionStats.skippedObjects += draw.item->objectCount;
+			return;
+		}
+		const float originDepth = -(draw.item->viewMatrix * draw.item->modelMatrix[3]).z;
+		const float depth = std::isfinite(originDepth) ? originDepth : (std::numeric_limits<float>::max)();
+		if (m_submissionStats.drawCalls == 0) m_submissionStats.firstDepth = depth;
+		m_submissionStats.lastDepth = depth;
+		m_submissionStats.submittedObjects += draw.item->objectCount;
+		m_submissionStats.drawCalls += drawCalls;
 	}
 
 	void DiligentDX12Adapter::DrawMesh(const PreparedDraw& draw, DrawState& state)

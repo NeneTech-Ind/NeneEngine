@@ -6,9 +6,13 @@
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
 #include "ECS/Components/CameraComponent.h"
+#include "ECS/Components/TagComponent.h"
+#include "ECS/RenderSettings.h"
 #include "ECS/Systems/CameraControllerSystem.h"
 #include "ECS/Systems/DebugDrawControlSystem.h"
 #include "ECS/World.h"
+
+#include <chrono>
 
 namespace NeneEngine
 {
@@ -17,8 +21,8 @@ namespace NeneEngine
 		Shutdown();
 	}
 
-	bool AppWindowRuntimeService::Initialize(const AppConfig& config, ECS::World& world, ECS::Entity primaryCameraEntity,
-	                                         uint32_t width, uint32_t height)
+	bool AppWindowRuntimeService::Initialize(const AppConfig& config, ECS::World& world,
+	                                         ECS::Entity primaryCameraEntity, uint32_t width, uint32_t height)
 	{
 		Shutdown();
 		m_world = &world;
@@ -48,9 +52,8 @@ namespace NeneEngine
 		const size_t secondaryWindowCount = config.windows.size() - 1;
 		m_windows.reserve(config.windows.size());
 
-		const auto secondaryCameraEntities =
-		    m_secondaryCameraFactory.CreateAdditionalWindowCameras(world, primaryCameraEntity, secondaryWindowCount,
-		                                                          width, height);
+		const auto secondaryCameraEntities = m_secondaryCameraFactory.CreateAdditionalWindowCameras(
+		    world, primaryCameraEntity, secondaryWindowCount, width, height);
 
 		const auto rollbackInitialization = [&]()
 		{
@@ -128,10 +131,11 @@ namespace NeneEngine
 		windowContext->resizeHandle =
 		    windowContext->window->OnResized().AddLambda([this, windowIndex](uint32_t newWidth, uint32_t newHeight)
 		                                                 { HandleWindowResize(windowIndex, newWidth, newHeight); });
-		windowContext->window->SetSizeMoveHandler([this](SizeMoveEvent event)
-		                                         {
-			                                         if (m_sizeMoveHandler != nullptr) (*m_sizeMoveHandler)(event);
-		                                         });
+		windowContext->window->SetSizeMoveHandler(
+		    [this](SizeMoveEvent event)
+		    {
+			    if (m_sizeMoveHandler != nullptr) (*m_sizeMoveHandler)(event);
+		    });
 
 		m_windows.push_back(std::move(*windowContext));
 		auto& storedWindowContext = m_windows.back();
@@ -274,14 +278,43 @@ namespace NeneEngine
 			if (canRender(m_windows[index])) lastRenderedIndex = index;
 		}
 
+		auto& diagnostics = m_world->GetRegistry().ctx().emplace<ECS::RenderFrameStats>();
+		++diagnostics.frameNumber;
+		diagnostics.views.clear();
+		diagnostics.views.reserve(m_windows.size());
+
 		for (size_t index = 0; index < m_windows.size(); ++index)
 		{
 			auto& windowContext = m_windows[index];
+			auto& view = diagnostics.views.emplace_back();
+			view.cameraEntity = windowContext.cameraEntity;
+			view.windowTitle = windowContext.title;
+			view.isMain = windowContext.isMain;
+			if (const auto* tag = m_world->GetComponent<ECS::TagComponent>(windowContext.cameraEntity))
+				view.cameraName = tag->name;
+			if (!windowContext.window || windowContext.window->ShouldClose())
+			{
+				view.state = ECS::RenderViewState::Closed;
+				continue;
+			}
+			if (windowContext.window->IsMinimized())
+			{
+				view.state = ECS::RenderViewState::Minimized;
+				continue;
+			}
 			if (!canRender(windowContext)) continue;
 
+			const auto renderStarted = std::chrono::steady_clock::now();
 			windowContext.renderer->BeginFrame();
 			windowContext.renderSystem->Render(*m_world);
 			windowContext.renderer->EndFrame();
+			view.renderCpuMs =
+			    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - renderStarted).count();
+			view.preparation = windowContext.renderSystem->GetStats();
+			view.submission = windowContext.renderer->GetRenderSubmissionStats();
+			view.state = !view.preparation.hasCamera ? ECS::RenderViewState::MissingCamera
+			             : view.submission.completed ? ECS::RenderViewState::Rendered
+			                                         : ECS::RenderViewState::Unavailable;
 			if (windowContext.imguiBackend) windowContext.imguiBackend->Render();
 			{
 				NENE_PROFILE_SCOPE("Present");

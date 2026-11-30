@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <format>
 #include <imgui.h>
 #include <numeric>
@@ -31,15 +32,37 @@ namespace NeneEngine
 			return sortedValues[index];
 		}
 
+		bool BeginStatsTable(const EditorContext& context, const char* id)
+		{
+			if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings))
+				return false;
+			if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
+			const float valueWidth = ImGui::CalcTextSize("0000000000.00 ms").x;
+			if (context.monospaceFont != nullptr) ImGui::PopFont();
+			// Content-dependent stretch weights move every value when the number of digits changes.
+			ImGui::TableSetupColumn("Metric", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+			ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, valueWidth);
+			return true;
+		}
+
+		void DrawStatsValue(const EditorContext& context, const char* text)
+		{
+			if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
+			const float offset = (std::max)(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text).x);
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
+			ImGui::TextUnformatted(text);
+			if (context.monospaceFont != nullptr) ImGui::PopFont();
+		}
+
 		void DrawStatRow(const EditorContext& context, const char* label, float valueMs)
 		{
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(label);
 			ImGui::TableNextColumn();
-			if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
-			ImGui::Text("%.2f ms", valueMs);
-			if (context.monospaceFont != nullptr) ImGui::PopFont();
+			char text[64];
+			std::snprintf(text, sizeof(text), "%.2f ms", valueMs);
+			DrawStatsValue(context, text);
 		}
 
 		void DrawCountRow(const EditorContext& context, const char* label, uint32_t value)
@@ -48,9 +71,81 @@ namespace NeneEngine
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(label);
 			ImGui::TableNextColumn();
-			if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
-			ImGui::Text("%u", value);
-			if (context.monospaceFont != nullptr) ImGui::PopFont();
+			char text[16];
+			std::snprintf(text, sizeof(text), "%u", value);
+			DrawStatsValue(context, text);
+		}
+
+		void DrawRenderView(const EditorContext& context, const ECS::RenderViewStats& view)
+		{
+			const std::string title = std::format("{}: {}", view.isMain ? "Main camera" : "Secondary camera",
+			                                      view.cameraName.empty() ? "Unnamed" : view.cameraName);
+			if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
+			ImGui::TextDisabled("Window: %s", view.windowTitle.c_str());
+			if (view.state != ECS::RenderViewState::Rendered)
+			{
+				const char* message = "No completed render; counters unavailable";
+				if (view.state == ECS::RenderViewState::Minimized) message = "Window minimized; no current submission";
+				if (view.state == ECS::RenderViewState::Closed) message = "Window closed; no current submission";
+				if (view.state == ECS::RenderViewState::MissingCamera) message = "Camera missing; no scene submission";
+				ImGui::TextDisabled("%s", message);
+				return;
+			}
+
+			const auto& stats = view.preparation;
+			const char* source = stats.visibilitySource == ECS::VisibilitySource::Query ? "QueryVisible"
+			                     : stats.visibilitySource == ECS::VisibilitySource::AllObjects
+			                         ? "Bypassed (all objects)"
+			                         : "External candidates";
+			ImGui::Text("Visibility: %s", source);
+			ImGui::Text("Viewport: %u x %u | Sorting: %s", view.submission.width, view.submission.height,
+			            stats.sortingEnabled ? "State + depth" : "Off");
+
+			if (BeginStatsTable(context, "##RenderViewStats"))
+			{
+				DrawCountRow(context, "Scene objects", stats.sceneObjectCount);
+				DrawCountRow(context, "Enabled objects", stats.enabledObjectCount);
+				if (stats.visibilitySource == ECS::VisibilitySource::Query)
+				{
+					DrawCountRow(context, "Visibility query result", stats.candidateCount);
+					DrawCountRow(context, "Culled objects", stats.culledObjectCount);
+				}
+				else if (stats.visibilitySource == ECS::VisibilitySource::External)
+					DrawCountRow(context, "External candidates", stats.candidateCount);
+				DrawCountRow(context, "Selected objects", stats.selectedObjectCount);
+				DrawCountRow(context, "Waiting for mesh resources", stats.selectedObjectCount - stats.itemCount);
+				DrawCountRow(context, "Queued objects", stats.itemCount);
+				DrawCountRow(context, "Submitted objects (GPU)", view.submission.submittedObjects);
+				DrawCountRow(context, "Scene draw calls", view.submission.drawCalls);
+				DrawCountRow(context, "State changes", view.submission.stateChanges);
+				ImGui::SetItemTooltip("Pipeline, mesh or texture changes between consecutive scene draws");
+				DrawCountRow(context, "Debug draw calls", view.submission.debugDrawCalls);
+				DrawCountRow(context, "Skipped by backend", view.submission.skippedObjects);
+				DrawCountRow(context, "Transforms", stats.transformCount);
+				DrawCountRow(context, "Hierarchy levels", stats.hierarchyDepth);
+				DrawStatRow(context, "Render CPU (without UI / Present)", view.renderCpuMs);
+				DrawStatRow(context, stats.usedJobSystem ? "Preparation CPU (parallel)" : "Preparation CPU (serial)",
+				            stats.preparationMs);
+				if (stats.visibilitySource == ECS::VisibilitySource::Query)
+					DrawStatRow(context, "Visibility query CPU", stats.queryMs);
+				if (stats.sortingEnabled) DrawStatRow(context, "Packet sorting CPU", view.submission.sortingMs);
+				ImGui::EndTable();
+			}
+			if (view.submission.submittedObjects != 0)
+			{
+				ImGui::Text("Submitted depth: %.3f -> %.3f", view.submission.firstDepth, view.submission.lastDepth);
+				ImGui::SetItemTooltip(
+				    "First and last executed scene draw origins. Depth is sorted within each state group.");
+			}
+			ImGui::TextDisabled("Scene calls exclude ImGui and debug geometry. Counts are not smoothed.");
+			if (stats.visibilitySource == ECS::VisibilitySource::Query && ImGui::TreeNode("Visibility result sample"))
+			{
+				ImGui::TextDisabled("First %u of %u entities returned by this camera query", stats.querySampleCount,
+				                    stats.candidateCount);
+				for (uint32_t index = 0; index < stats.querySampleCount; ++index)
+					ImGui::Text("Entity %u", static_cast<uint32_t>(entt::to_integral(stats.querySample[index])));
+				ImGui::TreePop();
+			}
 		}
 
 		void DrawRenderPreparation(EditorContext& context)
@@ -60,39 +155,43 @@ namespace NeneEngine
 
 			ImGui::SeparatorText("Render preparation");
 			ImGui::Checkbox("Use job system", &settings.useJobSystem);
-			ImGui::SetItemTooltip("Run visibility checks and compute world and render matrices on the job system workers");
-			ImGui::Checkbox("Submit all objects", &settings.submitAllObjects);
-			ImGui::SetItemTooltip("Submit enabled mesh renderers regardless of the frustum or distance limit");
+			ImGui::SetItemTooltip(
+			    "Run visibility checks and compute world and render matrices on the job system workers");
+			bool cullingEnabled = !settings.submitAllObjects;
+			if (ImGui::Checkbox("Culling enabled", &cullingEnabled)) settings.submitAllObjects = !cullingEnabled;
+			ImGui::SetItemTooltip("Apply frustum and optional distance culling. Off submits all enabled objects.");
 			ImGui::Checkbox("Sort render packet", &settings.sortRenderItems);
 			ImGui::SetItemTooltip("Group opaque draws by pipeline, mesh and texture, then sort each group near to far");
+			ImGui::TextDisabled("Settings apply to all cameras on the next render.");
 
 			ImGui::BeginDisabled(settings.submitAllObjects);
 			ImGui::Checkbox("Distance culling", &settings.distanceCullingEnabled);
 			ImGui::SetItemTooltip("Cull objects beyond the maximum distance from the camera after frustum culling");
 
+			ImGui::BeginDisabled(!settings.distanceCullingEnabled);
 			float maxDistance = settings.maxDrawDistance;
 			if (ImGui::InputFloat("Max distance", &maxDistance) && std::isfinite(maxDistance) && maxDistance > 0.0f)
 				settings.maxDrawDistance = maxDistance;
 			ImGui::SetItemTooltip("Maximum distance in scene units");
 			ImGui::EndDisabled();
+			ImGui::EndDisabled();
 
-			const auto* stats = registryContext.find<ECS::RenderStats>();
-			if (stats == nullptr) return;
-
-			if (ImGui::BeginTable("##RenderPreparationStats", 2, ImGuiTableFlags_SizingStretchProp))
+			const auto* diagnostics = registryContext.find<ECS::RenderFrameStats>();
+			if (diagnostics == nullptr || diagnostics->views.empty())
 			{
-				DrawStatRow(context, stats->usedJobSystem ? "CPU time (parallel)" : "CPU time (serial)",
-				            stats->preparationMs);
-				DrawCountRow(context, "Transforms", stats->transformCount);
-				DrawCountRow(context, "Hierarchy levels", stats->hierarchyDepth);
-				const auto submission = context.renderer ? context.renderer->GetRenderSubmissionStats()
-				                                         : RenderSubmissionStats{stats->itemCount};
-				DrawCountRow(context, "Submitted objects", submission.submittedObjects);
-				DrawCountRow(context, "Scene draw calls", submission.drawCalls);
-				DrawCountRow(context, "State changes", submission.stateChanges);
-				ImGui::SetItemTooltip("Pipeline, mesh or texture changes between consecutive scene draws");
-				ImGui::EndTable();
+				ImGui::TextDisabled("No camera statistics yet");
+				return;
 			}
+			ImGui::TextDisabled("Last render frame: %llu", static_cast<unsigned long long>(diagnostics->frameNumber));
+			bool hasSecondary = false;
+			for (size_t index = 0; index < diagnostics->views.size(); ++index)
+			{
+				ImGui::PushID(static_cast<int>(index));
+				DrawRenderView(context, diagnostics->views[index]);
+				hasSecondary |= !diagnostics->views[index].isMain;
+				ImGui::PopID();
+			}
+			if (!hasSecondary) ImGui::TextDisabled("No secondary window configured in assets/config/engine.json");
 		}
 
 		void DrawPhysicsSimulation(EditorContext& context)
@@ -107,7 +206,7 @@ namespace NeneEngine
 			const auto* stats = registryContext.find<ECS::PhysicsStats>();
 			if (stats == nullptr) return;
 
-			if (ImGui::BeginTable("##PhysicsSimulationStats", 2, ImGuiTableFlags_SizingStretchProp))
+			if (BeginStatsTable(context, "##PhysicsSimulationStats"))
 			{
 				DrawStatRow(context, stats->usedJobSystem ? "Step time (parallel)" : "Step time (serial)",
 				            stats->stepMs);
@@ -128,7 +227,7 @@ namespace NeneEngine
 			const auto* stats = registryContext.find<ECS::MovementStats>();
 			if (stats == nullptr) return;
 
-			if (ImGui::BeginTable("##MovementStats", 2, ImGuiTableFlags_SizingStretchProp))
+			if (BeginStatsTable(context, "##MovementStats"))
 			{
 				DrawStatRow(context, stats->usedJobSystem ? "Update time (parallel)" : "Update time (serial)",
 				            stats->updateMs);
@@ -192,7 +291,7 @@ namespace NeneEngine
 		                 ImVec2(-FLT_MIN, ScaledSize(kPlotHeight)));
 		ImGui::PopStyleColor();
 
-		if (ImGui::BeginTable("##FrameTimeStats", 2, ImGuiTableFlags_SizingStretchProp))
+		if (BeginStatsTable(context, "##FrameTimeStats"))
 		{
 			DrawStatRow(context, "Last frame", lastMs);
 			DrawStatRow(context, "Average", averageMs);

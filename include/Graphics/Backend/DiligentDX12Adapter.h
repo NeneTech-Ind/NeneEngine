@@ -213,6 +213,7 @@ namespace NeneEngine
 		eastl::vector<RenderItem> m_debugLines;
 		eastl::vector<PreparedDraw> m_preparedDraws;
 		RenderSubmissionStats m_submissionStats;
+		bool m_frameActive = false;
 		bool m_sortRenderItems = true;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 		glm::vec4 m_clearColor{0.1f, 0.1f, 0.2f, 1.0f};
