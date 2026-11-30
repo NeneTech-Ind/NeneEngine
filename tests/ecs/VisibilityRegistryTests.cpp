@@ -169,6 +169,57 @@ namespace
 		CheckVisible(rightVisible, {left, pending}, "Removed entities must disappear from queries");
 	}
 
+	void TestDistanceVisibilityQueries()
+	{
+		const Entity nearEntity = entt::entt_traits<Entity>::construct(1, 0);
+		const Entity farEntity = entt::entt_traits<Entity>::construct(2, 0);
+		const Entity outsideFrustum = entt::entt_traits<Entity>::construct(3, 0);
+		const Entity onLimit = entt::entt_traits<Entity>::construct(4, 0);
+		const Entity crossingLimit = entt::entt_traits<Entity>::construct(5, 0);
+		const Entity pending = entt::entt_traits<Entity>::construct(6, 0);
+		const Entity offAxis = entt::entt_traits<Entity>::construct(7, 0);
+		const auto camera = MakeCamera({0.0f, 0.0f, 0.0f});
+		constexpr float maxDistance = 5.0f;
+		VisibilityRegistry registry;
+		Check(registry.Register(nearEntity, WorldAabb{{-0.5f, -0.5f, -3.0f}, {0.5f, 0.5f, -2.0f}}),
+		      "Near entity must register");
+		Check(registry.Register(farEntity, WorldAabb{{-0.5f, -0.5f, -8.0f}, {0.5f, 0.5f, -7.0f}}),
+		      "Far entity must register");
+		Check(registry.Register(outsideFrustum, WorldAabb{{-0.5f, -0.5f, 2.0f}, {0.5f, 0.5f, 3.0f}}),
+		      "Entity behind the camera must register");
+		Check(registry.Register(onLimit, WorldAabb{{-0.5f, -0.5f, -6.0f}, {0.5f, 0.5f, -5.0f}}),
+		      "Entity on the distance limit must register");
+		Check(registry.Register(crossingLimit, WorldAabb{{-0.5f, -0.5f, -9.0f}, {0.5f, 0.5f, -4.0f}}),
+		      "Entity crossing the distance limit must register");
+		Check(registry.Register(pending), "Entity with unknown bounds must register");
+		Check(registry.Register(offAxis, WorldAabb{{3.5f, -0.5f, -4.5f}, {3.75f, 0.5f, -4.0f}}),
+		      "Off-axis entity must register");
+
+		eastl::vector<Entity> baseline;
+		registry.QueryVisible(camera, baseline);
+		CheckVisible(baseline, {nearEntity, farEntity, onLimit, crossingLimit, pending, offAxis},
+		             "Without a distance limit all frustum candidates must remain visible");
+
+		eastl::vector<Entity> visible;
+		registry.QueryVisible(camera, visible, maxDistance);
+		CheckVisible(visible, {nearEntity, onLimit, crossingLimit, pending},
+		             "The distance limit must use the nearest AABB point after the frustum check");
+
+		const auto movedCamera = MakeCamera({0.0f, 0.0f, -3.0f});
+		registry.QueryVisible(movedCamera, visible, maxDistance);
+		CheckVisible(visible, {farEntity, onLimit, crossingLimit, pending},
+		             "The distance limit must use the current camera position");
+
+		registry.QueryVisible(camera, visible);
+		Check(visible == baseline, "Disabling the distance limit must restore the original results");
+		for (const float invalidLimit : {0.0f, -1.0f, std::numeric_limits<float>::infinity(),
+		                                 std::numeric_limits<float>::quiet_NaN()})
+		{
+			registry.QueryVisible(camera, visible, invalidLimit);
+			Check(visible == baseline, "An invalid distance limit must preserve the original results");
+		}
+	}
+
 	void TestParallelVisibilityQueries()
 	{
 		const VisibilityCamera camera = MakeCamera({0.0f, 0.0f, 0.0f});
@@ -192,14 +243,23 @@ namespace
 		registry.QueryVisible(otherCamera, otherExpected);
 		Check(expected.size() == 769 && otherExpected.size() == 512, "Camera fixtures must have different visible sets");
 
+		constexpr float maxDistance = 5.0f;
+		eastl::vector<Entity> distanceExpected;
+		registry.QueryVisible(camera, distanceExpected, maxDistance);
+		Check(distanceExpected.size() == 513, "The distance limit must remove the far candidates");
+
 		NeneEngine::JobSystem jobs;
 		eastl::vector<Entity> actual{NullEntity};
 		registry.QueryVisible(camera, actual, jobs);
 		Check(actual == expected, "An inactive pool must fall back to the serial result");
+		registry.QueryVisible(camera, actual, jobs, maxDistance);
+		Check(actual == distanceExpected, "The serial fallback must preserve the distance-filtered IDs and order");
 
 		jobs.Initialize();
 		registry.QueryVisible(camera, actual, jobs);
 		Check(actual == expected, "Jobs must preserve the serial entity IDs and order");
+		registry.QueryVisible(camera, actual, jobs, maxDistance);
+		Check(actual == distanceExpected, "Jobs must preserve the distance-filtered IDs and order");
 		registry.QueryVisible(otherCamera, actual, jobs);
 		Check(actual == otherExpected, "Jobs must replace the result for a different camera");
 
@@ -862,6 +922,7 @@ int main()
 	TestAsyncMeshGeometry();
 	TestAsyncVisibilityBounds();
 	TestCameraQueries();
+	TestDistanceVisibilityQueries();
 	TestParallelVisibilityQueries();
 	TestFrustumBoundaries();
 	TestWorldBoundsFromGeometry();

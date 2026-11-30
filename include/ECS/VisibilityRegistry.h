@@ -51,8 +51,10 @@ namespace NeneEngine::ECS
 		[[nodiscard]] bool Remove(Entity entity);
 		void Clear();
 
-		void QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities) const;
-		void QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities, JobSystem& jobs) const;
+		void QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities,
+		                  std::optional<float> maxDistance = std::nullopt) const;
+		void QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities, JobSystem& jobs,
+		                  std::optional<float> maxDistance = std::nullopt) const;
 
 		[[nodiscard]] const std::optional<WorldAabb>* FindBounds(Entity entity) const;
 		[[nodiscard]] std::size_t Size() const { return m_boundsByEntity.size(); }

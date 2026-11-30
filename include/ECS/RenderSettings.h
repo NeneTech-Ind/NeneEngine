@@ -10,6 +10,8 @@ namespace NeneEngine::ECS
 	struct RenderSettings
 	{
 		bool useJobSystem = true;
+		bool distanceCullingEnabled = false;
+		float maxDrawDistance = 50.0f;
 	};
 
 	struct RenderStats
