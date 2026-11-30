@@ -1,0 +1,27 @@
+#include <winver.h>
+
+#define NENEENGINE_VERSION_NUMBER @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+
+VS_VERSION_INFO VERSIONINFO
+    FILEVERSION NENEENGINE_VERSION_NUMBER
+    PRODUCTVERSION NENEENGINE_VERSION_NUMBER
+    FILEOS VOS__WINDOWS32
+    FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "@PROJECT_NAME@\0"
+            VALUE "FileVersion", "@PROJECT_VERSION@\0"
+            VALUE "InternalName", "@PROJECT_NAME@\0"
+            VALUE "OriginalFilename", "@PROJECT_NAME@.exe\0"
+            VALUE "ProductName", "@PROJECT_NAME@\0"
+            VALUE "ProductVersion", "@PROJECT_VERSION@\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,8 +1,11 @@
 # NeneEngine/src/CMakeList.txt : CMake project for NeneEngine, include source and define project specific logic here.
 
+configure_file(NeneEngineVersion.rc.in NeneEngineVersion.rc @ONLY)
+
 add_executable(NeneEngine WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc"
+    "${CMAKE_CURRENT_BINARY_DIR}/NeneEngineVersion.rc"
 )
 
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc" PROPERTIES
