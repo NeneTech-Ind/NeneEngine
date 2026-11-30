@@ -1,5 +1,8 @@
 # NeneEngine/src/CMakeList.txt : CMake project for NeneEngine, include source and define project specific logic here.
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/LICENSE.txt")
+file(STRINGS "${CMAKE_SOURCE_DIR}/LICENSE.txt" NENEENGINE_COPYRIGHT LIMIT_COUNT 1 REGEX "^Copyright ")
+
 configure_file(NeneEngineVersion.rc.in NeneEngineVersion.rc @ONLY)
 
 add_executable(NeneEngine WIN32
