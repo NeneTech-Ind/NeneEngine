@@ -12,6 +12,7 @@ namespace NeneEngine::ECS
 		bool useJobSystem = true;
 		bool distanceCullingEnabled = false;
 		float maxDrawDistance = 50.0f;
+		bool submitAllObjects = false;
 	};
 
 	struct RenderStats

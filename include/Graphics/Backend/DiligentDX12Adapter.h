@@ -141,6 +141,7 @@ namespace NeneEngine
 		void SetTransferQueueEnabled(bool enabled) override;
 		void BeginFrame() override;
 		void SubmitRenderItem(const RenderItem& item) override;
+		void SubmitRenderItems(eastl::span<const RenderItem> items) override;
 		void EndFrame() override;
 		void Present(uint32_t syncInterval) override;
 		void Resize(uint32_t width, uint32_t height) override;
@@ -161,6 +162,7 @@ namespace NeneEngine
 		[[nodiscard]] GPUBufferId RegisterBuffer(Diligent::RefCntAutoPtr<Diligent::IBuffer> buffer);
 		[[nodiscard]] GPUMesh RegisterMesh(GPUBufferId vertexBufferId, GPUBufferId indexBufferId, uint32_t vertexCount,
 		                                   uint32_t indexCount);
+		void SubmitDebugLine(const RenderItem& item) override;
 		void DrawMesh(const RenderItem& item, const UploadedMesh& mesh);
 		void DrawPrimitive(const RenderItem& item);
 		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
@@ -180,6 +182,7 @@ namespace NeneEngine
 		uint32_t m_nextTargetId = 1;
 		Diligent::RefCntAutoPtr<Diligent::ISwapChain> m_swapChain;
 		eastl::vector<RenderItem> m_renderQueue;
+		eastl::vector<RenderItem> m_debugLines;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 		glm::vec4 m_clearColor{0.1f, 0.1f, 0.2f, 1.0f};
 	};

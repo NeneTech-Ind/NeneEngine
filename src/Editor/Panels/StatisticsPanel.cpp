@@ -61,6 +61,10 @@ namespace NeneEngine
 			ImGui::SeparatorText("Render preparation");
 			ImGui::Checkbox("Use job system", &settings.useJobSystem);
 			ImGui::SetItemTooltip("Run visibility checks and compute world and render matrices on the job system workers");
+			ImGui::Checkbox("Submit all objects", &settings.submitAllObjects);
+			ImGui::SetItemTooltip("Submit enabled mesh renderers regardless of the frustum or distance limit");
+
+			ImGui::BeginDisabled(settings.submitAllObjects);
 			ImGui::Checkbox("Distance culling", &settings.distanceCullingEnabled);
 			ImGui::SetItemTooltip("Cull objects beyond the maximum distance from the camera after frustum culling");
 
@@ -68,6 +72,7 @@ namespace NeneEngine
 			if (ImGui::InputFloat("Max distance", &maxDistance) && std::isfinite(maxDistance) && maxDistance > 0.0f)
 				settings.maxDrawDistance = maxDistance;
 			ImGui::SetItemTooltip("Maximum distance in scene units");
+			ImGui::EndDisabled();
 
 			const auto* stats = registryContext.find<ECS::RenderStats>();
 			if (stats == nullptr) return;
