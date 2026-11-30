@@ -159,7 +159,7 @@ namespace NeneEngine
 			    "Run visibility checks and compute world and render matrices on the job system workers");
 			bool cullingEnabled = !settings.submitAllObjects;
 			if (ImGui::Checkbox("Culling enabled", &cullingEnabled)) settings.submitAllObjects = !cullingEnabled;
-			ImGui::SetItemTooltip("Apply frustum and optional distance culling. Off submits all enabled objects.");
+			ImGui::SetItemTooltip("Apply frustum and optional distance and occlusion culling. Off submits all enabled objects.");
 			ImGui::Checkbox("Sort render packet", &settings.sortRenderItems);
 			ImGui::SetItemTooltip("Group opaque draws by pipeline, mesh and texture, then sort each group near to far");
 			ImGui::TextDisabled("Settings apply to all cameras on the next render.");
@@ -174,6 +174,8 @@ namespace NeneEngine
 				settings.maxDrawDistance = maxDistance;
 			ImGui::SetItemTooltip("Maximum distance in scene units");
 			ImGui::EndDisabled();
+			ImGui::Checkbox("Occlusion culling", &settings.occlusionCullingEnabled);
+			ImGui::SetItemTooltip("Skip objects fully covered by marked opaque cubes");
 			ImGui::EndDisabled();
 
 			const auto* diagnostics = registryContext.find<ECS::RenderFrameStats>();

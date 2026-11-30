@@ -216,14 +216,16 @@ namespace NeneEngine
 
 		nlohmann::json SerializeMeshRenderer(const ECS::MeshRendererComponent& renderer)
 		{
-			return {{"primitiveType", ToString(renderer.primitiveType)},
-			        {"visible", renderer.visible},
-			        {"meshPath", renderer.meshPath},
-			        {"meshPart", renderer.meshPart},
-			        {"material",
-			         {{"tint", ToJson(renderer.tint)},
-			          {"texturePath", renderer.texturePath},
-			          {"shaderPath", renderer.shaderPath}}}};
+			nlohmann::json value = {{"primitiveType", ToString(renderer.primitiveType)},
+			                        {"visible", renderer.visible},
+			                        {"meshPath", renderer.meshPath},
+			                        {"meshPart", renderer.meshPart},
+			                        {"material",
+			                         {{"tint", ToJson(renderer.tint)},
+			                          {"texturePath", renderer.texturePath},
+			                          {"shaderPath", renderer.shaderPath}}}};
+			if (renderer.occluder) value["occluder"] = true;
+			return value;
 		}
 
 		nlohmann::json SerializeMovement(const ECS::MovementComponent& movement)
@@ -344,6 +346,7 @@ namespace NeneEngine
 			auto& renderer = world.AddComponent<ECS::MeshRendererComponent>(entity);
 			renderer.primitiveType = ReadPrimitiveType(value.at("primitiveType").get<std::string>());
 			renderer.visible = value.at("visible").get<bool>();
+			renderer.occluder = value.value("occluder", false);
 
 			const auto& material = value.at("material");
 			renderer.tint = ReadVec4(material.at("tint"));
