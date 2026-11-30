@@ -5,6 +5,7 @@
 #include "Core/JobSystem.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -76,9 +77,23 @@ namespace NeneEngine::ECS
 			return closestDepth - camera.farPlane <= kFrustumBoundaryTolerance;
 		}
 
-		bool IsVisible(const std::optional<WorldAabb>& bounds, const FrustumPlanes& planes, const VisibilityCamera& camera)
+		double GetSquaredDistanceLimit(std::optional<float> maxDistance)
 		{
-			return !bounds || IntersectsFrustum(*bounds, planes, camera);
+			if (!maxDistance || *maxDistance <= 0.0f || !std::isfinite(*maxDistance)) return 0.0;
+			const double distance = *maxDistance;
+			return distance * distance;
+		}
+
+		bool IsVisible(const std::optional<WorldAabb>& bounds, const FrustumPlanes& planes, const VisibilityCamera& camera,
+		               double squaredDistanceLimit)
+		{
+			if (!bounds) return true;
+			if (!IntersectsFrustum(*bounds, planes, camera)) return false;
+			if (squaredDistanceLimit == 0.0) return true;
+
+			const glm::vec3 closestPoint = glm::clamp(camera.worldPosition, bounds->min, bounds->max);
+			const glm::dvec3 offset = glm::dvec3(closestPoint) - glm::dvec3(camera.worldPosition);
+			return glm::dot(offset, offset) <= squaredDistanceLimit;
 		}
 	} // namespace
 
@@ -112,22 +127,24 @@ namespace NeneEngine::ECS
 		m_boundsByEntity.clear();
 	}
 
-	void VisibilityRegistry::QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities) const
+	void VisibilityRegistry::QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities,
+	                                      std::optional<float> maxDistance) const
 	{
 		visibleEntities.clear();
 		const FrustumPlanes planes = ExtractFrustumPlanes(camera.viewProjection);
+		const double squaredDistanceLimit = GetSquaredDistanceLimit(maxDistance);
 		for (const auto& [entity, bounds] : m_boundsByEntity)
 		{
-			if (IsVisible(bounds, planes, camera)) visibleEntities.push_back(entity);
+			if (IsVisible(bounds, planes, camera, squaredDistanceLimit)) visibleEntities.push_back(entity);
 		}
 	}
 
 	void VisibilityRegistry::QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities,
-	                                      JobSystem& jobs) const
+	                                      JobSystem& jobs, std::optional<float> maxDistance) const
 	{
 		if (m_boundsByEntity.size() <= kMinVisibilityJobRange || jobs.GetComputeWorkerCount() == 0)
 		{
-			QueryVisible(camera, visibleEntities);
+			QueryVisible(camera, visibleEntities, maxDistance);
 			return;
 		}
 
@@ -136,18 +153,19 @@ namespace NeneEngine::ECS
 		for (const auto& [entity, bounds] : m_boundsByEntity) candidates.push_back({entity, bounds});
 
 		const FrustumPlanes planes = ExtractFrustumPlanes(camera.viewProjection);
+		const double squaredDistanceLimit = GetSquaredDistanceLimit(maxDistance);
 		eastl::vector<uint8_t> visible(candidates.size());
 		const auto checkRange = [&](uint32_t begin, uint32_t end)
 		{
 			for (uint32_t index = begin; index < end; ++index)
-				visible[index] = IsVisible(candidates[index].bounds, planes, camera);
+				visible[index] = IsVisible(candidates[index].bounds, planes, camera, squaredDistanceLimit);
 		};
 		const JobHandle job = jobs.ParallelFor("Visibility Cull", static_cast<uint32_t>(candidates.size()),
 		                                      kMinVisibilityJobRange, checkRange);
 		if (job.IsValid()) jobs.Wait(job);
 		if (!job.IsValid() || job.HasFailed())
 		{
-			QueryVisible(camera, visibleEntities);
+			QueryVisible(camera, visibleEntities, maxDistance);
 			return;
 		}
 
