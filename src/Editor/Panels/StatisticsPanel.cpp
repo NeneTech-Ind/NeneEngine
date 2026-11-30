@@ -83,7 +83,11 @@ namespace NeneEngine
 				            stats->preparationMs);
 				DrawCountRow(context, "Transforms", stats->transformCount);
 				DrawCountRow(context, "Hierarchy levels", stats->hierarchyDepth);
-				DrawCountRow(context, "Submitted objects", stats->itemCount);
+				const auto submission = context.renderer ? context.renderer->GetRenderSubmissionStats()
+				                                         : RenderSubmissionStats{stats->itemCount};
+				DrawCountRow(context, "Submitted objects", submission.submittedObjects);
+				DrawCountRow(context, "Scene draw calls", submission.drawCalls);
+				DrawCountRow(context, "Pipeline changes", submission.pipelineChanges);
 				ImGui::EndTable();
 			}
 		}

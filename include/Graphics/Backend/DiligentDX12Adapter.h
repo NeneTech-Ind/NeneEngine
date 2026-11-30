@@ -142,6 +142,7 @@ namespace NeneEngine
 		void BeginFrame() override;
 		void SubmitRenderItem(const RenderItem& item) override;
 		void SubmitRenderItems(eastl::span<const RenderItem> items) override;
+		[[nodiscard]] RenderSubmissionStats GetRenderSubmissionStats() const override { return m_submissionStats; }
 		void EndFrame() override;
 		void Present(uint32_t syncInterval) override;
 		void Resize(uint32_t width, uint32_t height) override;
@@ -163,8 +164,16 @@ namespace NeneEngine
 		[[nodiscard]] GPUMesh RegisterMesh(GPUBufferId vertexBufferId, GPUBufferId indexBufferId, uint32_t vertexCount,
 		                                   uint32_t indexCount);
 		void SubmitDebugLine(const RenderItem& item) override;
-		void DrawMesh(const RenderItem& item, const UploadedMesh& mesh);
-		void DrawPrimitive(const RenderItem& item);
+		struct DrawState
+		{
+			Diligent::IPipelineState* pipeline = nullptr;
+			uint32_t drawCalls = 0;
+			uint32_t pipelineChanges = 0;
+		};
+
+		void BindDrawPipeline(DrawState& state, Diligent::IPipelineState* pipeline);
+		void DrawMesh(const RenderItem& item, const UploadedMesh& mesh, DrawState& state);
+		void DrawPrimitive(const RenderItem& item, DrawState& state);
 		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
 		[[nodiscard]] Diligent::IShaderResourceBinding* GetShaderResourceBinding(UploadedShaderProgram& shaderProgram,
 		                                                                         TextureId textureId);
@@ -183,6 +192,7 @@ namespace NeneEngine
 		Diligent::RefCntAutoPtr<Diligent::ISwapChain> m_swapChain;
 		eastl::vector<RenderItem> m_renderQueue;
 		eastl::vector<RenderItem> m_debugLines;
+		RenderSubmissionStats m_submissionStats;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 		glm::vec4 m_clearColor{0.1f, 0.1f, 0.2f, 1.0f};
 	};

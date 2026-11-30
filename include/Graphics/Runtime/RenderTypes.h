@@ -206,4 +206,11 @@ namespace NeneEngine
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
 	};
 
+	struct RenderSubmissionStats
+	{
+		uint32_t submittedObjects = 0;
+		uint32_t drawCalls = 0;
+		uint32_t pipelineChanges = 0;
+	};
+
 } // namespace NeneEngine
