@@ -2,9 +2,19 @@
 
 cmake_minimum_required(VERSION 3.19)
 
+# The vcpkg toolchain resolves manifest features during project().
+option(NENEENGINE_ENABLE_TRACY "Enable Tracy CPU profiling" ON)
+if(NENEENGINE_ENABLE_TRACY)
+    list(APPEND VCPKG_MANIFEST_FEATURES tracy)
+    list(REMOVE_DUPLICATES VCPKG_MANIFEST_FEATURES)
+else()
+    set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
+    list(REMOVE_ITEM VCPKG_MANIFEST_FEATURES tracy)
+endif()
+
 project(
     NeneEngine
-    VERSION 1.0.0
+    VERSION 1.1.1
     DESCRIPTION "Game engine"
     LANGUAGES CXX C
 )
@@ -59,6 +69,7 @@ endif()
 
 include(cmake/Diligent.cmake)
 
+set(NENEENGINE_VENDOR "NeneTech Ind")
 add_subdirectory("src")
 
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT NeneEngine)
@@ -66,7 +77,7 @@ set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT NeneEngin
 set(CPACK_GENERATOR ZIP)
 set(CPACK_VERBATIM_VARIABLES ON)
 set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
-set(CPACK_PACKAGE_VENDOR "NeneTech Ind")
+set(CPACK_PACKAGE_VENDOR "${NENEENGINE_VENDOR}")
 set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}-win64")
 set(CPACK_PACKAGE_DIRECTORY "${CMAKE_SOURCE_DIR}/out/package")
 set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)

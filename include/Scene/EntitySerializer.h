@@ -18,9 +18,17 @@ namespace NeneEngine
 	using EntitySerializationMap = eastl::unordered_map<ECS::Entity, uint32_t>;
 	using EntityDeserializationMap = eastl::unordered_map<uint32_t, ECS::Entity>;
 
-	[[nodiscard]] nlohmann::json SerializeScriptComponent(const ECS::ScriptComponent& script);
+	struct SerializedEntityHierarchy
+	{
+		nlohmann::json entities;
+		EntityDeserializationMap entitiesById;
+	};
+
+	[[nodiscard]] nlohmann::json SerializeScriptComponent(const ECS::ScriptComponent& script,
+	                                                       const EntitySerializationMap* entityIds = nullptr);
 	[[nodiscard]] nlohmann::json SerializeEntity(const ECS::World& world, ECS::Entity entity,
 	                                             const EntitySerializationMap& entityIds);
+	[[nodiscard]] SerializedEntityHierarchy SerializeEntityHierarchy(const ECS::World& world, ECS::Entity root);
 	void DeserializeEntity(const nlohmann::json& entityJson, ECS::World& world,
 	                       const EntityDeserializationMap& entitiesById);
 
