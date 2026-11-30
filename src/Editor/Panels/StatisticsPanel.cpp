@@ -63,6 +63,8 @@ namespace NeneEngine
 			ImGui::SetItemTooltip("Run visibility checks and compute world and render matrices on the job system workers");
 			ImGui::Checkbox("Submit all objects", &settings.submitAllObjects);
 			ImGui::SetItemTooltip("Submit enabled mesh renderers regardless of the frustum or distance limit");
+			ImGui::Checkbox("Sort render packet", &settings.sortRenderItems);
+			ImGui::SetItemTooltip("Group opaque draws by pipeline, mesh and texture, then sort each group near to far");
 
 			ImGui::BeginDisabled(settings.submitAllObjects);
 			ImGui::Checkbox("Distance culling", &settings.distanceCullingEnabled);
@@ -87,7 +89,8 @@ namespace NeneEngine
 				                                         : RenderSubmissionStats{stats->itemCount};
 				DrawCountRow(context, "Submitted objects", submission.submittedObjects);
 				DrawCountRow(context, "Scene draw calls", submission.drawCalls);
-				DrawCountRow(context, "Pipeline changes", submission.pipelineChanges);
+				DrawCountRow(context, "State changes", submission.stateChanges);
+				ImGui::SetItemTooltip("Pipeline, mesh or texture changes between consecutive scene draws");
 				ImGui::EndTable();
 			}
 		}

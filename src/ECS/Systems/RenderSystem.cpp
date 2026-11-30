@@ -175,6 +175,7 @@ namespace NeneEngine::ECS
 		}
 		CollectDrawRecords(world, *candidates);
 		BuildRenderItems(viewMatrix, projectionMatrix, viewProjectionMatrix);
+		m_renderer->SetRenderSortingEnabled(settings == nullptr || settings->sortRenderItems);
 		SubmitRenderItems();
 
 		const auto* debugDraw = registry.ctx().find<DebugDrawSettings>();

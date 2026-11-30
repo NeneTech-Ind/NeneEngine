@@ -210,7 +210,7 @@ namespace NeneEngine
 	{
 		uint32_t submittedObjects = 0;
 		uint32_t drawCalls = 0;
-		uint32_t pipelineChanges = 0;
+		uint32_t stateChanges = 0;
 	};
 
 } // namespace NeneEngine
