@@ -54,6 +54,8 @@ namespace NeneEngine
 		virtual void SubmitRenderItem(const RenderItem& item) = 0;
 		// Items are copied into the current frame before this call returns.
 		virtual void SubmitRenderItems(eastl::span<const RenderItem> items);
+		virtual void SetRenderSortingEnabled(bool /*enabled*/) {}
+		[[nodiscard]] virtual RenderSubmissionStats GetRenderSubmissionStats() const { return {}; }
 
 		virtual void DrawDebugLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color,
 		                           const glm::mat4& viewProjection);
