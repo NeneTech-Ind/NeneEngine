@@ -14,6 +14,7 @@ namespace NeneEngine::ECS
 		float maxDrawDistance = 50.0f;
 		bool submitAllObjects = false;
 		bool sortRenderItems = true;
+		bool occlusionCullingEnabled = false;
 	};
 
 	struct RenderStats

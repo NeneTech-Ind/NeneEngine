@@ -789,6 +789,10 @@ namespace NeneEngine
 			                                          EnumCombo("Primitive", meshRenderer.primitiveType,
 			                                                    kPrimitiveTypeNames, edits);
 			                                          Checkbox("Visible", meshRenderer.visible, edits);
+			                                          ImGui::BeginDisabled(!meshRenderer.CanOcclude() && !meshRenderer.occluder);
+			                                          Checkbox("Occluder", meshRenderer.occluder, edits);
+			                                          ImGui::SetItemTooltip("Use this untextured opaque cube to hide fully covered objects");
+			                                          ImGui::EndDisabled();
 		                                          });
 
 		DrawMaterial(context, navigation);

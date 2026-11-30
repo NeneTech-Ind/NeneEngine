@@ -4,6 +4,7 @@
 
 #include "Core/JobSystem.h"
 #include "ECS/Entity.h"
+#include "ECS/OcclusionBuffer.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
@@ -54,7 +55,9 @@ namespace NeneEngine::ECS
 		void BuildTransformSnapshot(World& world);
 		void BuildHierarchyLevels();
 		void ComputeWorldMatrices();
-		void CollectDrawRecords(World& world, eastl::span<const Entity> candidates);
+		[[nodiscard]] bool BuildOcclusionBuffer(const World& world, eastl::span<const Entity> candidates,
+		                                        const glm::mat4& viewProjection);
+		void CollectDrawRecords(World& world, eastl::span<const Entity> candidates, const glm::mat4* occlusionProjection);
 		void BuildRenderItems(const glm::mat4& viewMatrix, const glm::mat4& projectionMatrix,
 		                      const glm::mat4& viewProjectionMatrix);
 		void SubmitRenderItems();
@@ -80,6 +83,7 @@ namespace NeneEngine::ECS
 		eastl::vector<uint32_t> m_levelOrder;
 		eastl::vector<glm::mat4> m_worldMatrices;
 		eastl::vector<Entity> m_candidates;
+		OcclusionBuffer m_occlusionBuffer;
 		eastl::vector<DrawRecord> m_drawRecords;
 		eastl::vector<RenderItem> m_items;
 		eastl::vector<const ColliderComponent*> m_colliders;

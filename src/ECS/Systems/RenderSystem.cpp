@@ -173,7 +173,9 @@ namespace NeneEngine::ECS
 			}
 			candidates = eastl::span<const Entity>(m_candidates);
 		}
-		CollectDrawRecords(world, *candidates);
+		const bool useOcclusion = settings != nullptr && settings->occlusionCullingEnabled &&
+		                          !settings->submitAllObjects && BuildOcclusionBuffer(world, *candidates, viewProjectionMatrix);
+		CollectDrawRecords(world, *candidates, useOcclusion ? &viewProjectionMatrix : nullptr);
 		BuildRenderItems(viewMatrix, projectionMatrix, viewProjectionMatrix);
 		m_renderer->SetRenderSortingEnabled(settings == nullptr || settings->sortRenderItems);
 		SubmitRenderItems();
@@ -308,13 +310,32 @@ namespace NeneEngine::ECS
 		for (uint32_t level = 0; level < levelCount; ++level) computeLevel(level)(0, levelSize(level));
 	}
 
-	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates)
+	bool RenderSystem::BuildOcclusionBuffer(const World& world, eastl::span<const Entity> candidates,
+	                                       const glm::mat4& viewProjection)
+	{
+		NENE_PROFILE_SCOPE("Build Occlusion Buffer");
+		m_occlusionBuffer.Clear();
+		const auto& registry = world.GetRegistry();
+		for (const Entity entity : candidates)
+		{
+			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
+			if (renderer == nullptr || !renderer->visible || !renderer->occluder || !renderer->CanOcclude()) continue;
+			const uint32_t transformIndex = FindTransformIndex(entity);
+			if (transformIndex != kNoIndex)
+				m_occlusionBuffer.AddOccluder(viewProjection * m_worldMatrices[transformIndex]);
+		}
+		return m_occlusionBuffer.BuildHierarchy();
+	}
+
+	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates,
+	                                     const glm::mat4* occlusionProjection)
 	{
 		NENE_PROFILE_SCOPE("Render Collect");
 		m_drawRecords.clear();
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
 
 		const auto& registry = world.GetRegistry();
+		const auto& visibility = world.GetVisibilityRegistry();
 		for (const Entity entity : candidates)
 		{
 			const uint32_t transformIndex = FindTransformIndex(entity);
@@ -322,6 +343,13 @@ namespace NeneEngine::ECS
 			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
 			if (renderer == nullptr || !renderer->visible) continue;
 			const auto& meshRenderer = *renderer;
+			// Custom vertex shaders may move geometry beyond its registered bounds.
+			if (occlusionProjection != nullptr && !meshRenderer.occluder && meshRenderer.shaderPath.empty() &&
+			    meshRenderer.primitiveType != PrimitiveType::DebugLine)
+			{
+				const auto* bounds = visibility.FindBounds(entity);
+				if (bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(*occlusionProjection, **bounds)) continue;
+			}
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
 			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())

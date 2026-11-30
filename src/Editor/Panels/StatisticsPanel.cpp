@@ -74,6 +74,8 @@ namespace NeneEngine
 			if (ImGui::InputFloat("Max distance", &maxDistance) && std::isfinite(maxDistance) && maxDistance > 0.0f)
 				settings.maxDrawDistance = maxDistance;
 			ImGui::SetItemTooltip("Maximum distance in scene units");
+			ImGui::Checkbox("Occlusion culling", &settings.occlusionCullingEnabled);
+			ImGui::SetItemTooltip("Skip objects fully covered by marked opaque cubes");
 			ImGui::EndDisabled();
 
 			const auto* stats = registryContext.find<ECS::RenderStats>();
