@@ -32,7 +32,6 @@ namespace NeneEngine::ECS
 		constexpr uint32_t kUnknownDepth = kNoIndex;
 		constexpr uint32_t kVisitingDepth = kNoIndex - 1;
 		constexpr uint32_t kMinJobRange = 256;
-		constexpr float kStatsSmoothing = 0.1f;
 
 		struct RenderAssetKey
 		{
@@ -100,6 +99,7 @@ namespace NeneEngine::ECS
 	{
 		NENE_PROFILE_SCOPE("RenderSystem");
 		const auto startTime = std::chrono::steady_clock::now();
+		m_stats = {};
 
 		if (m_renderer == nullptr)
 		{
@@ -110,6 +110,14 @@ namespace NeneEngine::ECS
 		auto& registry = world.GetRegistry();
 		const auto* settings = registry.ctx().find<RenderSettings>();
 		m_useJobs = m_jobs != nullptr && (settings == nullptr || settings->useJobSystem);
+		m_stats.usedJobSystem = m_useJobs;
+		m_stats.sortingEnabled = settings == nullptr || settings->sortRenderItems;
+		for (const auto [entity, transform, renderer] :
+		     registry.view<const TransformComponent, const MeshRendererComponent>().each())
+		{
+			++m_stats.sceneObjectCount;
+			if (renderer.visible) ++m_stats.enabledObjectCount;
+		}
 
 		const auto cameraView = registry.view<const TransformComponent, const CameraComponent>();
 
@@ -135,6 +143,7 @@ namespace NeneEngine::ECS
 			return;
 		}
 		m_reportedMissingCamera = false;
+		m_stats.hasCamera = true;
 
 		BuildTransformSnapshot(world);
 		ComputeWorldMatrices();
@@ -149,17 +158,19 @@ namespace NeneEngine::ECS
 		const glm::mat4 projectionMatrix = activeCamera->GetProjectionMatrix();
 		const glm::mat4 viewProjectionMatrix = projectionMatrix * viewMatrix;
 
+		m_stats.visibilitySource = candidates ? VisibilitySource::External : VisibilitySource::Query;
 		if (!candidates)
 		{
 			if (settings != nullptr && settings->submitAllObjects)
 			{
+				m_stats.visibilitySource = VisibilitySource::AllObjects;
 				m_candidates.clear();
-				for (const Entity entity : registry.view<const MeshRendererComponent>())
-					m_candidates.push_back(entity);
+				for (const Entity entity : registry.view<const MeshRendererComponent>()) m_candidates.push_back(entity);
 			}
 			else
 			{
 				NENE_PROFILE_SCOPE("Visibility Query");
+				const auto queryStarted = std::chrono::steady_clock::now();
 				const VisibilityCamera visibilityCamera{viewProjectionMatrix, cameraPosition, cameraForward,
 				                                        activeCamera->farPlane};
 				const auto maxDrawDistance = settings != nullptr && settings->distanceCullingEnabled
@@ -170,10 +181,22 @@ namespace NeneEngine::ECS
 					visibility.QueryVisible(visibilityCamera, m_candidates, *m_jobs, maxDrawDistance);
 				else
 					visibility.QueryVisible(visibilityCamera, m_candidates, maxDrawDistance);
+				m_stats.queryMs =
+				    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStarted).count();
 			}
 			candidates = eastl::span<const Entity>(m_candidates);
 		}
+		m_stats.candidateCount = static_cast<uint32_t>(candidates->size());
+		if (m_stats.visibilitySource == VisibilitySource::Query)
+		{
+			m_stats.querySampleCount =
+			    static_cast<uint32_t>((std::min)(candidates->size(), m_stats.querySample.size()));
+			std::copy_n(candidates->begin(), m_stats.querySampleCount, m_stats.querySample.begin());
+		}
 		CollectDrawRecords(world, *candidates);
+		if (m_stats.visibilitySource == VisibilitySource::Query)
+			m_stats.culledObjectCount =
+			    m_stats.enabledObjectCount - (std::min)(m_stats.enabledObjectCount, m_stats.selectedObjectCount);
 		BuildRenderItems(viewMatrix, projectionMatrix, viewProjectionMatrix);
 		m_renderer->SetRenderSortingEnabled(settings == nullptr || settings->sortRenderItems);
 		SubmitRenderItems();
@@ -183,14 +206,10 @@ namespace NeneEngine::ECS
 
 		const float elapsedMs =
 		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
-		auto& stats = registry.ctx().emplace<RenderStats>();
-		stats.preparationMs = stats.usedJobSystem == m_useJobs && stats.preparationMs > 0.0f
-		                          ? stats.preparationMs + (elapsedMs - stats.preparationMs) * kStatsSmoothing
-		                          : elapsedMs;
-		stats.transformCount = static_cast<uint32_t>(m_entities.size());
-		stats.hierarchyDepth = static_cast<uint32_t>(m_levelOffsets.size() - 1);
-		stats.itemCount = static_cast<uint32_t>(m_items.size());
-		stats.usedJobSystem = m_useJobs;
+		m_stats.preparationMs = elapsedMs;
+		m_stats.transformCount = static_cast<uint32_t>(m_entities.size());
+		m_stats.hierarchyDepth = static_cast<uint32_t>(m_levelOffsets.size() - 1);
+		m_stats.itemCount = static_cast<uint32_t>(m_items.size());
 	}
 
 	void RenderSystem::BuildTransformSnapshot(World& world)
@@ -312,6 +331,7 @@ namespace NeneEngine::ECS
 	{
 		NENE_PROFILE_SCOPE("Render Collect");
 		m_drawRecords.clear();
+		m_selected.assign(m_entities.size(), 0);
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
 
 		const auto& registry = world.GetRegistry();
@@ -321,6 +341,9 @@ namespace NeneEngine::ECS
 			if (transformIndex == kNoIndex) continue;
 			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
 			if (renderer == nullptr || !renderer->visible) continue;
+			if (m_selected[transformIndex]) continue;
+			m_selected[transformIndex] = 1;
+			++m_stats.selectedObjectCount;
 			const auto& meshRenderer = *renderer;
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
@@ -330,8 +353,9 @@ namespace NeneEngine::ECS
 				                         meshRenderer.meshPart, meshRenderer.primitiveType};
 				const auto [entry, inserted] = bindings.try_emplace(key);
 				if (inserted)
-					entry->second = m_assets.Resolve(meshRenderer.meshPath, meshRenderer.meshPart, meshRenderer.texturePath,
-					                                meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
+					entry->second =
+					    m_assets.Resolve(meshRenderer.meshPath, meshRenderer.meshPart, meshRenderer.texturePath,
+					                     meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
 				const auto& binding = entry->second;
 				if (!binding.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
 				record.meshId = binding.meshId;
@@ -367,6 +391,7 @@ namespace NeneEngine::ECS
 				             item.materialId = {};
 				             item.shaderId = record.shaderId;
 				             item.textureId = record.textureId;
+				             item.objectCount = 1;
 			             }
 		             });
 	}
