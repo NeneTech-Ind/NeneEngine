@@ -12,6 +12,7 @@
 #include "Graphics/Backend/IRenderAdapter.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <imgui.h>
 #include <numeric>
@@ -60,6 +61,13 @@ namespace NeneEngine
 			ImGui::SeparatorText("Render preparation");
 			ImGui::Checkbox("Use job system", &settings.useJobSystem);
 			ImGui::SetItemTooltip("Run visibility checks and compute world and render matrices on the job system workers");
+			ImGui::Checkbox("Distance culling", &settings.distanceCullingEnabled);
+			ImGui::SetItemTooltip("Cull objects beyond the maximum distance from the camera after frustum culling");
+
+			float maxDistance = settings.maxDrawDistance;
+			if (ImGui::InputFloat("Max distance", &maxDistance) && std::isfinite(maxDistance) && maxDistance > 0.0f)
+				settings.maxDrawDistance = maxDistance;
+			ImGui::SetItemTooltip("Maximum distance in scene units");
 
 			const auto* stats = registryContext.find<ECS::RenderStats>();
 			if (stats == nullptr) return;
@@ -70,7 +78,7 @@ namespace NeneEngine
 				            stats->preparationMs);
 				DrawCountRow(context, "Transforms", stats->transformCount);
 				DrawCountRow(context, "Hierarchy levels", stats->hierarchyDepth);
-				DrawCountRow(context, "Render items", stats->itemCount);
+				DrawCountRow(context, "Submitted objects", stats->itemCount);
 				ImGui::EndTable();
 			}
 		}
