@@ -68,6 +68,7 @@ namespace NeneEngine
 		sol::protected_function invokeCallback;
 		std::string scriptPath;
 		LuaScriptInstance script;
+		ECS::Entity entity = ECS::NullEntity;
 		bool started = false;
 		bool destroyed = false;
 		bool faulted = false;
@@ -131,12 +132,14 @@ namespace NeneEngine
 
 		template <typename... Args> bool Invoke(std::string_view methodName, Args&&... args)
 		{
-			const LuaInstructionLimit instructionLimit(instance.lua_state(), kBehaviourInstructionLimit);
+			const int budget = script.instructionLimit.value_or(kBehaviourInstructionLimit);
+			const LuaInstructionLimit instructionLimit(instance.lua_state(), budget);
 			const auto result = invokeCallback(instance, methodName, std::forward<Args>(args)...);
 			if (!result.valid())
 			{
 				const sol::error error = result;
-				NENE_LOG_ERROR("Script '{}': '{}' failed: {}", scriptPath, methodName, error.what());
+				NENE_LOG_ERROR("Script '{}', entity {}: '{}' failed (instruction limit {}): {}", scriptPath,
+				               entt::to_integral(entity), methodName, budget, error.what());
 				faulted = true;
 				return false;
 			}
@@ -149,6 +152,7 @@ namespace NeneEngine
 	    : m_impl(std::make_unique<Impl>(world))
 	{
 		m_impl->scriptPath = scriptPath;
+		m_impl->entity = entity;
 		sol::state_view lua{script.scriptClass.lua_state()};
 		m_impl->instance = lua.create_table();
 		m_impl->invokeCallback = sol::make_reference<sol::protected_function>(lua.lua_state(), &InvokeBehaviourCallback);

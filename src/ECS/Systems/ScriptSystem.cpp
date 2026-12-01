@@ -11,6 +11,7 @@
 #include <EASTL/unordered_map.h>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <sol/sol.hpp>
 #include <string>
 #include <utility>
@@ -23,6 +24,7 @@ namespace NeneEngine::ECS
 		{
 			std::string scriptPath;
 			std::uint64_t attemptedRevision;
+			std::optional<int> attemptedLimit;
 			lua_State* luaState = nullptr;
 			eastl::unique_ptr<LuaBehaviour> behaviour;
 		};
@@ -31,6 +33,7 @@ namespace NeneEngine::ECS
 		{
 			std::string path;
 			std::uint64_t revision;
+			std::optional<int> instructionLimit;
 		};
 
 		ScriptEngine& scriptEngine;
@@ -63,10 +66,11 @@ namespace NeneEngine::ECS
 		{
 			const std::filesystem::path scriptPath{component.scriptPath};
 			const auto revision = scriptEngine.GetScriptRevision(scriptPath);
-			if (runtime.attemptedRevision == revision) return;
+			if (runtime.attemptedRevision == revision && runtime.attemptedLimit == component.instructionLimit) return;
 			runtime.attemptedRevision = revision;
+			runtime.attemptedLimit = component.instructionLimit;
 			LuaScriptInstance instance;
-			if (!scriptEngine.InstantiateScript(scriptPath, instance)) return;
+			if (!scriptEngine.InstantiateScript(scriptPath, instance, component.instructionLimit, entity)) return;
 
 			auto& behaviour = runtime.behaviour;
 			if (behaviour->HasStarted())
@@ -106,27 +110,30 @@ namespace NeneEngine::ECS
 				if (runtime == behaviours.end())
 				{
 					const auto failed = failedScripts.find(entity);
-					const bool wasFailed = failed != failedScripts.end() && failed->second.path == component.scriptPath;
+					const bool wasFailed = failed != failedScripts.end() && failed->second.path == component.scriptPath &&
+					                       failed->second.instructionLimit == component.instructionLimit;
 					if (wasFailed && !scriptsChanged) continue;
 
 					const std::filesystem::path scriptPath{component.scriptPath};
 					if (wasFailed && failed->second.revision == scriptEngine.GetScriptRevision(scriptPath)) continue;
 					LuaScriptInstance instance;
-					if (!scriptEngine.InstantiateScript(scriptPath, instance))
+					if (!scriptEngine.InstantiateScript(scriptPath, instance, component.instructionLimit, entity))
 					{
 						failedScripts.insert_or_assign(
-						    entity, FailedScript{component.scriptPath, scriptEngine.GetScriptRevision(scriptPath)});
+						    entity, FailedScript{component.scriptPath, scriptEngine.GetScriptRevision(scriptPath),
+						                         component.instructionLimit});
 						continue;
 					}
 
 					auto* luaState = instance.scriptClass.lua_state();
 					RuntimeBehaviour newRuntime{component.scriptPath, scriptEngine.GetScriptRevision(scriptPath),
-					                            luaState, CreateBehaviour(entity, component, std::move(instance))};
+					                            component.instructionLimit, luaState,
+					                            CreateBehaviour(entity, component, std::move(instance))};
 					runtime = behaviours.emplace(entity, std::move(newRuntime)).first;
 					failedScripts.erase(entity);
 					runtime->second.behaviour->OnStart();
 				}
-				else if (scriptsChanged)
+				else if (scriptsChanged || runtime->second.attemptedLimit != component.instructionLimit)
 					ReloadBehaviourIfChanged(entity, component, runtime->second);
 
 				runtime->second.behaviour->OnUpdate(deltaTime);

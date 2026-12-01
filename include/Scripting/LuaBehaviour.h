@@ -6,6 +6,7 @@
 #include <glm/vec3.hpp>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sol/sol.hpp>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@ namespace NeneEngine
 		sol::environment environment;
 		sol::table scriptClass;
 		ScriptFieldSchema fieldSchema;
+		std::optional<int> instructionLimit;
 	};
 
 	class LuaBehaviour final : public ScriptBehaviour

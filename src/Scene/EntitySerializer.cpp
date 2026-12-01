@@ -16,6 +16,7 @@
 
 #include <EASTL/vector.h>
 #include <cmath>
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <limits>
 #include <stdexcept>
@@ -121,6 +122,14 @@ namespace NeneEngine
 		{
 			ECS::ScriptComponent script;
 			script.scriptPath = value.at("scriptPath").get<std::string>();
+			if (const auto limit = value.find("instructionLimit"); limit != value.end())
+			{
+				const auto count = limit->is_number_integer() ? limit->get<std::uint64_t>() : 0;
+				if (count == 0 || count > (std::numeric_limits<int>::max)())
+					throw std::runtime_error("ScriptComponent '" + script.scriptPath +
+					                         "': instructionLimit must be an integer between 1 and INT_MAX");
+				script.instructionLimit = static_cast<int>(count);
+			}
 			if (value.contains("fields"))
 			{
 				const auto& fields = value.at("fields");
@@ -480,7 +489,15 @@ namespace NeneEngine
 			    },
 			    value);
 		}
-		return {{"scriptPath", script.scriptPath}, {"fields", std::move(fields)}};
+		nlohmann::json result = {{"scriptPath", script.scriptPath}, {"fields", std::move(fields)}};
+		if (script.instructionLimit)
+		{
+			if (*script.instructionLimit <= 0)
+				throw std::runtime_error("ScriptComponent '" + script.scriptPath +
+				                         "': instructionLimit must be positive");
+			result["instructionLimit"] = *script.instructionLimit;
+		}
+		return result;
 	}
 
 	static nlohmann::json SerializeEntityRecord(const ECS::World& world, ECS::Entity entity,

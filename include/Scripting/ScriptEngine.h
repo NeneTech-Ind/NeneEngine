@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 namespace NeneEngine
@@ -37,10 +38,13 @@ namespace NeneEngine
 		void ExecuteConsoleCommand(std::string_view command, const ECS::ScriptComponent* selectedScript);
 
 		// Evaluate the current script revision in a fresh environment.
-		[[nodiscard]] bool InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance);
+		[[nodiscard]] bool InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance,
+		                                     std::optional<int> instructionLimit = std::nullopt,
+		                                     ECS::Entity entity = ECS::NullEntity);
 
 		// Load the field schema without creating an entity's behaviour.
-		[[nodiscard]] const ScriptFieldSchema* LoadFieldSchema(const std::filesystem::path& path);
+		[[nodiscard]] const ScriptFieldSchema* LoadFieldSchema(const std::filesystem::path& path,
+		                                                      std::optional<int> instructionLimit = std::nullopt);
 
 		// Queue reloads on the main thread
 		void ReloadScript(const std::filesystem::path& path);

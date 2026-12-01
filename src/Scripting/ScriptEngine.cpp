@@ -297,6 +297,7 @@ namespace NeneEngine
 			ScriptWriteTime lastAttemptedWriteTime;
 			bool loadFailed = false;
 			std::vector<std::string> failedModules;
+			int validationInstructionLimit = kScriptLoadInstructionLimit;
 		};
 
 		struct ActiveReload
@@ -329,11 +330,13 @@ namespace NeneEngine
 		bool reloadInFlight = false;
 		eastl::optional<LuaScriptInstance> EvaluateScript(const PreparedScriptChunk& prepared,
 		                                                 const std::shared_ptr<ModuleDependencies>& dependencies,
+		                                                 int budget, ECS::Entity entity = ECS::NullEntity,
 		                                                 const std::vector<std::string>* lazyRoots = nullptr);
 		void ApplyScript(const std::filesystem::path& path, TrackedScript& script, PreparedScriptChunk chunk,
 		                 ScriptFieldSchema schema, std::shared_ptr<ModuleDependencies> dependencies, bool isReload);
 		void RecordFailedScript(TrackedScript& script, const ModuleDependencies& dependencies);
-		const ScriptAsset* EnsureScriptLoaded(const std::filesystem::path& path);
+		const ScriptAsset* EnsureScriptLoaded(const std::filesystem::path& path, int budget,
+		                                      ECS::Entity entity = ECS::NullEntity);
 		void RequestReload(ScriptReloadOptions options);
 		void StartReload(ScriptReloadOptions options);
 		void FinishReload(ScriptReloadOptions options, ScriptReloadResult result, std::uint64_t generation);
@@ -560,24 +563,35 @@ namespace NeneEngine
 		if (result.return_count() > 0) NENE_LOG_INFO("{}", result.get<std::string>());
 	}
 
-	bool ScriptEngine::InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance)
+	bool ScriptEngine::InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance,
+	                                     std::optional<int> instructionLimit, ECS::Entity entity)
 	{
 		if (!m_impl)
 		{
 			NENE_LOG_ERROR("Cannot load script '{}': script engine is not initialized", path.string());
 			return false;
 		}
-		const auto* loaded = m_impl->EnsureScriptLoaded(path);
+		const int budget = instructionLimit.value_or(kScriptLoadInstructionLimit);
+		if (budget <= 0)
+		{
+			NENE_LOG_ERROR("Script '{}', entity {}: initialization requires a positive instruction limit",
+			               path.string(), entt::to_integral(entity));
+			return false;
+		}
+		const auto* loaded = m_impl->EnsureScriptLoaded(path, budget, entity);
 		if (!loaded) return false;
-		auto evaluated = m_impl->EvaluateScript(loaded->chunk, loaded->modules);
+		auto evaluated = m_impl->EvaluateScript(loaded->chunk, loaded->modules, budget, entity);
 		if (!evaluated) return false;
+		evaluated->instructionLimit = instructionLimit;
 		instance = std::move(*evaluated);
 		return true;
 	}
 
-	const ScriptFieldSchema* ScriptEngine::LoadFieldSchema(const std::filesystem::path& path)
+	const ScriptFieldSchema* ScriptEngine::LoadFieldSchema(const std::filesystem::path& path,
+	                                                      std::optional<int> instructionLimit)
 	{
-		const auto* loaded = m_impl ? m_impl->EnsureScriptLoaded(path) : nullptr;
+		const auto* loaded =
+		    m_impl ? m_impl->EnsureScriptLoaded(path, instructionLimit.value_or(kScriptLoadInstructionLimit)) : nullptr;
 		return loaded ? &loaded->fieldSchema : nullptr;
 	}
 
@@ -644,12 +658,15 @@ namespace NeneEngine
 		return &it->second.loaded->fieldSchema;
 	}
 
-	const ScriptEngine::Impl::ScriptAsset* ScriptEngine::Impl::EnsureScriptLoaded(const std::filesystem::path& path)
+	const ScriptEngine::Impl::ScriptAsset* ScriptEngine::Impl::EnsureScriptLoaded(
+	    const std::filesystem::path& path, int budget, ECS::Entity entity)
 	{
 		const auto scriptPath = path.lexically_normal();
 		auto [it, inserted] = scripts.try_emplace(scriptPath);
 		auto& script = it->second;
-		if (inserted)
+		const bool allowRetry = budget > script.validationInstructionLimit && script.loadFailed;
+		script.validationInstructionLimit = (std::max)(script.validationInstructionLimit, budget);
+		if (inserted || (allowRetry && !script.loaded))
 		{
 			if (IsValidScriptPath(scriptPath))
 			{
@@ -657,7 +674,7 @@ namespace NeneEngine
 				auto chunk = PrepareScriptChunk(scriptsRoot / scriptPath);
 				script.lastAttemptedWriteTime = chunk.writeTime;
 				auto dependencies = std::make_shared<ModuleDependencies>();
-				auto evaluated = EvaluateScript(chunk, dependencies);
+				auto evaluated = EvaluateScript(chunk, dependencies, script.validationInstructionLimit, entity);
 				if (evaluated)
 					ApplyScript(scriptPath, script, std::move(chunk), std::move(evaluated->fieldSchema),
 					            std::move(dependencies), false);
@@ -667,6 +684,8 @@ namespace NeneEngine
 			else
 				NENE_LOG_ERROR("Invalid script path '{}': expected a path relative to assets/scripts", path.string());
 		}
+		else if (allowRetry)
+			RequestReload({false, {scriptPath}});
 		return script.loaded ? &*script.loaded : nullptr;
 	}
 
@@ -834,7 +853,8 @@ namespace NeneEngine
 			const auto* lazyRoots = script.loaded && script.loaded->chunk.bytecode == chunk.bytecode
 			                            ? &script.loaded->modules->lazyRoots
 			                            : nullptr;
-			auto evaluated = EvaluateScript(chunk, dependencies, lazyRoots);
+			auto evaluated =
+			    EvaluateScript(chunk, dependencies, script.validationInstructionLimit, ECS::NullEntity, lazyRoots);
 			staged.push_back({path, chunk, std::move(dependencies), std::move(evaluated)});
 		}
 
@@ -930,6 +950,7 @@ namespace NeneEngine
 
 	eastl::optional<LuaScriptInstance> ScriptEngine::Impl::EvaluateScript(
 	    const PreparedScriptChunk& prepared, const std::shared_ptr<ModuleDependencies>& dependencies,
+	    int budget, ECS::Entity entity,
 	    const std::vector<std::string>* lazyRoots)
 	{
 		NENE_PROFILE_SCOPE("Lua Script Load");
@@ -970,13 +991,20 @@ namespace NeneEngine
 		auto function = loaded.get<sol::protected_function>();
 		sol::set_environment(environment, function);
 		const auto missingBefore = activeReload ? activeReload->missingModules.size() : 0;
-		const LuaInstructionLimit instructionLimit(lua.lua_state(), kScriptLoadInstructionLimit);
+		const auto logInitializationError = [&](const sol::error& error)
+		{
+			if (entity == ECS::NullEntity)
+				NENE_LOG_ERROR("Failed to load script '{}' (instruction limit {}): {}", fileName, budget, error.what());
+			else
+				NENE_LOG_ERROR("Script '{}', entity {}: initialization failed (instruction limit {}): {}", fileName,
+				               entt::to_integral(entity), budget, error.what());
+		};
+		const LuaInstructionLimit instructionLimit(lua.lua_state(), budget);
 		const auto result = function();
 		if (activeReload && activeReload->missingModules.size() != missingBefore) return eastl::nullopt;
 		if (!result.valid())
 		{
-			const sol::error error = result;
-			NENE_LOG_ERROR("Failed to load script '{}': {}", fileName, error.what());
+			logInitializationError(result.get<sol::error>());
 			return eastl::nullopt;
 		}
 
@@ -1014,8 +1042,7 @@ namespace NeneEngine
 		const auto enabled = beginRuntime();
 		if (!enabled.valid())
 		{
-			const sol::error error = enabled;
-			NENE_LOG_ERROR("Failed to activate Lua module tracking for '{}': {}", fileName, error.what());
+			logInitializationError(enabled.get<sol::error>());
 			return eastl::nullopt;
 		}
 		return LuaScriptInstance{std::move(environment), std::move(scriptClass), std::move(*fieldSchema)};
