@@ -331,6 +331,50 @@ namespace
 			Check(rejected, "Scene accepted an invalid instructionLimit");
 		}
 	}
+
+	void TestLazyModuleCallbackContext()
+	{
+		ScriptTest test;
+		const auto writeModule = [&](int multiplier)
+		{
+			test.assets.Write("runtime_module.lua",
+			                  "_G.moduleFactor = assert(_G.factor, 'missing callback context')\nreturn _G.moduleFactor * " +
+			                      std::to_string(multiplier));
+		};
+		writeModule(10);
+		test.assets.Write("runtime_actor.lua", "local module = '" + test.assets.Module("runtime_module") + R"lua('
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				_G.factor = self.entity:name() == "First" and 2 or 3
+				local value = require(module)
+				assert(_G.moduleFactor == _G.factor and _G.failedWrite == nil)
+				self.entity:set_position(nene.vec3(value, 0, 0))
+			end
+			return Actor
+		)lua");
+		const auto first = test.Actor("First", "runtime_actor.lua");
+		const auto second = test.Actor("Second", "runtime_actor.lua");
+		test.Tick();
+		Check(test.Position(first).x == 20 && test.Position(second).x == 30,
+		      "The lazy module did not read each callback's globals");
+		writeModule(20);
+		test.Reload();
+		Check(test.Position(first).x == 40 && test.Position(second).x == 60,
+		      "Reload tried to run a lazy module outside its callback context");
+		test.assets.Write("runtime_module.lua", "_G.failedWrite = true; error('broken contextual module')");
+		test.Reload();
+		Check(test.Position(first).x == 40 && test.Position(second).x == 60,
+		      "A failed lazy import lost the previous module value");
+		Check(test.engine.FindFailedScript() != nullptr, "A lazy-module fallback was not reported");
+		const auto newcomer = test.Actor("New", "runtime_actor.lua");
+		test.Tick();
+		Check(test.Position(newcomer).x == 60, "A new actor could not load the previous working bytecode");
+		writeModule(30);
+		test.Reload();
+		Check(test.Position(first).x == 60 && test.Position(second).x == 90 && test.Position(newcomer).x == 90,
+		      "A corrected lazy module did not reach existing and new actors");
+		Check(test.engine.FindFailedScript() == nullptr, "Successful module recovery kept a stale error");
+	}
 }
 
 int main()
@@ -339,6 +383,7 @@ int main()
 	{
 		TestEnvironments();
 		TestModules();
+		TestLazyModuleCallbackContext();
 		TestInstructionLimits();
 		std::cout << "Lua sandbox tests passed\n";
 		return 0;

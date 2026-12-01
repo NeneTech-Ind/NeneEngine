@@ -24,6 +24,8 @@ namespace NeneEngine
 		sol::table scriptClass;
 		ScriptFieldSchema fieldSchema;
 		std::optional<int> instructionLimit;
+		sol::table moduleCache;
+		sol::table previousModules;
 	};
 
 	class LuaBehaviour final : public ScriptBehaviour

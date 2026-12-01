@@ -174,6 +174,17 @@ namespace NeneEngine
 
 	void LuaBehaviour::Reload(LuaScriptInstance script, const std::map<std::string, ScriptFieldValue>& fields)
 	{
+		if (script.previousModules.valid())
+		{
+			if (m_impl->script.previousModules.valid())
+				for (const auto& [name, entry] : m_impl->script.previousModules)
+					script.previousModules.raw_set(name, entry);
+			for (const auto& [name, entry] : m_impl->script.moduleCache)
+				if (!script.moduleCache.raw_get<sol::object>(name).valid())
+					script.previousModules.raw_set(name, entry);
+		}
+		if (m_impl->script.previousModules.valid()) m_impl->script.previousModules.clear();
+
 		const auto& previousSchema = m_impl->script.fieldSchema;
 		const auto& fieldSchema = script.fieldSchema;
 		for (const auto& previous : previousSchema)
