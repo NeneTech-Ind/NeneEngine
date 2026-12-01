@@ -1,0 +1,351 @@
+#include "Core/JobSystem.h"
+#include "Core/PathResolver.h"
+#include "Core/ResourceLoadQueue.h"
+#include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/TransformComponent.h"
+#include "ECS/Systems/ScriptSystem.h"
+#include "ECS/World.h"
+#include "Input/IInputHandler.h"
+#include "Scene/Prefab/PrefabLibrary.h"
+#include "Scene/SceneSerializer.h"
+#include "Scripting/ScriptEngine.h"
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <glm/vec3.hpp>
+#include <iostream>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace
+{
+	using namespace NeneEngine;
+	using namespace std::chrono_literals;
+	namespace fs = std::filesystem;
+
+	void Check(bool condition, std::string_view message)
+	{
+		if (!condition) throw std::runtime_error(std::string(message));
+	}
+
+	class TestAssets
+	{
+	  public:
+		TestAssets()
+		    : m_folder("sandbox_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())),
+		      m_path(GetExecutableDirectory() / "assets/scripts" / m_folder)
+		{
+			Check(fs::create_directories(m_path), "Could not create private Lua test directory");
+		}
+
+		~TestAssets()
+		{
+			std::error_code error;
+			fs::remove_all(m_path, error);
+		}
+
+		TestAssets(const TestAssets&) = delete;
+		TestAssets& operator=(const TestAssets&) = delete;
+
+		void Write(std::string_view name, std::string_view source)
+		{
+			const auto path = m_path / name;
+			std::ofstream file(path, std::ios::binary | std::ios::trunc);
+			file << source;
+			file.close();
+			Check(static_cast<bool>(file), "Could not write Lua fixture");
+			fs::last_write_time(path, m_writeTime += 2s);
+		}
+
+		[[nodiscard]] std::string Script(std::string_view name) const { return m_folder + "/" + std::string(name); }
+		[[nodiscard]] std::string Module(std::string_view name) const { return m_folder + "." + std::string(name); }
+		[[nodiscard]] const fs::path& Path() const { return m_path; }
+
+	  private:
+		std::string m_folder;
+		fs::path m_path;
+		fs::file_time_type m_writeTime = fs::file_time_type::clock::now();
+	};
+
+	class NoInput final : public IInputHandler
+	{
+	  public:
+		bool IsKeyDown(KeyCode) const override { return false; }
+		bool IsKeyPressed(KeyCode) const override { return false; }
+		bool IsMouseButtonDown(int) const override { return false; }
+		bool IsMouseButtonPressed(int) const override { return false; }
+		glm::vec2 GetMousePosition() const override { return {}; }
+		glm::vec2 GetMouseDelta() const override { return {}; }
+		bool IsActionActive(std::string_view) const override { return false; }
+		bool IsActionPressed(std::string_view) const override { return false; }
+	};
+
+	struct ScriptTest
+	{
+		TestAssets assets;
+		JobSystem jobs;
+		ResourceLoadQueue loads{jobs};
+		ECS::World world;
+		PrefabLibrary prefabs{world, assets.Path()};
+		NoInput input;
+		ScriptEngine engine;
+		ECS::ScriptSystem scripts{engine, world};
+
+		ScriptTest()
+		{
+			jobs.Initialize(1);
+			engine.Initialize(input, world, prefabs, loads);
+		}
+
+		~ScriptTest()
+		{
+			scripts.OnPlayStopping(world);
+			engine.Shutdown();
+		}
+
+		[[nodiscard]] ECS::Entity Actor(std::string_view name, std::string_view script,
+		                                std::optional<int> limit = std::nullopt)
+		{
+			const auto entity = world.CreateEntity(std::string(name));
+			(void)world.GetRegistry().get_or_emplace<ECS::TransformComponent>(entity);
+			world.AddComponent<ECS::ScriptComponent>(entity, ECS::ScriptComponent{assets.Script(script), {}, limit});
+			return entity;
+		}
+
+		[[nodiscard]] glm::vec3 Position(ECS::Entity entity)
+		{
+			return world.GetComponent<ECS::TransformComponent>(entity)->position;
+		}
+
+		void Tick() { scripts.Update(world, 1.0f / 60.0f); }
+
+		void Reload()
+		{
+			engine.ReloadChangedScripts();
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (engine.IsReloadPending() && std::chrono::steady_clock::now() < deadline)
+			{
+				loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(!engine.IsReloadPending(), "Lua reload did not complete before the test deadline");
+			Tick();
+		}
+	};
+
+	std::string EnvironmentScript(int offset)
+	{
+		return "local offset = " + std::to_string(offset) + R"lua(
+			assert(_G == _ENV)
+			local count = 0
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				self.starts = (self.starts or 0) + 1
+			end
+			function Actor:on_update()
+				local name = self.entity:name()
+				assert(nene.world.owner == nil or nene.world.owner == name)
+				assert(math.owner == nil or math.owner == name)
+				nene.world.owner, math.owner = name, name
+				_G.frame = (_G.frame or 0) + 1
+				count = count + 1
+				self.updates = (self.updates or 0) + 1
+				self.entity:set_position(nene.vec3(offset + _G.frame, count, 100 * self.starts + self.updates))
+			end
+			return Actor
+		)lua";
+	}
+
+	void TestEnvironments()
+	{
+		ScriptTest test;
+		test.assets.Write("actors.lua", EnvironmentScript(0));
+		test.assets.Write("observer.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				assert(_G.frame == nil and nene.world.owner == nil and math.owner == nil)
+				self.entity:set_position(nene.vec3(55, 0, 0))
+			end
+			return Actor
+		)lua");
+		const auto a = test.Actor("First", "actors.lua");
+		const auto b = test.Actor("Second", "actors.lua");
+		const auto observer = test.Actor("Observer", "observer.lua");
+		const auto expect = [&](const glm::vec3& position, std::string_view failure)
+		{
+			Check(test.Position(a) == position && test.Position(b) == position, failure);
+			Check(test.Position(observer).x == 55, "A different Lua file saw another entity's globals or API changes");
+		};
+
+		test.Tick();
+		expect({1, 1, 101}, "Entities running the same file shared their Lua state on the first frame");
+		test.Tick();
+		expect({2, 2, 102}, "Globals, captured locals or API tables were shared across entities");
+		test.assets.Write("actors.lua", EnvironmentScript(100));
+		test.Reload();
+		expect({101, 1, 103}, "Reload did not reset the environment and preserve self without rerunning on_start");
+		test.assets.Write("actors.lua", "error('broken revision')");
+		test.Reload();
+		expect({102, 2, 104}, "A failed reload replaced the working environment");
+		Check(test.engine.FindFailedScript() != nullptr, "Reload failure was not recorded");
+		test.assets.Write("actors.lua", EnvironmentScript(200));
+		test.Reload();
+		expect({201, 1, 105}, "A corrected revision did not recover");
+		Check(test.engine.FindFailedScript() == nullptr, "Recovery did not clear the reload failure");
+		test.scripts.OnPlayStopping(test.world);
+		test.Tick();
+		expect({201, 1, 101}, "Stop/Play did not recreate script environments and self");
+	}
+
+	void TestModules()
+	{
+		ScriptTest test;
+		const auto writeCounter = [&](int offset, std::string_view initializer = {})
+		{
+			test.assets.Write("counter.lua", std::string(initializer) + "local offset = " + std::to_string(offset) + R"lua(
+				local count = 0
+				return { offset = offset, bump = function()
+					count = count + 1
+					return count
+				end }
+			)lua");
+		};
+		writeCounter(10);
+		test.assets.Write("outer.lua", "return require('" + test.assets.Module("counter") + "')");
+		test.assets.Write("actors.lua", "local module = '" + test.assets.Module("outer") + R"lua('
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				local exports = require(module)
+				assert(rawequal(exports, require(module)))
+				exports.writes = (exports.writes or 0) + 1
+				self.entity:set_position(nene.vec3(exports.offset + exports.bump(), exports.writes, 0))
+			end
+			return Actor
+		)lua");
+		const auto a = test.Actor("First import", "actors.lua");
+		const auto b = test.Actor("Second import", "actors.lua");
+		const auto expect = [&](const glm::vec3& position, std::string_view failure)
+		{
+			Check(test.Position(a) == position && test.Position(b) == position, failure);
+		};
+		test.Tick();
+		expect({11, 1, 0}, "Module exports or module closures were shared across entities");
+		test.Tick();
+		expect({12, 2, 0}, "Repeated require did not preserve the instance's module state");
+		writeCounter(20);
+		test.Reload();
+		expect({21, 1, 0}, "A change to a nested module first loaded from a callback was missed");
+		test.assets.Write("counter.lua", "error('broken module')");
+		test.Reload();
+		expect({22, 2, 0}, "A failed module reload replaced the working instance");
+		const auto later = test.Actor("Late import", "actors.lua");
+		test.Tick();
+		Check(test.Position(later) == glm::vec3(21, 1, 0), "A new instance lost access to the working module revision");
+		test.assets.Write("offset.lua", "return 30");
+		writeCounter(30, "assert(require('" + test.assets.Module("offset") + "') == 30)\n");
+		test.Reload();
+		expect({31, 1, 0}, "Reload did not recover after discovering a new transitive import");
+		Check(test.Position(later) == glm::vec3(31, 1, 0) && test.engine.FindFailedScript() == nullptr,
+		      "Module recovery did not reach all instances");
+	}
+
+	void TestInstructionLimits()
+	{
+		ScriptTest test;
+		constexpr int lowLimit = 1'000;
+		constexpr int highLimit = 100'000;
+		const std::string work = "local sum = 0; for i = 1, 5000 do sum = sum + i end\n";
+		test.assets.Write("init.lua", work + EnvironmentScript(0));
+		test.assets.Write("work.lua", work + "return true");
+		test.assets.Write("callback.lua", "local module = '" + test.assets.Module("work") + R"lua('
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				pcall(require, module)
+				self.entity:set_position(nene.vec3(10, 0, 0))
+			end
+			return Actor
+		)lua");
+		test.assets.Write("reload.lua", EnvironmentScript(0));
+		const auto initLow = test.Actor("Low initialization budget", "init.lua", lowLimit);
+		const auto initHigh = test.Actor("High initialization budget", "init.lua", highLimit);
+		const auto callbackLow = test.Actor("Low callback budget", "callback.lua", lowLimit);
+		const auto callbackHigh = test.Actor("High callback budget", "callback.lua", highLimit);
+		const auto reload = test.Actor("Existing behaviour", "reload.lua", lowLimit);
+		test.Tick();
+		Check(test.Position(initLow).x == 0 && test.Position(initHigh).x == 1,
+		      "Initialization did not obey the instance limit");
+		Check(test.Position(callbackLow).x == 0 && test.Position(callbackHigh).x == 10,
+		      "Loading a module inside a callback did not consume the caller's budget");
+		test.assets.Write("reload.lua", work + EnvironmentScript(100));
+		test.Reload();
+		Check(test.Position(reload) == glm::vec3(2, 2, 102), "A limit error during reload discarded the working instance");
+		for (const auto entity : {initLow, callbackLow, reload})
+			test.world.GetComponent<ECS::ScriptComponent>(entity)->instructionLimit = highLimit;
+		test.Tick();
+		Check(test.Position(initLow).x == 1 && test.Position(callbackLow).x == 10 &&
+		          test.Position(reload) == glm::vec3(101, 1, 103),
+		      "Raising the limit did not retry failed initialization or recover a faulted callback");
+
+		(void)test.Actor("Default budget", "reload.lua");
+		const auto file = test.assets.Path() / "scene.json";
+		SceneSerializer::SaveToFile(test.world, file);
+		ECS::World restored;
+		SceneSerializer::LoadFromFile(file, restored);
+		int defaults = 0;
+		int configured = 0;
+		for (const auto [entity, script] : restored.GetRegistry().view<const ECS::ScriptComponent>().each())
+		{
+			(void)entity;
+			if (!script.instructionLimit) ++defaults;
+			if (script.instructionLimit == highLimit) ++configured;
+		}
+		Check(defaults == 1 && configured == 5, "Scene round trip lost a limit or changed a legacy default");
+
+		(void)test.prefabs.CreateFromEntity("configured", reload);
+		const auto fromPrefab = test.prefabs.Instantiate("configured");
+		Check(test.world.GetComponent<ECS::ScriptComponent>(fromPrefab)->instructionLimit == highLimit,
+		      "Prefab round trip lost its configured limit");
+
+		auto invalid = SceneSerializer::ReadFromFile(file);
+		auto& component = invalid["entities"][0]["components"]["ScriptComponent"];
+		for (const auto& value : {nlohmann::json(0), nlohmann::json(-1), nlohmann::json(1.5),
+		                          nlohmann::json("1000"), nlohmann::json(nullptr),
+		                          nlohmann::json(static_cast<std::uint64_t>((std::numeric_limits<int>::max)()) + 1)})
+		{
+			component["instructionLimit"] = value;
+			bool rejected = false;
+			try
+			{
+				(void)SceneSerializer::Prepare(invalid);
+			}
+			catch (const std::runtime_error& error)
+			{
+				rejected = std::string_view(error.what()).find("instructionLimit") != std::string_view::npos;
+			}
+			Check(rejected, "Scene accepted an invalid instructionLimit");
+		}
+	}
+}
+
+int main()
+{
+	try
+	{
+		TestEnvironments();
+		TestModules();
+		TestInstructionLimits();
+		std::cout << "Lua sandbox tests passed\n";
+		return 0;
+	}
+	catch (const std::exception& error)
+	{
+		std::cerr << "Lua sandbox tests failed: " << error.what() << '\n';
+		return 1;
+	}
+}
