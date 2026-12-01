@@ -1,5 +1,4 @@
 local rules = require("duel_rules")
-local fighters = require("duel_fighters")
 local Controller = nene.Behaviour:extend()
 
 local responses = {
@@ -29,10 +28,12 @@ function Controller:on_update()
 	end
 
 	if not self.state then
-		if not fighters.hero or not fighters.guardian then
+		local hero = nene.world.get_script_fields(self.hero)
+		local guardian = nene.world.get_script_fields(self.guardian)
+		if not hero or not guardian then
 			return
 		end
-		self.state = rules.new(fighters.hero, fighters.guardian)
+		self.state = rules.new(hero, guardian)
 		nene.log.info("Duel started. J: attack. K: fire.")
 		log_status(self.state)
 	end

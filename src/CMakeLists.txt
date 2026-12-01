@@ -208,9 +208,7 @@ endif()
 
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
-add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
-    "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ecs/AsyncMeshGeometryTests.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ecs/VisibilityRegistryTests.cpp"
+set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JoltJobSystem.cpp"
@@ -223,8 +221,6 @@ add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/MovementSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/PhysicsSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/World.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/IRenderAdapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/MeshLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/GeometryBounds.cpp"
@@ -237,9 +233,38 @@ add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/VectorBindings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/WorldBindings.cpp"
 )
-target_include_directories(NeneVisibilityTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
-target_compile_definitions(NeneVisibilityTests PRIVATE NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures")
-target_link_libraries(NeneVisibilityTests PRIVATE
+set(NENEENGINE_HEADLESS_TEST_LIBRARIES
     EASTL EnTT::EnTT glm::glm assimp::assimp enkiTS::enkiTS spdlog::spdlog
     Jolt::Jolt nlohmann_json::nlohmann_json unofficial::lua::lua sol2::sol2
+)
+
+add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ecs/AsyncMeshGeometryTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ecs/VisibilityRegistryTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
+    ${NENEENGINE_HEADLESS_TEST_SOURCES}
+)
+target_include_directories(NeneVisibilityTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+target_compile_definitions(NeneVisibilityTests PRIVATE NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures")
+target_link_libraries(NeneVisibilityTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES})
+
+add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tests/scripting/LuaSandboxTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/ScriptSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Input/KeyCodeStrings.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/BehaviourBindings.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/InputBindings.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/LogBindings.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/LuaBehaviour.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/LuaInstructionLimit.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/ScriptEngine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/ScriptReloadJob.cpp"
+    ${NENEENGINE_HEADLESS_TEST_SOURCES}
+)
+target_include_directories(NeneScriptingTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES})
+set_target_properties(NeneScriptingTests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )

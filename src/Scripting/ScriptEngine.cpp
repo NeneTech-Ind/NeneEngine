@@ -13,6 +13,7 @@
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/Bindings/VectorBindings.h"
 #include "Scripting/Bindings/WorldBindings.h"
+#include "Scripting/LuaBehaviour.h"
 #include "Scripting/LuaInstructionLimit.h"
 #include "Scripting/ScriptExecutionContext.h"
 #include "Scripting/ScriptReloadJob.h"
@@ -27,6 +28,7 @@
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -71,6 +73,30 @@ namespace NeneEngine
 		bool IsValidScriptPath(const std::filesystem::path& path)
 		{
 			return !path.empty() && !path.has_root_path() && *path.begin() != "..";
+		}
+
+		sol::object CopyScriptFields(sol::state_view lua, ECS::World* world, const ECS::ScriptComponent& script,
+		                             const ScriptFieldSchema& schema)
+		{
+			auto fields = lua.create_table();
+			for (const auto& field : schema)
+			{
+				const auto saved = script.fields.find(field.name);
+				const auto& value = saved != script.fields.end() && IsValidScriptFieldValue(field, saved->second)
+				                        ? saved->second
+				                        : field.defaultValue;
+				std::visit([&](const auto& fieldValue)
+				{
+					if constexpr (std::is_same_v<std::decay_t<decltype(fieldValue)>, ScriptEntityReference>)
+					{
+						if (world && world->GetRegistry().valid(fieldValue.target))
+							fields.raw_set(field.name, ScriptEntity(*world, fieldValue.target));
+					}
+					else
+						fields.raw_set(field.name, fieldValue);
+				}, value);
+			}
+			return fields;
 		}
 
 		void MergeReloadOptions(ScriptReloadOptions& destination, ScriptReloadOptions source)
@@ -250,25 +276,35 @@ namespace NeneEngine
 
 	struct ScriptEngine::Impl : std::enable_shared_from_this<Impl>
 	{
-		struct LoadedScript
+		using ModuleChunks = std::unordered_map<std::string, std::shared_ptr<const PreparedScriptChunk>>;
+		struct ModuleDependencies
 		{
-			sol::environment environment;
-			sol::table scriptClass;
+			ModuleChunks chunks;
+			ModuleChunks workingChunks;
+			ModuleChunks previousChunks;
+			std::shared_ptr<LuaReloadStatus> reloadStatus = std::make_shared<LuaReloadStatus>();
+		};
+
+		struct ScriptAsset
+		{
+			PreparedScriptChunk chunk;
 			ScriptFieldSchema fieldSchema;
-			bool usesRequire = false;
+			std::uint64_t revision;
+			std::shared_ptr<ModuleDependencies> modules;
 		};
 
 		struct TrackedScript
 		{
-			eastl::optional<LoadedScript> loaded;
+			eastl::optional<ScriptAsset> loaded;
 			ScriptWriteTime lastAttemptedWriteTime;
-			std::uint64_t revision = 0;
 			bool loadFailed = false;
+			std::vector<std::string> failedModules;
+			int validationInstructionLimit = kScriptLoadInstructionLimit;
 		};
 
 		struct ActiveReload
 		{
-			const ScriptReloadResult& prepared;
+			ModuleChunks prepared;
 			std::vector<std::string> missingModules;
 		};
 
@@ -276,34 +312,40 @@ namespace NeneEngine
 
 		ResourceLoadQueue& resourceLoads;
 		ScriptExecutionContext execution;
-		// Destroy loaded scripts and their Lua references before the interpreter
+		// Destroy Lua function references before the interpreter.
 		sol::state lua;
-		sol::protected_function requireModule;
+		sol::protected_function populateEnvironment;
 		sol::protected_function executeConsoleCommand;
+		sol::protected_function requireConsoleModule;
 		std::weak_ptr<const ECS::WorldLifetime> worldLifetime;
 		std::filesystem::path scriptsRoot;
+		std::string moduleSearchPath;
 		std::unordered_map<std::filesystem::path, TrackedScript> scripts;
 		std::unordered_map<std::string, TrackedScriptModule> modules;
+		ModuleChunks moduleChunks;
+		std::unordered_set<std::string> consoleModules;
 		eastl::optional<ScriptReloadOptions> queuedReload;
 		ActiveReload* activeReload = nullptr;
 		std::uint64_t scriptCacheGeneration = 0;
 		std::uint64_t sourceGeneration = 0;
 		unsigned int moduleDiscoveryPasses = 0;
 		bool reloadInFlight = false;
-		bool moduleReloadPending = false;
-		bool scriptUsesRequire = false;
-
-		eastl::optional<LoadedScript> TryLoadScript(const std::filesystem::path& path,
-		                                          const PreparedScriptChunk* prepared = nullptr);
-		void ApplyScript(const std::filesystem::path& path, TrackedScript& script, LoadedScript loaded, bool isReload);
-		const sol::table* LoadScript(const std::filesystem::path& path);
+		eastl::optional<LuaScriptInstance> EvaluateScript(const PreparedScriptChunk& prepared,
+		                                                 const std::shared_ptr<ModuleDependencies>& dependencies,
+		                                                 int budget, ECS::Entity entity = ECS::NullEntity);
+		void ApplyScript(const std::filesystem::path& path, TrackedScript& script, PreparedScriptChunk chunk,
+		                 ScriptFieldSchema schema, std::shared_ptr<ModuleDependencies> dependencies, bool isReload);
+		void RecordFailedScript(TrackedScript& script, const ModuleDependencies& dependencies);
+		const ScriptAsset* EnsureScriptLoaded(const std::filesystem::path& path, int budget,
+		                                      ECS::Entity entity = ECS::NullEntity);
 		void RequestReload(ScriptReloadOptions options);
 		void StartReload(ScriptReloadOptions options);
 		void FinishReload(ScriptReloadOptions options, ScriptReloadResult result, std::uint64_t generation);
-		void ApplyReload(const ScriptReloadResult& result, ScriptReloadOptions options);
+		void ApplyReload(ScriptReloadResult& result, ScriptReloadOptions options);
 		void FailReload(const std::string& error);
-		void RecordModule(std::string name, std::filesystem::path path);
-		std::tuple<bool, sol::object, std::string> FindPreparedModule(const std::string& name);
+		std::tuple<sol::object, std::string> LoadModule(const std::string& name, const sol::environment& environment,
+		                                               ModuleDependencies& dependencies, bool useWorking);
+		void ReloadConsoleModules(const ModuleChunks& prepared);
 	};
 
 	ScriptEngine::ScriptEngine() = default;
@@ -323,48 +365,37 @@ namespace NeneEngine
 		auto& lua = impl->lua;
 		lua.open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table, sol::lib::package);
 		sol::protected_function::set_default_handler(sol::object(lua.lua_state(), sol::in_place, &TraceLuaError));
-		impl->requireModule = lua.globals().raw_get<sol::protected_function>("require");
-
 		sol::table package = lua["package"];
 		const auto modulesRoot = impl->scriptsRoot / "modules";
-		package["path"] = (impl->scriptsRoot / "?.lua").generic_string() + ";" +
-		                  (impl->scriptsRoot / "?" / "init.lua").generic_string() + ";" +
-		                  (modulesRoot / "?.lua").generic_string() + ";" +
-		                  (modulesRoot / "?" / "init.lua").generic_string();
+		impl->moduleSearchPath = (impl->scriptsRoot / "?.lua").generic_string() + ";" +
+		                         (impl->scriptsRoot / "?" / "init.lua").generic_string() + ";" +
+		                         (modulesRoot / "?.lua").generic_string() + ";" +
+		                         (modulesRoot / "?" / "init.lua").generic_string();
+		package["path"] = impl->moduleSearchPath;
 		// Keep require available for Lua modules and exclude native library loading
 		package["loadlib"] = sol::nil;
 		package["cpath"] = "";
 		sol::table searchers = package["searchers"];
 		searchers[3] = sol::nil;
 		searchers[4] = sol::nil;
-
-		const auto installModuleTracking = lua.safe_script(R"lua(
-			local searchpath = package.searchpath
-			local searcher = package.searchers[2]
-			local requireModule = require
-			return function(recordFile, recordRequire, findPrepared)
+		impl->requireConsoleModule = lua.globals().raw_get<sol::protected_function>("require");
+		const auto trackConsoleModules = lua.safe_script(R"lua(
+			local search = package.searchers[2]
+			return function(recordModule)
 				package.searchers[2] = function(name)
-					local active, loader, detail = findPrepared(name)
-					if active then
-						if not loader then error(detail, 0) end
-						return loader, detail
-					end
-					local path = searchpath(name, package.path)
-					if path then recordFile(name, path) end
-					return searcher(name)
-				end
-				require = function(name)
-					recordRequire()
-					return requireModule(name)
+					local loader, path = search(name)
+					if type(loader) == "function" then recordModule(name, path) end
+					return loader, path
 				end
 			end
 		)lua").get<sol::protected_function>();
-		const auto moduleTracking = installModuleTracking(
-		    [tracker = impl.get()](std::string name, std::string filename)
-		    { tracker->RecordModule(std::move(name), std::move(filename)); },
-		    [tracker = impl.get()] { tracker->scriptUsesRequire = true; },
-		    [tracker = impl.get()](const std::string& name) { return tracker->FindPreparedModule(name); });
-		if (!moduleTracking.valid()) throw moduleTracking.get<sol::error>();
+		const auto tracked = trackConsoleModules([engine = impl.get()](const std::string& name, const std::string& path)
+		{
+			engine->consoleModules.insert(name);
+			if (engine->modules.try_emplace(name, TrackedScriptModule{path, ReadScriptWriteTime(path)}).second)
+				++engine->sourceGeneration;
+		});
+		if (!tracked.valid()) throw tracked.get<sol::error>();
 
 		auto nene = lua.create_named_table("nene");
 		BindVectorApi(nene);
@@ -373,6 +404,141 @@ namespace NeneEngine
 		BindLogApi(nene);
 		BindEntityApi(nene, impl->execution);
 		BindWorldApi(nene, world, prefabs, impl->execution);
+		auto worldApi = nene.get<sol::table>("world");
+		worldApi.set_function("get_script_fields", sol::protect([this](sol::this_state state, const ScriptEntity& entity)
+		                          {
+		                          sol::state_view lua(state);
+		                          if (!entity.IsValid()) return sol::make_object(lua, sol::nil);
+		                          auto& world = entity.GetWorld();
+		                          const auto* script = world.GetComponent<ECS::ScriptComponent>(entity.GetId());
+		                          const auto* schema = script ? GetFieldSchema(script->scriptPath) : nullptr;
+		                          if (!schema) return sol::make_object(lua, sol::nil);
+		                          return CopyScriptFields(lua, &world, *script, *schema);
+		                          }));
+
+		const auto populateEnvironment = lua.safe_script(R"lua(
+			local function copy(source)
+				local result = {}
+				for key, value in next, source do result[key] = value end
+				return result
+			end
+
+			local base = {
+				assert = assert, error = error, getmetatable = function(value)
+					-- Primitive values and engine userdata can have shared metatables.
+					if type(value) == "table" then return getmetatable(value) end
+				end,
+				ipairs = ipairs, next = next, pairs = pairs, pcall = pcall, print = print,
+				rawequal = rawequal, rawget = rawget, rawlen = rawlen, rawset = rawset,
+				select = select, setmetatable = setmetatable, tonumber = tonumber,
+				tostring = tostring, type = type, xpcall = xpcall, _VERSION = _VERSION,
+			}
+			local libraries = { math = copy(math), string = copy(string), table = copy(table) }
+			local api = {
+				Behaviour = copy(nene.Behaviour),
+				input = copy(nene.input),
+				log = copy(nene.log),
+				world = copy(nene.world),
+				Entity = {},
+			}
+			for _, name in ipairs({
+				"is_valid", "name", "get_position", "set_position", "get_rotation",
+				"set_rotation", "get_velocity", "set_velocity", "is_grounded",
+			}) do
+				api.Entity[name] = nene.Entity[name]
+			end
+			local vector = nene.vec3
+			return function(environment, loadModule, recordLoaded, canUsePrevious, reportFallback, beginImport, endImport)
+				for name, value in next, base do environment[name] = value end
+				for name, library in next, libraries do environment[name] = copy(library) end
+				environment._G = environment
+				local bindings = {}
+				for name, namespace in next, api do bindings[name] = copy(namespace) end
+				bindings.Behaviour.__index = bindings.Behaviour
+				bindings.vec3 = function(...) return vector(...) end
+				environment.nene = bindings
+				local loaded, loading, previous = {}, {}, {}
+				local pending, usePrevious, runtime = nil, false, false
+
+				local function changesSince(before)
+					local changes = {}
+					for key, value in next, environment do
+						if not rawequal(value, before[key]) then changes[key] = { value } end
+					end
+					for key in next, before do
+						if rawget(environment, key) == nil then changes[key] = {} end
+					end
+					return changes
+				end
+
+				local function load(name, rollbackGlobals)
+					if pending[name] and pending[name].exports then return pending[name].exports end
+					if not usePrevious and loaded[name] and loaded[name].exports then return loaded[name].exports end
+					if loading[name] then error("Circular Lua module dependency: " .. name, 2) end
+					local loader, detail = loadModule(name, environment, usePrevious)
+					if not loader then error(detail, 2) end
+					local before = copy(environment)
+					loading[name] = true
+					local ok, result = pcall(loader, name, detail)
+					loading[name] = nil
+					if not ok then
+						if rollbackGlobals then
+							for key in next, changesSince(before) do rawset(environment, key, before[key]) end
+						end
+						error(result, 2)
+					end
+					if result == nil then result = true end
+					pending[name] = { exports = result, globals = changesSince(before) }
+					return result, detail
+				end
+
+				local function requireModule(name)
+					if type(name) ~= "string" or name == "" then
+						error("Expected a game Lua module name", 2)
+					end
+					if pending then return load(name) end
+					if loaded[name] and loaded[name].exports then
+						if runtime then endImport(name, true) end
+						return loaded[name].exports
+					end
+
+					-- Publish the cache entries only after the entire import succeeds.
+					if runtime then beginImport() end
+					pending = {}
+					local ok, result, detail = pcall(load, name, true)
+					local originalError = result
+					if not ok and runtime and canUsePrevious(name) then
+						pending = {}
+						usePrevious = true
+						local cached = previous[name]
+						if cached and cached.exports then
+							for key, value in next, cached.globals do rawset(environment, key, value[1]) end
+							ok, result, detail = true, cached.exports, nil
+							pending[name] = cached
+						else
+							ok, result, detail = pcall(load, name, true)
+						end
+						if ok then reportFallback(name, originalError) end
+					end
+					local completed, restored = pending, usePrevious
+					pending, usePrevious = nil, false
+					if not ok then
+						if runtime then endImport(name, false) end
+						error(originalError, 2)
+					end
+					for module, entry in next, completed do
+						loaded[module] = entry
+						previous[module] = nil
+						if not restored then recordLoaded(module) end
+					end
+					if runtime then endImport(name, true) end
+					return result, detail
+				end
+				environment.require = requireModule
+				return function() runtime = true end, loaded, previous
+			end
+		)lua");
+		impl->populateEnvironment = populateEnvironment.get<sol::protected_function>();
 
 		const auto consoleCommand = lua.safe_script(R"lua(
 			local environment = setmetatable({}, { __index = _G })
@@ -438,26 +604,8 @@ namespace NeneEngine
 		const auto* schema = selectedScript ? GetFieldSchema(selectedScript->scriptPath) : nullptr;
 		if (schema != nullptr)
 		{
-			auto fields = lua.create_table();
 			const auto lifetime = m_impl->worldLifetime.lock();
-			for (const auto& field : *schema)
-			{
-				const auto saved = selectedScript->fields.find(field.name);
-				const auto& value = saved != selectedScript->fields.end() && IsValidScriptFieldValue(field, saved->second)
-				                        ? saved->second
-				                        : field.defaultValue;
-				std::visit([&](const auto& fieldValue)
-				{
-					if constexpr (std::is_same_v<std::decay_t<decltype(fieldValue)>, ScriptEntityReference>)
-					{
-						if (lifetime && lifetime->world && lifetime->world->GetRegistry().valid(fieldValue.target))
-							fields.raw_set(field.name, ScriptEntity(*lifetime->world, fieldValue.target));
-					}
-					else
-						fields.set(field.name, fieldValue);
-				}, value);
-			}
-			selectedFields = std::move(fields);
+			selectedFields = CopyScriptFields(lua, lifetime ? lifetime->world : nullptr, *selectedScript, *schema);
 		}
 
 		NENE_LOG_INFO("> {}", command);
@@ -472,14 +620,36 @@ namespace NeneEngine
 		if (result.return_count() > 0) NENE_LOG_INFO("{}", result.get<std::string>());
 	}
 
-	const sol::table* ScriptEngine::LoadScript(const std::filesystem::path& path)
+	bool ScriptEngine::InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance,
+	                                     std::optional<int> instructionLimit, ECS::Entity entity)
 	{
 		if (!m_impl)
 		{
 			NENE_LOG_ERROR("Cannot load script '{}': script engine is not initialized", path.string());
-			return nullptr;
+			return false;
 		}
-		return m_impl->LoadScript(path);
+		const int budget = instructionLimit.value_or(kScriptLoadInstructionLimit);
+		if (budget <= 0)
+		{
+			NENE_LOG_ERROR("Script '{}', entity {}: initialization requires a positive instruction limit",
+			               path.string(), entt::to_integral(entity));
+			return false;
+		}
+		const auto* loaded = m_impl->EnsureScriptLoaded(path, budget, entity);
+		if (!loaded) return false;
+		auto evaluated = m_impl->EvaluateScript(loaded->chunk, loaded->modules, budget, entity);
+		if (!evaluated) return false;
+		evaluated->instructionLimit = instructionLimit;
+		instance = std::move(*evaluated);
+		return true;
+	}
+
+	const ScriptFieldSchema* ScriptEngine::LoadFieldSchema(const std::filesystem::path& path,
+	                                                      std::optional<int> instructionLimit)
+	{
+		const auto* loaded =
+		    m_impl ? m_impl->EnsureScriptLoaded(path, instructionLimit.value_or(kScriptLoadInstructionLimit)) : nullptr;
+		return loaded ? &loaded->fieldSchema : nullptr;
 	}
 
 	void ScriptEngine::ReloadScript(const std::filesystem::path& path)
@@ -520,7 +690,10 @@ namespace NeneEngine
 		const std::filesystem::path* failedPath = nullptr;
 		for (const auto& [path, script] : m_impl->scripts)
 		{
-			if (script.loadFailed && (failedPath == nullptr || path < *failedPath)) failedPath = &path;
+			const auto* status = script.loaded ? script.loaded->modules->reloadStatus.get() : nullptr;
+			const bool failed = script.loadFailed ||
+			                    (status && (status->usedModuleFallback || !status->rejectedBehaviours.empty()));
+			if (failed && (failedPath == nullptr || path < *failedPath)) failedPath = &path;
 		}
 		return failedPath;
 	}
@@ -529,7 +702,7 @@ namespace NeneEngine
 	{
 		if (!m_impl) return 0;
 		const auto it = m_impl->scripts.find(path.lexically_normal());
-		return it != m_impl->scripts.end() ? it->second.revision : 0;
+		return it != m_impl->scripts.end() && it->second.loaded ? it->second.loaded->revision : 0;
 	}
 
 	std::uint64_t ScriptEngine::GetScriptCacheGeneration() const
@@ -545,59 +718,94 @@ namespace NeneEngine
 		return &it->second.loaded->fieldSchema;
 	}
 
-	const sol::table* ScriptEngine::Impl::LoadScript(const std::filesystem::path& path)
+	const ScriptEngine::Impl::ScriptAsset* ScriptEngine::Impl::EnsureScriptLoaded(
+	    const std::filesystem::path& path, int budget, ECS::Entity entity)
 	{
 		const auto scriptPath = path.lexically_normal();
 		auto [it, inserted] = scripts.try_emplace(scriptPath);
 		auto& script = it->second;
-		if (inserted)
+		const bool allowRetry = budget > script.validationInstructionLimit && script.loadFailed;
+		script.validationInstructionLimit = (std::max)(script.validationInstructionLimit, budget);
+		if (inserted || (allowRetry && !script.loaded))
 		{
 			if (IsValidScriptPath(scriptPath))
 			{
 				++sourceGeneration;
-				script.lastAttemptedWriteTime = ReadScriptWriteTime(scriptsRoot / scriptPath);
-				auto loaded = TryLoadScript(scriptPath);
-				script.loadFailed = !loaded;
-				if (loaded) ApplyScript(scriptPath, script, std::move(*loaded), false);
+				auto chunk = PrepareScriptChunk(scriptsRoot / scriptPath);
+				script.lastAttemptedWriteTime = chunk.writeTime;
+				auto dependencies = std::make_shared<ModuleDependencies>();
+				auto evaluated = EvaluateScript(chunk, dependencies, script.validationInstructionLimit, entity);
+				if (evaluated)
+					ApplyScript(scriptPath, script, std::move(chunk), std::move(evaluated->fieldSchema),
+					            std::move(dependencies), false);
+				else
+					RecordFailedScript(script, *dependencies);
 			}
 			else
 				NENE_LOG_ERROR("Invalid script path '{}': expected a path relative to assets/scripts", path.string());
 		}
-		return script.loaded ? &script.loaded->scriptClass : nullptr;
+		else if (allowRetry)
+			RequestReload({false, {scriptPath}});
+		return script.loaded ? &*script.loaded : nullptr;
 	}
 
-	void ScriptEngine::Impl::RecordModule(std::string name, std::filesystem::path path)
+	std::tuple<sol::object, std::string> ScriptEngine::Impl::LoadModule(
+	    const std::string& name, const sol::environment& environment, ModuleDependencies& dependencies, bool useWorking)
 	{
-		const auto writeTime = ReadScriptWriteTime(path);
-		const auto it = modules.find(name);
-		if (it == modules.end() || it->second.path != path || it->second.lastAttemptedWriteTime != writeTime)
-			++sourceGeneration;
-		modules.insert_or_assign(std::move(name), TrackedScriptModule{std::move(path), writeTime});
-	}
+		const auto nil = sol::make_object(lua, sol::lua_nil);
+		if (name.empty() || name.front() == '.' || name.back() == '.' || name.find("..") != std::string::npos ||
+		    name.find_first_of("/\\:") != std::string::npos || name.find('\0') != std::string::npos)
+			return {nil, "Invalid Lua module name: " + name};
 
-	std::tuple<bool, sol::object, std::string> ScriptEngine::Impl::FindPreparedModule(const std::string& name)
-	{
-		auto nil = sol::make_object(lua, sol::lua_nil);
-		if (!activeReload) return {false, std::move(nil), {}};
-
-		const auto it = activeReload->prepared.modules.find(name);
-		if (it == activeReload->prepared.modules.end())
+		auto& chunks = useWorking ? dependencies.previousChunks : dependencies.chunks;
+		auto dependency = chunks.find(name);
+		if (dependency == chunks.end())
 		{
-			activeReload->missingModules.push_back(name);
-			return {true, std::move(nil), "Lua module '" + name + "' is waiting for reload preparation"};
+			if (useWorking) return {nil, "No previous version of Lua module '" + name + "'"};
+			std::shared_ptr<const PreparedScriptChunk> chunk;
+			if (activeReload)
+			{
+				const auto candidate = activeReload->prepared.find(name);
+				if (candidate != activeReload->prepared.end()) chunk = candidate->second;
+			}
+			if (!chunk)
+			{
+				const auto cached = moduleChunks.find(name);
+				if (cached != moduleChunks.end()) chunk = cached->second;
+			}
+			if (!chunk)
+			{
+				if (activeReload)
+				{
+					activeReload->missingModules.push_back(name);
+					return {nil, "Lua module '" + name + "' is waiting for reload preparation"};
+				}
+
+				const auto path = FindScriptModulePath(moduleSearchPath, name);
+				auto prepared = path.empty()
+				                    ? PreparedScriptChunk{path, {}, {}, "Lua module '" + name + "' could not be found"}
+				                    : PrepareScriptChunk(path);
+				modules.insert_or_assign(name, TrackedScriptModule{prepared.path, prepared.writeTime});
+				chunk = std::make_shared<PreparedScriptChunk>(std::move(prepared));
+				moduleChunks.insert_or_assign(name, chunk);
+			}
+			dependency = chunks.emplace(name, std::move(chunk)).first;
+			if (!activeReload) ++sourceGeneration;
 		}
 
-		const auto& chunk = it->second;
-		if (!chunk.error.empty()) return {true, std::move(nil), chunk.error};
+		const auto& chunk = *dependency->second;
+		if (!chunk.error.empty()) return {nil, chunk.error};
 		const auto fileName = chunk.path.string();
 		const auto loader = lua.load_buffer(chunk.bytecode.data(), chunk.bytecode.size(), "@" + fileName,
 		                                    sol::load_mode::binary);
 		if (!loader.valid())
 		{
 			const sol::error error = loader;
-			return {true, std::move(nil), error.what()};
+			return {nil, error.what()};
 		}
-		return {true, loader.get<sol::object>(), fileName};
+		auto function = loader.get<sol::protected_function>();
+		sol::set_environment(environment, function);
+		return {sol::make_object(lua, function), fileName};
 	}
 
 	void ScriptEngine::Impl::RequestReload(ScriptReloadOptions options)
@@ -617,20 +825,20 @@ namespace NeneEngine
 	{
 		if (scripts.empty() && modules.empty()) return;
 
-		const auto package = lua.globals().raw_get<sol::table>("package");
 		ScriptReloadRequest request;
 		request.scriptsRoot = scriptsRoot;
-		if (auto searchPath = package.raw_get<sol::optional<std::string>>("path"))
-			request.moduleSearchPath = std::move(*searchPath);
+		request.moduleSearchPath = moduleSearchPath;
 		request.options = std::move(options);
 		request.modules = modules;
-		request.retryModuleReload = moduleReloadPending;
 		request.scripts.reserve(scripts.size());
 		for (const auto& [path, script] : scripts)
 		{
 			if (!IsValidScriptPath(path)) continue;
-			request.scripts.push_back({path, script.lastAttemptedWriteTime,
-			                           script.loaded && script.loaded->usesRequire, script.loadFailed});
+			auto dependencies = script.failedModules;
+			if (script.loaded)
+				for (const auto& [name, chunk] : script.loaded->modules->chunks)
+					dependencies.push_back(name);
+			request.scripts.push_back({path, script.lastAttemptedWriteTime, std::move(dependencies)});
 		}
 		if (request.scripts.empty() && request.modules.empty()) return;
 
@@ -665,7 +873,7 @@ namespace NeneEngine
 			StartReload(std::move(options));
 			return;
 		}
-		if (!result.scripts.empty() || result.reloadModules) ApplyReload(result, std::move(options));
+		if (!result.scripts.empty() || !result.modules.empty()) ApplyReload(result, std::move(options));
 	}
 
 	void ScriptEngine::Impl::FailReload(const std::string& error)
@@ -676,10 +884,13 @@ namespace NeneEngine
 		if (auto newer = std::exchange(queuedReload, eastl::nullopt)) StartReload(std::move(*newer));
 	}
 
-	void ScriptEngine::Impl::ApplyReload(const ScriptReloadResult& result, ScriptReloadOptions options)
+	void ScriptEngine::Impl::ApplyReload(ScriptReloadResult& result, ScriptReloadOptions options)
 	{
 		NENE_PROFILE_SCOPE("Lua Reload Apply");
-		ActiveReload loading{result};
+		ActiveReload loading;
+		for (auto& [name, chunk] : result.modules)
+			loading.prepared.emplace(name, std::make_shared<PreparedScriptChunk>(std::move(chunk)));
+
 		struct ReloadScope
 		{
 			ActiveReload*& active;
@@ -687,146 +898,143 @@ namespace NeneEngine
 		} scope{activeReload};
 		activeReload = &loading;
 
-		auto cache = lua.registry().raw_get<sol::table>(LUA_LOADED_TABLE);
-		std::unordered_map<std::string, sol::object> previousModules;
-		const auto restoreModules = [&]
-		{
-			for (const auto& [name, previous] : previousModules)
-				cache.raw_set(name, previous);
-		};
-
 		struct StagedScript
 		{
-			const std::filesystem::path* path;
-			TrackedScript* script;
-			const PreparedScriptChunk* chunk;
-			eastl::optional<LoadedScript> loaded;
-			bool dependsOnModules;
+			const std::filesystem::path& path;
+			PreparedScriptChunk& chunk;
+			std::shared_ptr<ModuleDependencies> dependencies;
+			eastl::optional<LuaScriptInstance> evaluated;
 		};
 		std::vector<StagedScript> staged;
 		staged.reserve(result.scripts.size());
-		bool rollbackModules = false;
-		try
+		for (auto& [path, chunk] : result.scripts)
 		{
-			for (const auto& [name, chunk] : result.modules)
+			const auto& script = scripts.at(path);
+			auto dependencies = std::make_shared<ModuleDependencies>();
+			if (script.loaded && script.loaded->chunk.bytecode == chunk.bytecode)
 			{
-				previousModules.emplace(name, cache.raw_get<sol::object>(name));
-				cache.raw_set(name, sol::lua_nil);
-			}
-
-			for (const auto& [path, chunk] : result.scripts)
-			{
-				auto& script = scripts.at(path);
-				const bool usedRequire = script.loaded && script.loaded->usesRequire;
-				auto loaded = TryLoadScript(path, &chunk);
-				rollbackModules |= result.reloadModules && usedRequire && !loaded;
-				const bool dependsOnModules = usedRequire || (loaded && loaded->usesRequire);
-				staged.push_back({&path, &script, &chunk, std::move(loaded), dependsOnModules});
-			}
-
-			if (!rollbackModules && loading.missingModules.empty())
-			{
-				// Keep modules first required from a runtime callback in the reload transaction as well.
-				const ScriptExecutionContext::LoadScope moduleLoad(execution);
-				for (const auto& [name, previous] : previousModules)
+				const auto& previous = *script.loaded->modules;
+				dependencies->previousChunks = previous.workingChunks;
+				dependencies->workingChunks = previous.workingChunks;
+				for (const auto& [name, oldChunk] : previous.chunks)
 				{
-					if (!previous.valid() || (previous.get_type() == sol::type::boolean && !previous.as<bool>())) continue;
-					const LuaInstructionLimit instructionLimit(lua.lua_state(), kScriptLoadInstructionLimit);
-					const auto required = requireModule(name);
-					if (required.valid()) continue;
-					rollbackModules = true;
-					if (loading.missingModules.empty())
-					{
-						const sol::error error = required;
-						NENE_LOG_ERROR("Failed to reload Lua module '{}': {}", name, error.what());
-					}
-					break;
+					const auto prepared = loading.prepared.find(name);
+					const auto cached = moduleChunks.find(name);
+					const auto& newest = prepared != loading.prepared.end() ? prepared->second
+					                     : cached != moduleChunks.end()   ? cached->second
+					                                                       : oldChunk;
+					dependencies->chunks.emplace(name, newest);
 				}
 			}
-		}
-		catch (...)
-		{
-			restoreModules();
-			throw;
+			auto evaluated = EvaluateScript(chunk, dependencies, script.validationInstructionLimit);
+			staged.push_back({path, chunk, std::move(dependencies), std::move(evaluated)});
 		}
 
-		if (!loading.missingModules.empty())
+		const bool discoveredModules = !loading.missingModules.empty();
+		if (discoveredModules)
 		{
-			restoreModules();
-			for (auto& name : loading.missingModules)
-				modules.try_emplace(std::move(name));
-			moduleReloadPending = true;
-
+			for (const auto& name : loading.missingModules)
+				modules[name].needsPreparation = true;
 			constexpr unsigned int kMaxModuleDiscoveryPasses = 16;
 			if (++moduleDiscoveryPasses <= kMaxModuleDiscoveryPasses)
 			{
 				StartReload(std::move(options));
 				return;
 			}
-
 			NENE_LOG_ERROR("Lua reload could not prepare all required modules");
-			for (auto& entry : staged)
-			{
-				entry.script->lastAttemptedWriteTime = entry.chunk->writeTime;
-				entry.script->loadFailed = true;
-			}
-			for (const auto& [name, chunk] : result.modules)
-				modules.at(name) = {chunk.path, chunk.writeTime};
-			moduleDiscoveryPasses = 0;
-			return;
 		}
 
 		moduleDiscoveryPasses = 0;
-		if (result.reloadModules)
+		ReloadConsoleModules(loading.prepared);
+		for (auto& [name, chunk] : loading.prepared)
 		{
-			for (const auto& [name, chunk] : result.modules)
-				modules.at(name) = {chunk.path, chunk.writeTime};
-			moduleReloadPending = rollbackModules;
-			if (rollbackModules)
-			{
-				restoreModules();
-				NENE_LOG_WARN("Keeping the last working Lua modules and behaviours");
-			}
+			modules.insert_or_assign(name, TrackedScriptModule{chunk->path, chunk->writeTime});
+			moduleChunks.insert_or_assign(name, std::move(chunk));
 		}
-
 		for (auto& entry : staged)
 		{
-			auto& script = *entry.script;
-			const bool rolledBack = rollbackModules && entry.dependsOnModules;
-			script.lastAttemptedWriteTime = entry.chunk->writeTime;
-			script.loadFailed = !entry.loaded || rolledBack;
-			if (!script.loadFailed)
-				ApplyScript(*entry.path, script, std::move(*entry.loaded), true);
-			else if (script.loaded && !rolledBack)
-				NENE_LOG_WARN("Keeping the last working version of Lua script '{}'", entry.path->string());
+			auto& script = scripts.at(entry.path);
+			script.lastAttemptedWriteTime = entry.chunk.writeTime;
+			if (entry.evaluated)
+				ApplyScript(entry.path, script, std::move(entry.chunk), std::move(entry.evaluated->fieldSchema),
+				            std::move(entry.dependencies), true);
+			else
+			{
+				RecordFailedScript(script, *entry.dependencies);
+				if (discoveredModules)
+					script.failedModules.insert(script.failedModules.end(), loading.missingModules.begin(),
+					                            loading.missingModules.end());
+				if (script.loaded)
+					NENE_LOG_WARN("Keeping the last working version of Lua script '{}'", entry.path.string());
+			}
+		}
+	}
+
+	void ScriptEngine::Impl::ReloadConsoleModules(const ModuleChunks& prepared)
+	{
+		if (std::ranges::none_of(consoleModules, [&](const auto& name) { return prepared.contains(name); })) return;
+
+		auto cache = lua.registry().raw_get<sol::table>(LUA_LOADED_TABLE);
+		std::unordered_map<std::string, sol::object> previous;
+		for (const auto& name : consoleModules)
+		{
+			auto value = cache.raw_get<sol::object>(name);
+			if (value.valid() && (value.get_type() != sol::type::boolean || value.as<bool>()))
+				previous.emplace(name, std::move(value));
+			cache.raw_set(name, sol::nil);
+		}
+		const ScriptExecutionContext::LoadScope loading(execution);
+		for (const auto& [name, value] : previous)
+		{
+			const LuaInstructionLimit instructionLimit(lua.lua_state(), kScriptLoadInstructionLimit);
+			const auto loaded = requireConsoleModule(name);
+			if (loaded.valid()) continue;
+
+			const sol::error error = loaded;
+			for (const auto& module : consoleModules)
+				cache.raw_set(module, sol::nil);
+			for (const auto& [module, workingValue] : previous)
+				cache.raw_set(module, workingValue);
+			NENE_LOG_ERROR("Failed to reload Lua console module '{}': {}", name, error.what());
+			return;
 		}
 	}
 
 	void ScriptEngine::Impl::ApplyScript(const std::filesystem::path& path, TrackedScript& script,
-	                                     LoadedScript loaded, bool isReload)
+	                                     PreparedScriptChunk chunk, ScriptFieldSchema schema,
+	                                     std::shared_ptr<ModuleDependencies> dependencies, bool isReload)
 	{
-		script.loaded = std::move(loaded);
-		++script.revision;
+		const auto revision = script.loaded ? script.loaded->revision + 1 : 1;
+		script.loaded = ScriptAsset{std::move(chunk), std::move(schema), revision, std::move(dependencies)};
+		script.loadFailed = false;
+		script.failedModules.clear();
 		++scriptCacheGeneration;
 		if (isReload) NENE_LOG_INFO("Reloaded Lua script '{}'", path.string());
 	}
 
-	eastl::optional<ScriptEngine::Impl::LoadedScript> ScriptEngine::Impl::TryLoadScript(
-	    const std::filesystem::path& path, const PreparedScriptChunk* prepared)
+	void ScriptEngine::Impl::RecordFailedScript(TrackedScript& script, const ModuleDependencies& dependencies)
+	{
+		script.loadFailed = true;
+		script.failedModules.clear();
+		for (const auto& [name, chunk] : dependencies.chunks)
+			script.failedModules.push_back(name);
+	}
+
+	eastl::optional<LuaScriptInstance> ScriptEngine::Impl::EvaluateScript(
+	    const PreparedScriptChunk& prepared, const std::shared_ptr<ModuleDependencies>& dependencies,
+	    int budget, ECS::Entity entity)
 	{
 		NENE_PROFILE_SCOPE("Lua Script Load");
-		const auto fileName = (scriptsRoot / path).string();
+		const auto fileName = prepared.path.string();
 		NENE_PROFILE_ZONE_TEXT(fileName.data(), fileName.size());
-		if (prepared && !prepared->error.empty())
+		if (!prepared.error.empty())
 		{
-			NENE_LOG_ERROR("Failed to compile script '{}': {}", fileName, prepared->error);
+			NENE_LOG_ERROR("Failed to compile script '{}': {}", fileName, prepared.error);
 			return eastl::nullopt;
 		}
 
-		const auto loaded = prepared
-		                        ? lua.load_buffer(prepared->bytecode.data(), prepared->bytecode.size(), "@" + fileName,
-		                                          sol::load_mode::binary)
-		                        : lua.load_file(fileName, sol::load_mode::text);
+		const auto loaded = lua.load_buffer(prepared.bytecode.data(), prepared.bytecode.size(), "@" + fileName,
+		                                    sol::load_mode::binary);
 		if (!loaded.valid())
 		{
 			const sol::error error = loaded;
@@ -835,18 +1043,54 @@ namespace NeneEngine
 		}
 
 		const ScriptExecutionContext::LoadScope loading(execution);
-		sol::environment environment(lua, sol::create, lua.globals());
+		sol::environment environment(lua, sol::create);
+		auto moduleLoads = std::make_shared<LuaModuleLoads>();
+		const auto populated = populateEnvironment(
+		    environment,
+		    sol::protect([this, dependencies](const std::string& name, const sol::environment& caller, bool usePrevious)
+		                 { return LoadModule(name, caller, *dependencies, usePrevious); }),
+		    [dependencies](const std::string& name)
+		    {
+			    dependencies->workingChunks.insert_or_assign(name, dependencies->chunks.at(name));
+		    },
+		    [dependencies](const std::string& name) { return dependencies->previousChunks.contains(name); },
+		    [dependencies, fileName, entity](const std::string& name, const sol::object& error)
+		    {
+			    dependencies->reloadStatus->usedModuleFallback = true;
+			    const auto detail = error.is<std::string>() ? error.as<std::string>() : "non-string Lua error";
+			    NENE_LOG_WARN("Script '{}', entity {}: keeping the last working Lua module '{}': {}", fileName,
+			                  entt::to_integral(entity), name, detail);
+		    },
+		    [moduleLoads] { moduleLoads->importing = true; },
+		    [moduleLoads](const std::string& name, bool success)
+		    {
+			    moduleLoads->importing = false;
+			    if (success) moduleLoads->completed.insert(name);
+			    else moduleLoads->importFailed = true;
+		    });
+		if (!populated.valid())
+		{
+			const sol::error error = populated;
+			NENE_LOG_ERROR("Failed to create environment for '{}': {}", fileName, error.what());
+			return eastl::nullopt;
+		}
 		auto function = loaded.get<sol::protected_function>();
 		sol::set_environment(environment, function);
 		const auto missingBefore = activeReload ? activeReload->missingModules.size() : 0;
-		const LuaInstructionLimit instructionLimit(lua.lua_state(), kScriptLoadInstructionLimit);
-		scriptUsesRequire = false;
+		const auto logInitializationError = [&](const sol::error& error)
+		{
+			if (entity == ECS::NullEntity)
+				NENE_LOG_ERROR("Failed to load script '{}' (instruction limit {}): {}", fileName, budget, error.what());
+			else
+				NENE_LOG_ERROR("Script '{}', entity {}: initialization failed (instruction limit {}): {}", fileName,
+				               entt::to_integral(entity), budget, error.what());
+		};
+		const LuaInstructionLimit instructionLimit(lua.lua_state(), budget);
 		const auto result = function();
 		if (activeReload && activeReload->missingModules.size() != missingBefore) return eastl::nullopt;
 		if (!result.valid())
 		{
-			const sol::error error = result;
-			NENE_LOG_ERROR("Failed to load script '{}': {}", fileName, error.what());
+			logInitializationError(result.get<sol::error>());
 			return eastl::nullopt;
 		}
 
@@ -864,7 +1108,17 @@ namespace NeneEngine
 			return eastl::nullopt;
 		}
 
-		return LoadedScript{std::move(environment), std::move(scriptClass), std::move(*fieldSchema), scriptUsesRequire};
+		const auto beginRuntime = populated.get<sol::protected_function>(0);
+		const auto enabled = beginRuntime();
+		if (!enabled.valid())
+		{
+			logInitializationError(enabled.get<sol::error>());
+			return eastl::nullopt;
+		}
+		auto previous = dependencies->previousChunks.empty() ? sol::table{} : populated.get<sol::table>(2);
+		return LuaScriptInstance{std::move(environment), std::move(scriptClass), std::move(*fieldSchema), std::nullopt,
+		                         populated.get<sol::table>(1), std::move(previous), std::move(moduleLoads),
+		                         dependencies->reloadStatus};
 	}
 
 } // namespace NeneEngine

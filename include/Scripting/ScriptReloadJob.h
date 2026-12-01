@@ -3,6 +3,7 @@
 #include <EASTL/optional.h>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -20,14 +21,14 @@ namespace NeneEngine
 	{
 		std::filesystem::path path;
 		ScriptWriteTime lastAttemptedWriteTime;
-		bool usesRequire = false;
-		bool retryOnModuleReload = false;
+		std::vector<std::string> modules;
 	};
 
 	struct TrackedScriptModule
 	{
 		std::filesystem::path path;
 		ScriptWriteTime lastAttemptedWriteTime;
+		bool needsPreparation = false;
 	};
 
 	struct ScriptReloadRequest
@@ -37,7 +38,6 @@ namespace NeneEngine
 		ScriptReloadOptions options;
 		std::vector<TrackedScriptSource> scripts;
 		std::unordered_map<std::string, TrackedScriptModule> modules;
-		bool retryModuleReload = false;
 	};
 
 	struct PreparedScriptChunk
@@ -52,11 +52,12 @@ namespace NeneEngine
 	{
 		std::unordered_map<std::filesystem::path, PreparedScriptChunk> scripts;
 		std::unordered_map<std::string, PreparedScriptChunk> modules;
-		bool reloadModules = false;
 		bool sourcesChangedDuringRead = false;
 	};
 
 	[[nodiscard]] ScriptWriteTime ReadScriptWriteTime(const std::filesystem::path& path);
+	[[nodiscard]] std::filesystem::path FindScriptModulePath(std::string_view searchPath, std::string name);
+	[[nodiscard]] PreparedScriptChunk PrepareScriptChunk(const std::filesystem::path& path);
 	[[nodiscard]] ScriptReloadResult PrepareScriptReload(const ScriptReloadRequest& request);
 
 } // namespace NeneEngine

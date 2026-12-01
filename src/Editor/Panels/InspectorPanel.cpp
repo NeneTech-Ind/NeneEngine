@@ -586,9 +586,7 @@ namespace NeneEngine
 
 		ImGui::TextWrapped("Path: %s", script->scriptPath.c_str());
 		const std::filesystem::path path(script->scriptPath);
-		const auto* schema = m_scriptEngine.GetFieldSchema(path);
-		if (schema == nullptr && m_scriptEngine.LoadScript(path) != nullptr)
-			schema = m_scriptEngine.GetFieldSchema(path);
+		const auto* schema = m_scriptEngine.LoadFieldSchema(path, script->instructionLimit);
 
 		if (schema == nullptr)
 		{

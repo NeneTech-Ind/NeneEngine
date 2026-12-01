@@ -3,6 +3,7 @@
 #include "Scripting/ScriptFieldSchema.h"
 
 #include <map>
+#include <optional>
 #include <string>
 
 namespace NeneEngine::ECS
@@ -14,6 +15,7 @@ namespace NeneEngine::ECS
 	{
 		std::string scriptPath;
 		std::map<std::string, ScriptFieldValue> fields;
+		std::optional<int> instructionLimit;
 	};
 
 }
