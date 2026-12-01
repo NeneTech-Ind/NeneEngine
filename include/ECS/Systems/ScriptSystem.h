@@ -22,6 +22,7 @@ namespace NeneEngine::ECS
 		ScriptSystem& operator=(const ScriptSystem&) = delete;
 
 		void Update(World& world, float deltaTime) override;
+		void OnSceneReplacing(World& world) override;
 		void OnSceneRestored(World& world) override;
 		void OnPlayStopping(World& world) override;
 		void OnEntityDestroying(World& world, Entity entity) override;

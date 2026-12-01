@@ -221,6 +221,12 @@ namespace NeneEngine::ECS
 		m_impl->Update(deltaTime);
 	}
 
+	void ScriptSystem::OnSceneReplacing(World& world)
+	{
+		(void)world;
+		m_impl->ClearBehaviours();
+	}
+
 	void ScriptSystem::OnSceneRestored(World& world)
 	{
 		(void)world;

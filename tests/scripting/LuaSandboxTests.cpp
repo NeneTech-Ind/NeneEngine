@@ -8,6 +8,7 @@
 #include "Input/IInputHandler.h"
 #include "Scene/Prefab/PrefabLibrary.h"
 #include "Scene/SceneSerializer.h"
+#include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/ScriptEngine.h"
 
 #include <chrono>
@@ -95,17 +96,17 @@ namespace
 		PrefabLibrary prefabs{world, assets.Path()};
 		NoInput input;
 		ScriptEngine engine;
-		ECS::ScriptSystem scripts{engine, world};
 
 		ScriptTest()
 		{
 			jobs.Initialize(1);
 			engine.Initialize(input, world, prefabs, loads);
+			world.AddSystem(eastl::make_unique<ECS::ScriptSystem>(engine, world));
 		}
 
 		~ScriptTest()
 		{
-			scripts.OnPlayStopping(world);
+			world.NotifyPlayStopping();
 			engine.Shutdown();
 		}
 
@@ -123,7 +124,7 @@ namespace
 			return world.GetComponent<ECS::TransformComponent>(entity)->position;
 		}
 
-		void Tick() { scripts.Update(world, 1.0f / 60.0f); }
+		void Tick() { world.Update(1.0f / 60.0f); }
 
 		void Reload()
 		{
@@ -198,9 +199,55 @@ namespace
 		test.Reload();
 		expect({201, 1, 105}, "A corrected revision did not recover");
 		Check(test.engine.FindFailedScript() == nullptr, "Recovery did not clear the reload failure");
-		test.scripts.OnPlayStopping(test.world);
+		test.world.NotifyPlayStopping();
 		test.Tick();
 		expect({201, 1, 101}, "Stop/Play did not recreate script environments and self");
+	}
+
+	void TestSceneReplacementLifecycle()
+	{
+		ScriptTest test;
+		test.assets.Write("actor.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x, position.y + 1, position.z))
+			end
+			function Actor:on_update()
+				local position = self.entity:get_position()
+				assert(position.y == 1)
+				self.entity:set_position(nene.vec3(position.x, position.y, position.z + 1))
+			end
+			function Actor:on_destroy()
+				local position = self.entity:get_position()
+				local increment = self.entity:name() == "Old" and 1 or 10
+				self.entity:set_position(nene.vec3(position.x + increment, position.y, position.z))
+			end
+			return Actor
+		)lua");
+
+		const auto oldEntity = test.Actor("Old", "actor.lua");
+		const ScriptEntity oldHandle(test.world, oldEntity);
+		test.Tick();
+		Check(test.Position(oldEntity) == glm::vec3(0, 1, 1), "Old behaviour did not start and update");
+
+		ECS::World replacement;
+		const auto newEntity = replacement.CreateEntity("New");
+		Check(newEntity == oldEntity, "Scene lifecycle fixture must reuse the old entity ID");
+		(void)replacement.GetRegistry().get_or_emplace<ECS::TransformComponent>(newEntity);
+		const auto scriptPath = test.assets.Script("actor.lua");
+		replacement.AddComponent<ECS::ScriptComponent>(newEntity, ECS::ScriptComponent{scriptPath, {}, std::nullopt});
+
+		test.world.SwapSceneRegistry(replacement);
+		Check(replacement.GetComponent<ECS::TransformComponent>(oldEntity)->position == glm::vec3(1, 1, 1),
+		      "Old on_destroy must run exactly once with access to the old entity");
+		Check(!oldHandle.IsValid(), "Old Lua entity handle must expire when the scene is replaced");
+		Check(test.Position(newEntity) == glm::vec3(0), "New behaviour must wait for the next world update");
+
+		test.Tick();
+		Check(test.Position(newEntity) == glm::vec3(0, 1, 1), "New on_start must run before the first on_update");
+		test.Tick();
+		Check(test.Position(newEntity) == glm::vec3(0, 1, 2), "New on_start must run only once");
 	}
 
 	void TestModules()
@@ -444,6 +491,7 @@ int main()
 	try
 	{
 		TestEnvironments();
+		TestSceneReplacementLifecycle();
 		TestModules();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();

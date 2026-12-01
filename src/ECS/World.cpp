@@ -241,6 +241,7 @@ namespace NeneEngine::ECS
 
 	void World::SwapSceneRegistry(World& preparedScene)
 	{
+		for (auto& system : m_systems) system->OnSceneReplacing(*this);
 		for (auto& observer : m_visibilityObservers) observer.release();
 		for (auto& observer : preparedScene.m_visibilityObservers) observer.release();
 		m_registry.swap(preparedScene.m_registry);
