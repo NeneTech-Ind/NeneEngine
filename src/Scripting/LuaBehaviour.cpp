@@ -67,7 +67,7 @@ namespace NeneEngine
 		sol::table entityFields;
 		sol::protected_function invokeCallback;
 		std::string scriptPath;
-		ScriptFieldSchema fieldSchema;
+		LuaScriptInstance script;
 		bool started = false;
 		bool destroyed = false;
 		bool faulted = false;
@@ -144,22 +144,21 @@ namespace NeneEngine
 		}
 	};
 
-	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, const sol::table& scriptClass,
-	                           std::string_view scriptPath, const ScriptFieldSchema& fieldSchema,
+	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, LuaScriptInstance script, std::string_view scriptPath,
 	                           const std::map<std::string, ScriptFieldValue>& fields)
 	    : m_impl(std::make_unique<Impl>(world))
 	{
 		m_impl->scriptPath = scriptPath;
-		sol::state_view lua{scriptClass.lua_state()};
+		sol::state_view lua{script.scriptClass.lua_state()};
 		m_impl->instance = lua.create_table();
 		m_impl->invokeCallback = sol::make_reference<sol::protected_function>(lua.lua_state(), &InvokeBehaviourCallback);
 		// Initialize engine-owned fields without invoking a script's __newindex.
-		for (const auto& definition : fieldSchema)
+		for (const auto& definition : script.fieldSchema)
 			m_impl->SetField(definition, fields);
 
 		m_impl->instance.raw_set("entity", ScriptEntity(world, entity));
-		m_impl->SetClass(scriptClass, fieldSchema);
-		m_impl->fieldSchema = fieldSchema;
+		m_impl->SetClass(script.scriptClass, script.fieldSchema);
+		m_impl->script = std::move(script);
 	}
 
 	LuaBehaviour::~LuaBehaviour() = default;
@@ -169,10 +168,11 @@ namespace NeneEngine
 		return m_impl->started;
 	}
 
-	void LuaBehaviour::Reload(const sol::table& scriptClass, const ScriptFieldSchema& fieldSchema,
-	                          const std::map<std::string, ScriptFieldValue>& fields)
+	void LuaBehaviour::Reload(LuaScriptInstance script, const std::map<std::string, ScriptFieldValue>& fields)
 	{
-		for (const auto& previous : m_impl->fieldSchema)
+		const auto& previousSchema = m_impl->script.fieldSchema;
+		const auto& fieldSchema = script.fieldSchema;
+		for (const auto& previous : previousSchema)
 		{
 			if (previous.name != "entity" &&
 			    std::ranges::find(fieldSchema, previous.name, &ScriptFieldDefinition::name) == fieldSchema.end())
@@ -181,14 +181,14 @@ namespace NeneEngine
 		for (const auto& definition : fieldSchema)
 		{
 			if (definition.name == "entity") continue;
-			const auto previous = std::ranges::find(m_impl->fieldSchema, definition.name, &ScriptFieldDefinition::name);
-			if (previous == m_impl->fieldSchema.end() || previous->defaultValue != definition.defaultValue ||
+			const auto previous = std::ranges::find(previousSchema, definition.name, &ScriptFieldDefinition::name);
+			if (previous == previousSchema.end() || previous->defaultValue != definition.defaultValue ||
 			    previous->minimum != definition.minimum || previous->maximum != definition.maximum ||
 			    previous->options != definition.options)
 				m_impl->SetField(definition, fields);
 		}
-		m_impl->SetClass(scriptClass, fieldSchema);
-		m_impl->fieldSchema = fieldSchema;
+		m_impl->SetClass(script.scriptClass, fieldSchema);
+		m_impl->script = std::move(script);
 		m_impl->faulted = false;
 	}
 

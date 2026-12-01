@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <sol/forward.hpp>
 #include <string_view>
 
 namespace NeneEngine
@@ -14,6 +13,7 @@ namespace NeneEngine
 	class IInputHandler;
 	class PrefabLibrary;
 	class ResourceLoadQueue;
+	struct LuaScriptInstance;
 
 	namespace ECS
 	{
@@ -36,8 +36,8 @@ namespace NeneEngine
 
 		void ExecuteConsoleCommand(std::string_view command, const ECS::ScriptComponent* selectedScript);
 
-		// Load the behaviour class for a path relative to assets/scripts.
-		[[nodiscard]] const sol::table* LoadScript(const std::filesystem::path& path);
+		// Evaluate the current script revision in a fresh environment.
+		[[nodiscard]] bool InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance);
 
 		// Load the field schema without creating an entity's behaviour.
 		[[nodiscard]] const ScriptFieldSchema* LoadFieldSchema(const std::filesystem::path& path);

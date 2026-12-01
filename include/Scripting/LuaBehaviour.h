@@ -6,7 +6,7 @@
 #include <glm/vec3.hpp>
 #include <map>
 #include <memory>
-#include <sol/forward.hpp>
+#include <sol/sol.hpp>
 #include <string>
 #include <string_view>
 
@@ -17,11 +17,18 @@ namespace NeneEngine
 		class World;
 	}
 
+	struct LuaScriptInstance
+	{
+		sol::environment environment;
+		sol::table scriptClass;
+		ScriptFieldSchema fieldSchema;
+	};
+
 	class LuaBehaviour final : public ScriptBehaviour
 	{
 	  public:
-		LuaBehaviour(ECS::World& world, ECS::Entity entity, const sol::table& scriptClass, std::string_view scriptPath,
-		             const ScriptFieldSchema& fieldSchema, const std::map<std::string, ScriptFieldValue>& fields);
+		LuaBehaviour(ECS::World& world, ECS::Entity entity, LuaScriptInstance script, std::string_view scriptPath,
+		             const std::map<std::string, ScriptFieldValue>& fields);
 		~LuaBehaviour() override;
 
 		LuaBehaviour(const LuaBehaviour&) = delete;
@@ -32,8 +39,7 @@ namespace NeneEngine
 		void OnDestroy() override;
 		void OnCollision(const sol::object& other, const glm::vec3& normal) override;
 		[[nodiscard]] bool HasStarted() const;
-		void Reload(const sol::table& scriptClass, const ScriptFieldSchema& fieldSchema,
-		            const std::map<std::string, ScriptFieldValue>& fields);
+		void Reload(LuaScriptInstance script, const std::map<std::string, ScriptFieldValue>& fields);
 
 	  private:
 		struct Impl;
