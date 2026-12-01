@@ -3,7 +3,9 @@
 #include "Graphics/Backend/DiligentImGuiBackend.h"
 
 #include "Core/NeneLogger.h"
+#include "Core/Profiler.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
+#include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <Windows.h>
 
@@ -57,6 +59,8 @@ namespace NeneEngine
 	{
 		if (!m_isFrameStarted) return;
 
+		NENE_PROFILE_SCOPE("Editor UI");
+		ScopedRenderDebugGroup uiGroup(m_adapter, "Editor UI");
 		m_impl->Render(m_adapter.GetImmediateContext());
 		m_isFrameStarted = false;
 	}

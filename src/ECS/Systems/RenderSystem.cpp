@@ -163,6 +163,7 @@ namespace NeneEngine::ECS
 		{
 			if (settings != nullptr && settings->submitAllObjects)
 			{
+				m_renderer->InsertDebugLabel("Visibility Bypassed (CPU)");
 				m_stats.visibilitySource = VisibilitySource::AllObjects;
 				m_candidates.clear();
 				for (const Entity entity : registry.view<const MeshRendererComponent>()) m_candidates.push_back(entity);
@@ -170,6 +171,7 @@ namespace NeneEngine::ECS
 			else
 			{
 				NENE_PROFILE_SCOPE("Visibility Query");
+				m_renderer->InsertDebugLabel("Visibility Query (CPU)");
 				const auto queryStarted = std::chrono::steady_clock::now();
 				const VisibilityCamera visibilityCamera{viewProjectionMatrix, cameraPosition, cameraForward,
 				                                        activeCamera->farPlane};
@@ -194,7 +196,8 @@ namespace NeneEngine::ECS
 			std::copy_n(candidates->begin(), m_stats.querySampleCount, m_stats.querySample.begin());
 		}
 		const bool useOcclusion = settings != nullptr && settings->occlusionCullingEnabled &&
-		                          !settings->submitAllObjects && BuildOcclusionBuffer(world, *candidates, viewProjectionMatrix);
+		                          !settings->submitAllObjects &&
+		                          BuildOcclusionBuffer(world, *candidates, viewProjectionMatrix);
 		CollectDrawRecords(world, *candidates, useOcclusion ? &viewProjectionMatrix : nullptr);
 		if (m_stats.visibilitySource == VisibilitySource::Query)
 			m_stats.culledObjectCount =
@@ -217,6 +220,7 @@ namespace NeneEngine::ECS
 	void RenderSystem::BuildTransformSnapshot(World& world)
 	{
 		NENE_PROFILE_SCOPE("Render Snapshot");
+		m_renderer->InsertDebugLabel("Render Snapshot (CPU)");
 		auto& registry = world.GetRegistry();
 
 		m_entities.clear();
@@ -287,6 +291,7 @@ namespace NeneEngine::ECS
 	void RenderSystem::ComputeWorldMatrices()
 	{
 		NENE_PROFILE_SCOPE("Render World Matrices");
+		m_renderer->InsertDebugLabel("Render World Matrices (CPU)");
 		m_worldMatrices.resize(m_entities.size());
 
 		const auto levelCount = static_cast<uint32_t>(m_levelOffsets.size() - 1);
@@ -330,9 +335,10 @@ namespace NeneEngine::ECS
 	}
 
 	bool RenderSystem::BuildOcclusionBuffer(const World& world, eastl::span<const Entity> candidates,
-	                                       const glm::mat4& viewProjection)
+	                                        const glm::mat4& viewProjection)
 	{
 		NENE_PROFILE_SCOPE("Build Occlusion Buffer");
+		m_renderer->InsertDebugLabel("Build Occlusion Buffer (CPU)");
 		m_occlusionBuffer.Clear();
 		const auto& registry = world.GetRegistry();
 		for (const Entity entity : candidates)
@@ -347,9 +353,11 @@ namespace NeneEngine::ECS
 	}
 
 	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates,
-	                                     const glm::mat4* occlusionProjection)
+	                                      const glm::mat4* occlusionProjection)
 	{
 		NENE_PROFILE_SCOPE("Render Collect");
+		m_renderer->InsertDebugLabel(occlusionProjection != nullptr ? "Render Collect + Occlusion (CPU)"
+		                                                            : "Render Collect (CPU)");
 		m_drawRecords.clear();
 		m_selected.assign(m_entities.size(), 0);
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
@@ -370,7 +378,8 @@ namespace NeneEngine::ECS
 			    meshRenderer.primitiveType != PrimitiveType::DebugLine)
 			{
 				const auto* bounds = visibility.FindBounds(entity);
-				if (bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(*occlusionProjection, **bounds)) continue;
+				if (bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(*occlusionProjection, **bounds))
+					continue;
 			}
 			++m_stats.selectedObjectCount;
 
@@ -399,6 +408,7 @@ namespace NeneEngine::ECS
 	                                    const glm::mat4& viewProjectionMatrix)
 	{
 		NENE_PROFILE_SCOPE("Render Build Items");
+		m_renderer->InsertDebugLabel("Render Build Items (CPU)");
 		m_items.resize(m_drawRecords.size());
 
 		ForEachRange("Render Items", static_cast<uint32_t>(m_drawRecords.size()),
@@ -427,6 +437,8 @@ namespace NeneEngine::ECS
 	void RenderSystem::SubmitRenderItems()
 	{
 		NENE_PROFILE_SCOPE("Render Submit");
+		m_renderer->InsertDebugLabel(m_items.empty() ? "Render Submit: empty (CPU queue)"
+		                                             : "Render Submit (CPU queue)");
 		m_renderer->SubmitRenderItems(m_items);
 	}
 

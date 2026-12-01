@@ -5,6 +5,10 @@
             "name": "windows-base",
             "hidden": true,
             "generator": "Ninja",
+            "toolset": {
+                "value": "v143,host=x64,version=14.44.35207",
+                "strategy": "external"
+            },
             "binaryDir": "${sourceDir}/out/build/${presetName}",
             "installDir": "${sourceDir}/out/install/${presetName}",
             "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",

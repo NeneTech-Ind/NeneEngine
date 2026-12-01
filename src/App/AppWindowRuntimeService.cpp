@@ -11,8 +11,10 @@
 #include "ECS/Systems/CameraControllerSystem.h"
 #include "ECS/Systems/DebugDrawControlSystem.h"
 #include "ECS/World.h"
+#include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <chrono>
+#include <format>
 
 namespace NeneEngine
 {
@@ -304,18 +306,25 @@ namespace NeneEngine
 			}
 			if (!canRender(windowContext)) continue;
 
-			const auto renderStarted = std::chrono::steady_clock::now();
-			windowContext.renderer->BeginFrame();
-			windowContext.renderSystem->Render(*m_world);
-			windowContext.renderer->EndFrame();
-			view.renderCpuMs =
-			    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - renderStarted).count();
-			view.preparation = windowContext.renderSystem->GetStats();
-			view.submission = windowContext.renderer->GetRenderSubmissionStats();
-			view.state = !view.preparation.hasCamera ? ECS::RenderViewState::MissingCamera
-			             : view.submission.completed ? ECS::RenderViewState::Rendered
-			                                         : ECS::RenderViewState::Unavailable;
-			if (windowContext.imguiBackend) windowContext.imguiBackend->Render();
+			NENE_PROFILE_SCOPE("Render Camera");
+			const std::string markerName = std::format(
+			    "Render: {} camera | {} | {}", view.isMain ? "Main" : "Secondary", view.cameraName, view.windowTitle);
+			NENE_PROFILE_ZONE_TEXT(markerName.data(), markerName.size());
+			{
+				ScopedRenderDebugGroup cameraGroup(*windowContext.renderer, markerName.c_str());
+				const auto renderStarted = std::chrono::steady_clock::now();
+				windowContext.renderer->BeginFrame();
+				windowContext.renderSystem->Render(*m_world);
+				windowContext.renderer->EndFrame();
+				view.renderCpuMs =
+				    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - renderStarted).count();
+				view.preparation = windowContext.renderSystem->GetStats();
+				view.submission = windowContext.renderer->GetRenderSubmissionStats();
+				view.state = !view.preparation.hasCamera ? ECS::RenderViewState::MissingCamera
+				             : view.submission.completed ? ECS::RenderViewState::Rendered
+				                                         : ECS::RenderViewState::Unavailable;
+				if (windowContext.imguiBackend) windowContext.imguiBackend->Render();
+			}
 			{
 				NENE_PROFILE_SCOPE("Present");
 				windowContext.renderer->Present(allowVsync && m_vsync && index == lastRenderedIndex ? 1u : 0u);

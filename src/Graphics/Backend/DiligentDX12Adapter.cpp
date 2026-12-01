@@ -9,6 +9,7 @@
 
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
+#include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1133,6 +1134,35 @@ namespace NeneEngine
 		return it == m_shared->uploadedTextures.end() ? 0 : reinterpret_cast<uintptr_t>(it->second.imguiView.RawPtr());
 	}
 
+	bool DiligentDX12Adapter::BeginDebugGroup(const char* name)
+	{
+#ifdef NENEENGINE_ENABLE_RENDER_MARKERS
+		if (name == nullptr || !m_swapChain || !m_shared->immediateContext) return false;
+		m_shared->immediateContext->BeginDebugGroup(name);
+		return true;
+#else
+		(void)name;
+		return false;
+#endif
+	}
+
+	void DiligentDX12Adapter::EndDebugGroup()
+	{
+#ifdef NENEENGINE_ENABLE_RENDER_MARKERS
+		if (m_shared->immediateContext) m_shared->immediateContext->EndDebugGroup();
+#endif
+	}
+
+	void DiligentDX12Adapter::InsertDebugLabel(const char* name)
+	{
+#ifdef NENEENGINE_ENABLE_RENDER_MARKERS
+		if (name != nullptr && m_swapChain && m_shared->immediateContext)
+			m_shared->immediateContext->InsertDebugLabel(name);
+#else
+		(void)name;
+#endif
+	}
+
 	void DiligentDX12Adapter::BeginFrame()
 	{
 		m_frameActive = false;
@@ -1158,6 +1188,8 @@ namespace NeneEngine
 		IDeviceContext& context = *m_shared->immediateContext;
 		context.SetRenderTargets(1, &renderTargetView, depthStencilView, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
+		NENE_PROFILE_SCOPE("Clear Targets");
+		ScopedRenderDebugGroup clearGroup(*this, "Clear Targets");
 		const float clearColor[] = {m_clearColor.r, m_clearColor.g, m_clearColor.b, m_clearColor.a};
 		context.ClearRenderTarget(renderTargetView, clearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 		if (depthStencilView != nullptr)
@@ -1176,6 +1208,7 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::SubmitRenderItems(eastl::span<const RenderItem> items)
 	{
+		NENE_PROFILE_SCOPE("Queue Render Items");
 		if (!items.empty()) m_renderQueue.insert(m_renderQueue.end(), items.begin(), items.end());
 	}
 
@@ -1187,6 +1220,7 @@ namespace NeneEngine
 	void DiligentDX12Adapter::EndFrame()
 	{
 		if (!m_frameActive || !m_shared->immediateContext || !m_swapChain) return;
+		NENE_PROFILE_SCOPE("DX12 Submission");
 		m_frameActive = false;
 
 		const auto& swapChainDesc = m_swapChain->GetDesc();
@@ -1207,16 +1241,23 @@ namespace NeneEngine
 		DrawState state;
 		DrawScene(state);
 		m_submissionStats.stateChanges = state.stateChanges;
-		for (const auto& line : m_debugLines)
+		if (!m_debugLines.empty())
 		{
-			const uint32_t previousDrawCalls = state.drawCalls;
-			DrawPrimitive(line, state);
-			m_submissionStats.debugDrawCalls += state.drawCalls - previousDrawCalls;
+			NENE_PROFILE_SCOPE("Debug Geometry");
+			ScopedRenderDebugGroup debugGroup(*this, "Debug Geometry");
+			for (const auto& line : m_debugLines)
+			{
+				const uint32_t previousDrawCalls = state.drawCalls;
+				DrawPrimitive(line, state);
+				m_submissionStats.debugDrawCalls += state.drawCalls - previousDrawCalls;
+			}
 		}
 		m_submissionStats.completed = true;
 
 		if (targetIt != m_renderTargets.end())
 		{
+			NENE_PROFILE_SCOPE("Prepare UI Target");
+			ScopedRenderDebugGroup uiTargetGroup(*this, "Prepare UI Target");
 			// Unbind before sampling the scene in ImGui, then restore the full-window UI target.
 			ITextureView* backBuffer = m_swapChain->GetCurrentBackBufferRTV();
 			m_shared->immediateContext->SetRenderTargets(1, &backBuffer, m_swapChain->GetDepthBufferDSV(),
@@ -1280,19 +1321,26 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::DrawScene(DrawState& state)
 	{
-		if (!m_sortRenderItems || m_renderQueue.size() < 2)
+		const bool sorted = m_sortRenderItems && m_renderQueue.size() >= 2;
+		if (sorted) PrepareSortedDraws();
+		if (m_renderQueue.empty()) return;
+
+		NENE_PROFILE_SCOPE("Scene Draws");
+		ScopedRenderDebugGroup sceneGroup(*this, "Scene Draws");
+		if (sorted)
+		{
+			for (const auto& draw : m_preparedDraws) DrawSceneItem(draw, state);
+		}
+		else
 		{
 			for (const auto& item : m_renderQueue) DrawSceneItem(PrepareDraw(item), state);
-			return;
 		}
-
-		PrepareSortedDraws();
-		for (const auto& draw : m_preparedDraws) DrawSceneItem(draw, state);
 	}
 
 	void DiligentDX12Adapter::PrepareSortedDraws()
 	{
 		NENE_PROFILE_SCOPE("Sort Render Packet");
+		InsertDebugLabel("Sort Render Packet (CPU)");
 		const auto started = std::chrono::steady_clock::now();
 		m_preparedDraws.clear();
 		m_preparedDraws.reserve(m_renderQueue.size());

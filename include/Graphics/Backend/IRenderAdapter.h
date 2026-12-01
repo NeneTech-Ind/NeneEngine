@@ -50,6 +50,10 @@ namespace NeneEngine
 		[[nodiscard]] virtual bool IsTransferQueueEnabled() const { return false; }
 		virtual void SetTransferQueueEnabled(bool /*enabled*/) {}
 
+		virtual bool BeginDebugGroup(const char* /*name*/) { return false; }
+		virtual void EndDebugGroup() {}
+		virtual void InsertDebugLabel(const char* /*name*/) {}
+
 		virtual void BeginFrame() = 0;
 		virtual void SubmitRenderItem(const RenderItem& item) = 0;
 		// Items are copied into the current frame before this call returns.
