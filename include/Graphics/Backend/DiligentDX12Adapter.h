@@ -139,6 +139,9 @@ namespace NeneEngine
 		[[nodiscard]] bool HasTransferQueue() const override;
 		[[nodiscard]] bool IsTransferQueueEnabled() const override;
 		void SetTransferQueueEnabled(bool enabled) override;
+		bool BeginDebugGroup(const char* name) override;
+		void EndDebugGroup() override;
+		void InsertDebugLabel(const char* name) override;
 		void BeginFrame() override;
 		void SubmitRenderItem(const RenderItem& item) override;
 		void SubmitRenderItems(eastl::span<const RenderItem> items) override;

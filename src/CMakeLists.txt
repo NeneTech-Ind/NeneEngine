@@ -70,6 +70,23 @@ find_package(sol2           CONFIG REQUIRED)
 
 target_compile_definitions(NeneEngine PRIVATE NENEENGINE_VERSION="${PROJECT_VERSION}")
 
+if(NENEENGINE_ENABLE_RENDER_MARKERS)
+    target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
+    add_custom_command(TARGET NeneEngine POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}"
+            "$<TARGET_FILE_DIR:NeneEngine>"
+        VERBATIM
+    )
+    install(FILES "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}" DESTINATION . COMPONENT Runtime)
+    install(FILES
+        "${CMAKE_BINARY_DIR}/WinPixEventRuntime/license.txt"
+        "${CMAKE_BINARY_DIR}/WinPixEventRuntime/ThirdPartyNotices.txt"
+        DESTINATION licenses/WinPixEventRuntime
+        COMPONENT Runtime
+    )
+endif()
+
 if(NENEENGINE_ENABLE_TRACY)
     find_package(Tracy CONFIG REQUIRED)
     target_link_libraries(NeneEngine PRIVATE Tracy::TracyClient)

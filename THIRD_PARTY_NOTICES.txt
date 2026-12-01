@@ -191,6 +191,19 @@ INCLUDED COMPONENTS
    out/build/x64-debug/vcpkg_installed/x64-windows/share/sol2/copyright
 
 
+21. WinPixEventRuntime (when render markers are enabled)
+   Purpose:
+   Direct3D12 render stage annotations for RenderDoc and PIX
+   License:
+   MIT, with additional notices included in the NuGet package
+   Local license files:
+   out/build/<configuration>/WinPixEventRuntime/license.txt
+   out/build/<configuration>/WinPixEventRuntime/ThirdPartyNotices.txt
+   Packaged license files:
+   licenses/WinPixEventRuntime/license.txt
+   licenses/WinPixEventRuntime/ThirdPartyNotices.txt
+
+
 NOTES
 =====
 
