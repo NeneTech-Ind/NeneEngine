@@ -14,34 +14,34 @@
 
 namespace NeneEngine
 {
+	std::filesystem::path FindScriptModulePath(std::string_view searchPath, std::string name)
+	{
+		std::ranges::replace(name, '.', '/');
+		while (!searchPath.empty())
+		{
+			const auto separator = searchPath.find(';');
+			const auto pattern = searchPath.substr(0, separator);
+			if (!pattern.empty())
+			{
+				std::string candidate;
+				for (const char character : pattern)
+				{
+					if (character == '?')
+						candidate += name;
+					else
+						candidate += character;
+				}
+				std::error_code error;
+				if (std::filesystem::is_regular_file(candidate, error)) return candidate;
+			}
+			if (separator == std::string_view::npos) break;
+			searchPath.remove_prefix(separator + 1);
+		}
+		return {};
+	}
+
 	namespace
 	{
-		std::filesystem::path FindModulePath(std::string_view searchPath, std::string name)
-		{
-			std::ranges::replace(name, '.', '/');
-			while (!searchPath.empty())
-			{
-				const auto separator = searchPath.find(';');
-				const auto pattern = searchPath.substr(0, separator);
-				if (!pattern.empty())
-				{
-					std::string candidate;
-					for (const char character : pattern)
-					{
-						if (character == '?')
-							candidate += name;
-						else
-							candidate += character;
-					}
-					std::error_code error;
-					if (std::filesystem::is_regular_file(candidate, error)) return candidate;
-				}
-				if (separator == std::string_view::npos) break;
-				searchPath.remove_prefix(separator + 1);
-			}
-			return {};
-		}
-
 		int WriteBytecode(lua_State*, const void* data, size_t size, void* output)
 		{
 			try
@@ -122,13 +122,13 @@ namespace NeneEngine
 	{
 		NENE_PROFILE_SCOPE("Lua Reload Prepare");
 		ScriptReloadResult result;
-		bool moduleChanged = false;
 		for (const auto& [name, module] : request.modules)
 		{
-			const auto path = FindModulePath(request.moduleSearchPath, name);
+			const auto path = FindScriptModulePath(request.moduleSearchPath, name);
 			const auto writeTime = ReadScriptWriteTime(path);
-			moduleChanged |= path != module.path || writeTime != module.lastAttemptedWriteTime;
-			result.modules.emplace(name, PreparedScriptChunk{path, writeTime});
+			if (request.options.forceAll || module.needsPreparation || path != module.path ||
+			    writeTime != module.lastAttemptedWriteTime)
+				result.modules.emplace(name, PreparedScriptChunk{path, writeTime});
 		}
 
 		for (const auto& script : request.scripts)
@@ -136,26 +136,10 @@ namespace NeneEngine
 			const auto path = request.scriptsRoot / script.path;
 			const auto writeTime = ReadScriptWriteTime(path);
 			const bool targeted = std::ranges::find(request.options.targets, script.path) != request.options.targets.end();
-			if (request.options.forceAll || targeted || writeTime != script.lastAttemptedWriteTime)
+			const bool dependencyChanged = std::ranges::any_of(
+			    script.modules, [&](const auto& name) { return result.modules.contains(name); });
+			if (request.options.forceAll || targeted || dependencyChanged || writeTime != script.lastAttemptedWriteTime)
 				result.scripts.emplace(script.path, PreparedScriptChunk{path, writeTime});
-		}
-
-		result.reloadModules = moduleChanged ||
-		                       (!request.modules.empty() && request.options.forceAll) ||
-		                       (request.retryModuleReload && !result.scripts.empty());
-		if (result.reloadModules)
-		{
-			for (const auto& script : request.scripts)
-			{
-				if ((!script.usesRequire && !script.retryOnModuleReload) || result.scripts.contains(script.path))
-					continue;
-				const auto path = request.scriptsRoot / script.path;
-				result.scripts.emplace(script.path, PreparedScriptChunk{path, ReadScriptWriteTime(path)});
-			}
-		}
-		else
-		{
-			result.modules.clear();
 		}
 
 		if (result.scripts.empty() && result.modules.empty()) return result;

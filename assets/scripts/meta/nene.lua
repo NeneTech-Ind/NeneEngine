@@ -136,6 +136,11 @@ function nene.world.stop_play() end
 ---@return Entity?
 function nene.world.find(name) end
 
+---Returns a copy of the configured script fields, with defaults filled in.
+---@param entity Entity
+---@return table<string, any>?
+function nene.world.get_script_fields(entity) end
+
 ---Returns all entities with the given category tag in unspecified order.
 ---@param category string
 ---@return Entity[] matches Empty when no entity matches.
