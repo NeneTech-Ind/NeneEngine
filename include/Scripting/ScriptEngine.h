@@ -36,9 +36,11 @@ namespace NeneEngine
 
 		void ExecuteConsoleCommand(std::string_view command, const ECS::ScriptComponent* selectedScript);
 
-		// Load paths relative to assets/scripts and cache the result of each attempt
-		// Reloads update the cached class and schema in place
+		// Load the behaviour class for a path relative to assets/scripts.
 		[[nodiscard]] const sol::table* LoadScript(const std::filesystem::path& path);
+
+		// Load the field schema without creating an entity's behaviour.
+		[[nodiscard]] const ScriptFieldSchema* LoadFieldSchema(const std::filesystem::path& path);
 
 		// Queue reloads on the main thread
 		void ReloadScript(const std::filesystem::path& path);

@@ -57,6 +57,7 @@ namespace NeneEngine
 	};
 
 	[[nodiscard]] ScriptWriteTime ReadScriptWriteTime(const std::filesystem::path& path);
+	[[nodiscard]] PreparedScriptChunk PrepareScriptChunk(const std::filesystem::path& path);
 	[[nodiscard]] ScriptReloadResult PrepareScriptReload(const ScriptReloadRequest& request);
 
 } // namespace NeneEngine

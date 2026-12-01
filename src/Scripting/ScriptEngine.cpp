@@ -250,19 +250,37 @@ namespace NeneEngine
 
 	struct ScriptEngine::Impl : std::enable_shared_from_this<Impl>
 	{
-		struct LoadedScript
+		struct ScriptAsset
+		{
+			PreparedScriptChunk chunk;
+			ScriptFieldSchema fieldSchema;
+			std::uint64_t revision;
+			bool usesRequire;
+		};
+
+		struct ScriptClass
 		{
 			sol::environment environment;
 			sol::table scriptClass;
+		};
+
+		struct EvaluatedScript
+		{
+			ScriptClass runtime;
 			ScriptFieldSchema fieldSchema;
-			bool usesRequire = false;
+			bool usesRequire;
+		};
+
+		struct LoadedScript
+		{
+			ScriptAsset asset;
+			ScriptClass runtime;
 		};
 
 		struct TrackedScript
 		{
 			eastl::optional<LoadedScript> loaded;
 			ScriptWriteTime lastAttemptedWriteTime;
-			std::uint64_t revision = 0;
 			bool loadFailed = false;
 		};
 
@@ -293,14 +311,14 @@ namespace NeneEngine
 		bool moduleReloadPending = false;
 		bool scriptUsesRequire = false;
 
-		eastl::optional<LoadedScript> TryLoadScript(const std::filesystem::path& path,
-		                                          const PreparedScriptChunk* prepared = nullptr);
-		void ApplyScript(const std::filesystem::path& path, TrackedScript& script, LoadedScript loaded, bool isReload);
-		const sol::table* LoadScript(const std::filesystem::path& path);
+		eastl::optional<EvaluatedScript> EvaluateScript(const PreparedScriptChunk& prepared);
+		void ApplyScript(const std::filesystem::path& path, TrackedScript& script, PreparedScriptChunk chunk,
+		                 EvaluatedScript evaluated, bool isReload);
+		const LoadedScript* EnsureScriptLoaded(const std::filesystem::path& path);
 		void RequestReload(ScriptReloadOptions options);
 		void StartReload(ScriptReloadOptions options);
 		void FinishReload(ScriptReloadOptions options, ScriptReloadResult result, std::uint64_t generation);
-		void ApplyReload(const ScriptReloadResult& result, ScriptReloadOptions options);
+		void ApplyReload(ScriptReloadResult& result, ScriptReloadOptions options);
 		void FailReload(const std::string& error);
 		void RecordModule(std::string name, std::filesystem::path path);
 		std::tuple<bool, sol::object, std::string> FindPreparedModule(const std::string& name);
@@ -479,7 +497,14 @@ namespace NeneEngine
 			NENE_LOG_ERROR("Cannot load script '{}': script engine is not initialized", path.string());
 			return nullptr;
 		}
-		return m_impl->LoadScript(path);
+		const auto* loaded = m_impl->EnsureScriptLoaded(path);
+		return loaded ? &loaded->runtime.scriptClass : nullptr;
+	}
+
+	const ScriptFieldSchema* ScriptEngine::LoadFieldSchema(const std::filesystem::path& path)
+	{
+		const auto* loaded = m_impl ? m_impl->EnsureScriptLoaded(path) : nullptr;
+		return loaded ? &loaded->asset.fieldSchema : nullptr;
 	}
 
 	void ScriptEngine::ReloadScript(const std::filesystem::path& path)
@@ -529,7 +554,7 @@ namespace NeneEngine
 	{
 		if (!m_impl) return 0;
 		const auto it = m_impl->scripts.find(path.lexically_normal());
-		return it != m_impl->scripts.end() ? it->second.revision : 0;
+		return it != m_impl->scripts.end() && it->second.loaded ? it->second.loaded->asset.revision : 0;
 	}
 
 	std::uint64_t ScriptEngine::GetScriptCacheGeneration() const
@@ -542,10 +567,10 @@ namespace NeneEngine
 		if (!m_impl) return nullptr;
 		const auto it = m_impl->scripts.find(path.lexically_normal());
 		if (it == m_impl->scripts.end() || !it->second.loaded) return nullptr;
-		return &it->second.loaded->fieldSchema;
+		return &it->second.loaded->asset.fieldSchema;
 	}
 
-	const sol::table* ScriptEngine::Impl::LoadScript(const std::filesystem::path& path)
+	const ScriptEngine::Impl::LoadedScript* ScriptEngine::Impl::EnsureScriptLoaded(const std::filesystem::path& path)
 	{
 		const auto scriptPath = path.lexically_normal();
 		auto [it, inserted] = scripts.try_emplace(scriptPath);
@@ -555,15 +580,16 @@ namespace NeneEngine
 			if (IsValidScriptPath(scriptPath))
 			{
 				++sourceGeneration;
-				script.lastAttemptedWriteTime = ReadScriptWriteTime(scriptsRoot / scriptPath);
-				auto loaded = TryLoadScript(scriptPath);
-				script.loadFailed = !loaded;
-				if (loaded) ApplyScript(scriptPath, script, std::move(*loaded), false);
+				auto chunk = PrepareScriptChunk(scriptsRoot / scriptPath);
+				script.lastAttemptedWriteTime = chunk.writeTime;
+				auto evaluated = EvaluateScript(chunk);
+				script.loadFailed = !evaluated;
+				if (evaluated) ApplyScript(scriptPath, script, std::move(chunk), std::move(*evaluated), false);
 			}
 			else
 				NENE_LOG_ERROR("Invalid script path '{}': expected a path relative to assets/scripts", path.string());
 		}
-		return script.loaded ? &script.loaded->scriptClass : nullptr;
+		return script.loaded ? &*script.loaded : nullptr;
 	}
 
 	void ScriptEngine::Impl::RecordModule(std::string name, std::filesystem::path path)
@@ -630,7 +656,7 @@ namespace NeneEngine
 		{
 			if (!IsValidScriptPath(path)) continue;
 			request.scripts.push_back({path, script.lastAttemptedWriteTime,
-			                           script.loaded && script.loaded->usesRequire, script.loadFailed});
+			                           script.loaded && script.loaded->asset.usesRequire, script.loadFailed});
 		}
 		if (request.scripts.empty() && request.modules.empty()) return;
 
@@ -676,7 +702,7 @@ namespace NeneEngine
 		if (auto newer = std::exchange(queuedReload, eastl::nullopt)) StartReload(std::move(*newer));
 	}
 
-	void ScriptEngine::Impl::ApplyReload(const ScriptReloadResult& result, ScriptReloadOptions options)
+	void ScriptEngine::Impl::ApplyReload(ScriptReloadResult& result, ScriptReloadOptions options)
 	{
 		NENE_PROFILE_SCOPE("Lua Reload Apply");
 		ActiveReload loading{result};
@@ -699,8 +725,8 @@ namespace NeneEngine
 		{
 			const std::filesystem::path* path;
 			TrackedScript* script;
-			const PreparedScriptChunk* chunk;
-			eastl::optional<LoadedScript> loaded;
+			PreparedScriptChunk* chunk;
+			eastl::optional<EvaluatedScript> evaluated;
 			bool dependsOnModules;
 		};
 		std::vector<StagedScript> staged;
@@ -714,14 +740,14 @@ namespace NeneEngine
 				cache.raw_set(name, sol::lua_nil);
 			}
 
-			for (const auto& [path, chunk] : result.scripts)
+			for (auto& [path, chunk] : result.scripts)
 			{
 				auto& script = scripts.at(path);
-				const bool usedRequire = script.loaded && script.loaded->usesRequire;
-				auto loaded = TryLoadScript(path, &chunk);
-				rollbackModules |= result.reloadModules && usedRequire && !loaded;
-				const bool dependsOnModules = usedRequire || (loaded && loaded->usesRequire);
-				staged.push_back({&path, &script, &chunk, std::move(loaded), dependsOnModules});
+				const bool usedRequire = script.loaded && script.loaded->asset.usesRequire;
+				auto evaluated = EvaluateScript(chunk);
+				rollbackModules |= result.reloadModules && usedRequire && !evaluated;
+				const bool dependsOnModules = usedRequire || (evaluated && evaluated->usesRequire);
+				staged.push_back({&path, &script, &chunk, std::move(evaluated), dependsOnModules});
 			}
 
 			if (!rollbackModules && loading.missingModules.empty())
@@ -794,39 +820,39 @@ namespace NeneEngine
 			auto& script = *entry.script;
 			const bool rolledBack = rollbackModules && entry.dependsOnModules;
 			script.lastAttemptedWriteTime = entry.chunk->writeTime;
-			script.loadFailed = !entry.loaded || rolledBack;
+			script.loadFailed = !entry.evaluated || rolledBack;
 			if (!script.loadFailed)
-				ApplyScript(*entry.path, script, std::move(*entry.loaded), true);
+				ApplyScript(*entry.path, script, std::move(*entry.chunk), std::move(*entry.evaluated), true);
 			else if (script.loaded && !rolledBack)
 				NENE_LOG_WARN("Keeping the last working version of Lua script '{}'", entry.path->string());
 		}
 	}
 
 	void ScriptEngine::Impl::ApplyScript(const std::filesystem::path& path, TrackedScript& script,
-	                                     LoadedScript loaded, bool isReload)
+	                                     PreparedScriptChunk chunk, EvaluatedScript evaluated, bool isReload)
 	{
-		script.loaded = std::move(loaded);
-		++script.revision;
+		const auto revision = script.loaded ? script.loaded->asset.revision + 1 : 1;
+		script.loaded = LoadedScript{
+		    {std::move(chunk), std::move(evaluated.fieldSchema), revision, evaluated.usesRequire},
+		    std::move(evaluated.runtime)};
 		++scriptCacheGeneration;
 		if (isReload) NENE_LOG_INFO("Reloaded Lua script '{}'", path.string());
 	}
 
-	eastl::optional<ScriptEngine::Impl::LoadedScript> ScriptEngine::Impl::TryLoadScript(
-	    const std::filesystem::path& path, const PreparedScriptChunk* prepared)
+	eastl::optional<ScriptEngine::Impl::EvaluatedScript> ScriptEngine::Impl::EvaluateScript(
+	    const PreparedScriptChunk& prepared)
 	{
 		NENE_PROFILE_SCOPE("Lua Script Load");
-		const auto fileName = (scriptsRoot / path).string();
+		const auto fileName = prepared.path.string();
 		NENE_PROFILE_ZONE_TEXT(fileName.data(), fileName.size());
-		if (prepared && !prepared->error.empty())
+		if (!prepared.error.empty())
 		{
-			NENE_LOG_ERROR("Failed to compile script '{}': {}", fileName, prepared->error);
+			NENE_LOG_ERROR("Failed to compile script '{}': {}", fileName, prepared.error);
 			return eastl::nullopt;
 		}
 
-		const auto loaded = prepared
-		                        ? lua.load_buffer(prepared->bytecode.data(), prepared->bytecode.size(), "@" + fileName,
-		                                          sol::load_mode::binary)
-		                        : lua.load_file(fileName, sol::load_mode::text);
+		const auto loaded = lua.load_buffer(prepared.bytecode.data(), prepared.bytecode.size(), "@" + fileName,
+		                                    sol::load_mode::binary);
 		if (!loaded.valid())
 		{
 			const sol::error error = loaded;
@@ -864,7 +890,8 @@ namespace NeneEngine
 			return eastl::nullopt;
 		}
 
-		return LoadedScript{std::move(environment), std::move(scriptClass), std::move(*fieldSchema), scriptUsesRequire};
+		return EvaluatedScript{{std::move(environment), std::move(scriptClass)}, std::move(*fieldSchema),
+		                       scriptUsesRequire};
 	}
 
 } // namespace NeneEngine

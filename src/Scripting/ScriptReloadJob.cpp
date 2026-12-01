@@ -107,6 +107,17 @@ namespace NeneEngine
 		return writeTime;
 	}
 
+	PreparedScriptChunk PrepareScriptChunk(const std::filesystem::path& path)
+	{
+		PreparedScriptChunk chunk{path, ReadScriptWriteTime(path)};
+		const std::unique_ptr<lua_State, decltype(&lua_close)> compiler(luaL_newstate(), &lua_close);
+		if (compiler)
+			CompileScript(compiler.get(), chunk);
+		else
+			chunk.error = "Could not initialize the Lua compiler";
+		return chunk;
+	}
+
 	ScriptReloadResult PrepareScriptReload(const ScriptReloadRequest& request)
 	{
 		NENE_PROFILE_SCOPE("Lua Reload Prepare");
