@@ -10,6 +10,7 @@
 #include <sol/sol.hpp>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 namespace NeneEngine
 {
@@ -17,6 +18,19 @@ namespace NeneEngine
 	{
 		class World;
 	}
+
+	struct LuaModuleLoads
+	{
+		bool importing = false;
+		bool importFailed = false;
+		std::unordered_set<std::string> completed;
+	};
+
+	struct LuaReloadStatus
+	{
+		bool usedModuleFallback = false;
+		std::unordered_set<ECS::Entity> rejectedBehaviours;
+	};
 
 	struct LuaScriptInstance
 	{
@@ -26,6 +40,8 @@ namespace NeneEngine
 		std::optional<int> instructionLimit;
 		sol::table moduleCache;
 		sol::table previousModules;
+		std::shared_ptr<LuaModuleLoads> moduleLoads;
+		std::shared_ptr<LuaReloadStatus> reloadStatus;
 	};
 
 	class LuaBehaviour final : public ScriptBehaviour

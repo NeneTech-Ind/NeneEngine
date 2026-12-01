@@ -375,6 +375,68 @@ namespace
 		      "A corrected lazy module did not reach existing and new actors");
 		Check(test.engine.FindFailedScript() == nullptr, "Successful module recovery kept a stale error");
 	}
+
+	std::string ReloadActor(const TestAssets& assets, int offset)
+	{
+		return "local offset = " + std::to_string(offset) + "\nlocal module = '" +
+		       assets.Module("runtime_module") + R"lua('
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				_G.factor = self.entity:name() == "Low" and 2 or 3
+				self.frames = (self.frames or 0) + 1
+				self.entity:set_position(nene.vec3(require(module) + offset, self.frames, 0))
+			end
+			return Actor
+		)lua";
+	}
+
+	void TestLazyReloadInstructionLimit()
+	{
+		ScriptTest test;
+		test.assets.Write("runtime_module.lua", "return assert(_G.factor) * 10");
+		test.assets.Write("actor.lua", ReloadActor(test.assets, 0));
+		const auto low = test.Actor("Low", "actor.lua", 4'000);
+		const auto high = test.Actor("High", "actor.lua", 100'000);
+		test.Tick();
+		Check(test.Position(low) == glm::vec3(20, 1, 0) && test.Position(high) == glm::vec3(30, 1, 0),
+		      "Actors did not load the working module");
+		test.assets.Write("runtime_module.lua",
+		                  "local total = 0; for i=1,20000 do total=total+i end; return assert(_G.factor) * 20");
+		test.Reload();
+		Check(test.Position(low) == glm::vec3(20, 1, 0), "The old callback ran in the failed update frame");
+		Check(test.engine.FindFailedScript() != nullptr, "A failed lazy reload did not surface in the editor");
+		test.Tick();
+		Check(test.Position(low) == glm::vec3(20, 2, 0) && test.Position(high) == glm::vec3(60, 3, 0),
+		      "The budget error did not roll back just the affected actor");
+		test.world.GetComponent<ECS::ScriptComponent>(low)->instructionLimit = 100'000;
+		test.Tick();
+		Check(test.Position(low) == glm::vec3(40, 3, 0), "Raising the limit did not retry the pending revision");
+		Check(test.engine.FindFailedScript() == nullptr, "A successful retry left a stale budget failure");
+		test.assets.Write("runtime_module.lua", "return assert(_G.factor) * 30");
+		test.Reload();
+		Check(test.Position(low).x == 60 && test.Position(high).x == 90 && test.engine.FindFailedScript() == nullptr,
+		      "A fixed module did not reach both actors");
+	}
+
+	void TestCombinedLazyReloadFailure()
+	{
+		ScriptTest test;
+		test.assets.Write("runtime_module.lua", "return assert(_G.factor) * 10");
+		test.assets.Write("actor.lua", ReloadActor(test.assets, 0));
+		const auto actor = test.Actor("Low", "actor.lua");
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(20, 1, 0), "Actor did not load the original script and module");
+		test.assets.Write("actor.lua", ReloadActor(test.assets, 5));
+		test.assets.Write("runtime_module.lua", "error('broken lazy module')");
+		test.Reload();
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(20, 2, 0) && test.engine.FindFailedScript() != nullptr,
+		      "The actor did not restore its working script, self, and module");
+		test.assets.Write("runtime_module.lua", "return assert(_G.factor) * 20");
+		test.Reload();
+		Check(test.Position(actor) == glm::vec3(45, 3, 0) && test.engine.FindFailedScript() == nullptr,
+		      "The corrected module did not recover the changed behaviour in Play");
+	}
 }
 
 int main()
@@ -384,6 +446,8 @@ int main()
 		TestEnvironments();
 		TestModules();
 		TestLazyModuleCallbackContext();
+		TestLazyReloadInstructionLimit();
+		TestCombinedLazyReloadFailure();
 		TestInstructionLimits();
 		std::cout << "Lua sandbox tests passed\n";
 		return 0;

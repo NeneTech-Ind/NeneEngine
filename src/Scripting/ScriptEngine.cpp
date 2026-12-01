@@ -282,7 +282,7 @@ namespace NeneEngine
 			ModuleChunks chunks;
 			ModuleChunks workingChunks;
 			ModuleChunks previousChunks;
-			bool usedFallback = false;
+			std::shared_ptr<LuaReloadStatus> reloadStatus = std::make_shared<LuaReloadStatus>();
 		};
 
 		struct ScriptAsset
@@ -448,7 +448,7 @@ namespace NeneEngine
 				api.Entity[name] = nene.Entity[name]
 			end
 			local vector = nene.vec3
-			return function(environment, loadModule, recordLoaded, canUsePrevious, reportFallback)
+			return function(environment, loadModule, recordLoaded, canUsePrevious, reportFallback, beginImport, endImport)
 				for name, value in next, base do environment[name] = value end
 				for name, library in next, libraries do environment[name] = copy(library) end
 				environment._G = environment
@@ -497,9 +497,13 @@ namespace NeneEngine
 						error("Expected a game Lua module name", 2)
 					end
 					if pending then return load(name) end
-					if loaded[name] and loaded[name].exports then return loaded[name].exports end
+					if loaded[name] and loaded[name].exports then
+						if runtime then endImport(name, true) end
+						return loaded[name].exports
+					end
 
 					-- Publish the cache entries only after the entire import succeeds.
+					if runtime then beginImport() end
 					pending = {}
 					local ok, result, detail = pcall(load, name, true)
 					local originalError = result
@@ -518,12 +522,16 @@ namespace NeneEngine
 					end
 					local completed, restored = pending, usePrevious
 					pending, usePrevious = nil, false
-					if not ok then error(originalError, 2) end
+					if not ok then
+						if runtime then endImport(name, false) end
+						error(originalError, 2)
+					end
 					for module, entry in next, completed do
 						loaded[module] = entry
 						previous[module] = nil
 						if not restored then recordLoaded(module) end
 					end
+					if runtime then endImport(name, true) end
 					return result, detail
 				end
 				environment.require = requireModule
@@ -682,7 +690,9 @@ namespace NeneEngine
 		const std::filesystem::path* failedPath = nullptr;
 		for (const auto& [path, script] : m_impl->scripts)
 		{
-			const bool failed = script.loadFailed || (script.loaded && script.loaded->modules->usedFallback);
+			const auto* status = script.loaded ? script.loaded->modules->reloadStatus.get() : nullptr;
+			const bool failed = script.loadFailed ||
+			                    (status && (status->usedModuleFallback || !status->rejectedBehaviours.empty()));
 			if (failed && (failedPath == nullptr || path < *failedPath)) failedPath = &path;
 		}
 		return failedPath;
@@ -1034,6 +1044,7 @@ namespace NeneEngine
 
 		const ScriptExecutionContext::LoadScope loading(execution);
 		sol::environment environment(lua, sol::create);
+		auto moduleLoads = std::make_shared<LuaModuleLoads>();
 		const auto populated = populateEnvironment(
 		    environment,
 		    sol::protect([this, dependencies](const std::string& name, const sol::environment& caller, bool usePrevious)
@@ -1045,10 +1056,17 @@ namespace NeneEngine
 		    [dependencies](const std::string& name) { return dependencies->previousChunks.contains(name); },
 		    [dependencies, fileName, entity](const std::string& name, const sol::object& error)
 		    {
-			    dependencies->usedFallback = true;
+			    dependencies->reloadStatus->usedModuleFallback = true;
 			    const auto detail = error.is<std::string>() ? error.as<std::string>() : "non-string Lua error";
 			    NENE_LOG_WARN("Script '{}', entity {}: keeping the last working Lua module '{}': {}", fileName,
 			                  entt::to_integral(entity), name, detail);
+		    },
+		    [moduleLoads] { moduleLoads->importing = true; },
+		    [moduleLoads](const std::string& name, bool success)
+		    {
+			    moduleLoads->importing = false;
+			    if (success) moduleLoads->completed.insert(name);
+			    else moduleLoads->importFailed = true;
 		    });
 		if (!populated.valid())
 		{
@@ -1099,7 +1117,8 @@ namespace NeneEngine
 		}
 		auto previous = dependencies->previousChunks.empty() ? sol::table{} : populated.get<sol::table>(2);
 		return LuaScriptInstance{std::move(environment), std::move(scriptClass), std::move(*fieldSchema), std::nullopt,
-		                         populated.get<sol::table>(1), std::move(previous)};
+		                         populated.get<sol::table>(1), std::move(previous), std::move(moduleLoads),
+		                         dependencies->reloadStatus};
 	}
 
 } // namespace NeneEngine

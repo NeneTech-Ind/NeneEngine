@@ -16,6 +16,15 @@ namespace NeneEngine
 	{
 		constexpr int kBehaviourInstructionLimit = 100'000;
 
+		sol::table CopyBindings(const sol::table& source)
+		{
+			if (!source.valid()) return {};
+			auto copy = sol::state_view(source.lua_state()).create_table();
+			for (const auto& [key, value] : source)
+				copy.raw_set(key, value);
+			return copy;
+		}
+
 		int LookupBehaviourField(lua_State* state)
 		{
 			lua_pushvalue(state, 2);
@@ -62,12 +71,22 @@ namespace NeneEngine
 
 	struct LuaBehaviour::Impl
 	{
+		struct PreviousBehaviour
+		{
+			LuaScriptInstance script;
+			sol::table fields;
+			sol::object metatable;
+			sol::table entityFields;
+			bool faulted;
+		};
+
 		ECS::World& world;
 		sol::table instance;
 		sol::table entityFields;
 		sol::protected_function invokeCallback;
 		std::string scriptPath;
 		LuaScriptInstance script;
+		std::optional<PreviousBehaviour> previous;
 		ECS::Entity entity = ECS::NullEntity;
 		bool started = false;
 		bool destroyed = false;
@@ -130,18 +149,50 @@ namespace NeneEngine
 
 		[[nodiscard]] bool CanInvoke() const { return !destroyed && !faulted; }
 
+		void RestorePrevious()
+		{
+			script.reloadStatus->rejectedBehaviours.insert(entity);
+			instance.clear();
+			for (const auto& [key, value] : previous->fields)
+				instance.raw_set(key, value);
+			instance[sol::metatable_key] = previous->metatable;
+			entityFields = std::move(previous->entityFields);
+			faulted = previous->faulted;
+			script = std::move(previous->script);
+			previous.reset();
+		}
+
 		template <typename... Args> bool Invoke(std::string_view methodName, Args&&... args)
 		{
 			const int budget = script.instructionLimit.value_or(kBehaviourInstructionLimit);
-			const LuaInstructionLimit instructionLimit(instance.lua_state(), budget);
-			const auto result = invokeCallback(instance, methodName, std::forward<Args>(args)...);
+			auto& modules = *script.moduleLoads;
+			modules.importing = false;
+			modules.importFailed = false;
+			const auto result = [&]
+			{
+				const LuaInstructionLimit instructionLimit(instance.lua_state(), budget);
+				return invokeCallback(instance, methodName, std::forward<Args>(args)...);
+			}();
 			if (!result.valid())
 			{
 				const sol::error error = result;
 				NENE_LOG_ERROR("Script '{}', entity {}: '{}' failed (instruction limit {}): {}", scriptPath,
 				               entt::to_integral(entity), methodName, budget, error.what());
+				if (previous && !destroyed && methodName != "on_destroy" && (modules.importing || modules.importFailed))
+				{
+					RestorePrevious();
+					return false;
+				}
 				faulted = true;
 				return false;
+			}
+			if (previous && !modules.completed.empty() &&
+			    std::ranges::all_of(previous->script.moduleLoads->completed,
+			                        [&](const auto& name) { return modules.completed.contains(name); }))
+			{
+				script.reloadStatus->rejectedBehaviours.erase(entity);
+				if (previous->script.previousModules.valid()) previous->script.previousModules.clear();
+				previous.reset();
 			}
 			return true;
 		}
@@ -183,7 +234,15 @@ namespace NeneEngine
 				if (!script.moduleCache.raw_get<sol::object>(name).valid())
 					script.previousModules.raw_set(name, entry);
 		}
-		if (m_impl->script.previousModules.valid()) m_impl->script.previousModules.clear();
+		if (!m_impl->previous)
+		{
+			m_impl->previous.emplace(Impl::PreviousBehaviour{
+			    m_impl->script, CopyBindings(m_impl->instance),
+			    m_impl->instance[sol::metatable_key].get<sol::object>(), m_impl->entityFields, m_impl->faulted});
+			m_impl->entityFields = CopyBindings(m_impl->entityFields);
+		}
+		else if (m_impl->script.previousModules.valid())
+			m_impl->script.previousModules.clear();
 
 		const auto& previousSchema = m_impl->script.fieldSchema;
 		const auto& fieldSchema = script.fieldSchema;
