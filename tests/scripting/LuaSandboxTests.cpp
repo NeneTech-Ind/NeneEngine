@@ -391,6 +391,7 @@ namespace
 				assert(self.entity:name() == "Level Loader")
 				local position = self.entity:get_position()
 				self.entity:set_position(nene.vec3(position.x + 1, 0, 0))
+				nene.world.stop_play()
 			end
 			return Actor
 		)lua");
@@ -445,6 +446,8 @@ namespace
 		Check(test.loads.GetPendingCount() == 1, "A restarted Lua behaviour must be able to request a level again");
 		drain();
 		Check(observed.replacements == 1 && !oldEntity.IsValid(), "The level requested from Lua must be applied once");
+		Check(test.world.ConsumePlayStopRequest(), "The old on_destroy stop_play request must survive the level swap");
+		Check(!test.world.ConsumePlayStopRequest(), "The editor must be able to consume the Stop request once");
 		const auto tags = test.world.GetRegistry().view<const ECS::TagComponent>();
 		Check(tags.size() == 1 && tags.get<const ECS::TagComponent>(tags.front()).name == "Loaded from Lua",
 		      "Lua must load the level addressed by its UTF-8 path");

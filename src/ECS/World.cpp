@@ -188,11 +188,11 @@ namespace NeneEngine::ECS
 		m_lifetime->world = this;
 		ConnectVisibilityObservers();
 		m_eventBus.Subscribe<SceneRestoredEvent>(
-		    [this](const SceneRestoredEvent&)
+		    [this](const SceneRestoredEvent& event)
 		    {
 			    ++m_lifetime->sceneGeneration;
 			    m_pendingDestruction.clear();
-			    m_playStopRequested = false;
+			    if (!event.registryReplaced) m_playStopRequested = false;
 			    InvalidateVisibility();
 			    for (auto& system : m_systems) system->OnSceneRestored(*this);
 		    });
