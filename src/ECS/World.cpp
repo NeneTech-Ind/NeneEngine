@@ -248,7 +248,7 @@ namespace NeneEngine::ECS
 		ConnectVisibilityObservers();
 		preparedScene.ConnectVisibilityObservers();
 		preparedScene.InvalidateVisibility();
-		m_eventBus.Publish(SceneRestoredEvent{});
+		m_eventBus.Publish(SceneRestoredEvent{.registryReplaced = true});
 	}
 
 	void World::SyncVisibility(SceneAssetResolver* assets, eastl::span<IRenderAdapter* const> renderers)

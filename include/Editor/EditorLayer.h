@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/Delegate.h"
 #include "Editor/EditorAboutWindow.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
@@ -124,6 +125,7 @@ namespace NeneEngine
 		ModeChangedCallback m_onModeChanged;
 		EditorHistory m_history;
 		EditorSceneSnapshot m_sceneSnapshot;
+		DelegateHandle m_sceneRestoredSubscription;
 		EditorThemeService m_themeService;
 		EditorAboutWindow m_aboutWindow;
 		eastl::unique_ptr<EditorContext> m_context;

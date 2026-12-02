@@ -21,6 +21,7 @@
 #include <EASTL/utility.h>
 #include <EASTL/vector.h>
 #include <cstddef>
+#include <cstdint>
 
 namespace NeneEngine
 {
@@ -56,6 +57,7 @@ namespace NeneEngine
 		eastl::vector<ECS::Entity> m_entities;
 		eastl::vector<ECS::Entity> m_windowCameras;
 		ComponentStores m_stores;
+		std::uint64_t m_sceneGeneration = 0;
 		bool m_hasCapture = false;
 	};
 

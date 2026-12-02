@@ -4,6 +4,7 @@
 
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
+#include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/World.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
 #include "Editor/Panels/ConsolePanel.h"
@@ -184,6 +185,12 @@ namespace NeneEngine
 		m_requestShutdown = std::move(requestShutdown);
 		m_onModeChanged = std::move(onModeChanged);
 		m_context = eastl::make_unique<EditorContext>(EditorContext{world, m_history});
+		m_sceneRestoredSubscription = world.GetEventBus().Subscribe<ECS::SceneRestoredEvent>(
+		    [this](const ECS::SceneRestoredEvent& event)
+		    {
+			    if (event.registryReplaced && m_context->mode == EditorMode::Play)
+				    m_context->selectedEntity = ECS::NullEntity;
+		    });
 		m_context->cameraEntity = cameraEntity;
 		m_context->assets.Refresh();
 
@@ -213,6 +220,8 @@ namespace NeneEngine
 
 	void EditorLayer::Shutdown()
 	{
+		if (m_context != nullptr) m_context->world.GetEventBus().Unsubscribe(m_sceneRestoredSubscription);
+		m_sceneRestoredSubscription.Reset();
 		if (m_context != nullptr && m_context->mode == EditorMode::Play)
 		{
 			m_context->mode = EditorMode::Edit;
