@@ -6,6 +6,7 @@
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
+#include "ECS/Systems/ISystem.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
 #include "Input/IInputHandler.h"
@@ -332,8 +333,24 @@ namespace
 		TestAssets scenes("assets/scenes");
 		const fs::path fileName{u8"\u0443\u0440\u043e\u0432\u0435\u043d\u044c.json"};
 		const auto path = GenericPathToUtf8(scenes.Path().filename() / fileName);
+		test.assets.Write("loaded_actor.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x + 1, position.y, position.z))
+			end
+			function Actor:on_update()
+				local position = self.entity:get_position()
+				assert(position.x == 1)
+				self.entity:set_position(nene.vec3(position.x, position.y + 1, position.z))
+			end
+			return Actor
+		)lua");
 		ECS::World nextLevel;
-		(void)nextLevel.CreateEntity("Loaded from Lua");
+		const auto loadedActor = nextLevel.CreateEntity("Loaded from Lua");
+		nextLevel.AddComponent<ECS::TransformComponent>(loadedActor);
+		nextLevel.AddComponent<ECS::ScriptComponent>(
+		    loadedActor, ECS::ScriptComponent{test.assets.Script("loaded_actor.lua"), {}, std::nullopt});
 		SceneSerializer::SaveToFile(nextLevel, scenes.Path() / fileName);
 
 		const auto expectLoadRejected = "local ok, err = pcall(nene.world.load_level, '" + path + "')\n" + R"lua(
@@ -349,27 +366,73 @@ namespace
 				assert(nene.world.load_level(path) == false)
 				self.entity:set_position(nene.vec3(7, 0, 0))
 			end
+			function Actor:on_destroy()
+				assert(self.entity:name() == "Level Loader")
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x + 1, 0, 0))
+			end
 			return Actor
 		)lua");
 
 		const auto actor = test.Actor("Level Loader", "load_level.lua");
 		const ScriptEntity oldEntity(test.world, actor);
+		struct ReplacementProbe final : ECS::ISystem
+		{
+			ECS::Entity actor;
+			int replacements = 0;
+
+			explicit ReplacementProbe(ECS::Entity entity) : actor(entity) {}
+			void Update(ECS::World&, float) override {}
+			void OnSceneReplacing(ECS::World& world) override
+			{
+				const auto* transform = world.GetComponent<ECS::TransformComponent>(actor);
+				Check(transform && transform->position.x == 8.0f,
+				      "Old on_destroy must run exactly once before the registry swap");
+				++replacements;
+			}
+		};
+		auto probe = eastl::make_unique<ReplacementProbe>(actor);
+		const auto& observed = *probe;
+		test.world.AddSystem(std::move(probe));
+
+		const auto drain = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (test.loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+			{
+				test.loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(test.loads.GetPendingCount() == 0, "The Lua level load queue did not drain");
+		};
 		test.levels.BeginPlay();
 		test.Tick();
 		Check(oldEntity.IsValid() && test.Position(actor).x == 7.0f,
 		      "Lua must reject loads during script and module initialization and finish on_update after queuing a load");
 		Check(test.loads.GetPendingCount() == 1, "Lua must queue exactly one level load");
 
-		const auto deadline = std::chrono::steady_clock::now() + 5s;
-		while (test.loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
-		{
-			test.loads.Pump();
-			std::this_thread::sleep_for(1ms);
-		}
-		Check(test.loads.GetPendingCount() == 0 && !oldEntity.IsValid(), "The level requested from Lua must be applied");
+		test.loads.Pump(0);
+		test.levels.EndPlay();
+		test.world.NotifyPlayStopping();
+		drain();
+		Check(observed.replacements == 0 && oldEntity.IsValid() && test.Position(actor).x == 8.0f,
+		      "Stop must destroy the active behaviour and discard the level it requested");
+
+		test.levels.BeginPlay();
+		test.world.NotifyPlayStarted();
+		test.Tick();
+		Check(test.loads.GetPendingCount() == 1, "A restarted Lua behaviour must be able to request a level again");
+		drain();
+		Check(observed.replacements == 1 && !oldEntity.IsValid(), "The level requested from Lua must be applied once");
 		const auto tags = test.world.GetRegistry().view<const ECS::TagComponent>();
 		Check(tags.size() == 1 && tags.get<const ECS::TagComponent>(tags.front()).name == "Loaded from Lua",
 		      "Lua must load the level addressed by its UTF-8 path");
+		const auto newActor = tags.front();
+		Check(test.Position(newActor) == glm::vec3(0), "The new behaviour must wait for the next game update");
+		test.Tick();
+		Check(test.Position(newActor) == glm::vec3(1, 1, 0), "New on_start must precede its first on_update");
+		test.Tick();
+		Check(test.Position(newActor) == glm::vec3(1, 2, 0), "New on_start must run exactly once");
 	}
 
 	void TestModules()
