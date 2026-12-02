@@ -68,7 +68,8 @@ namespace NeneEngine
 	{
 		if (!NeneLogger::GetInstance().Initialize(logFilePath, spdlog::level::info, true)) return false;
 		NENE_LOG_INFO("===== NeneEngine v{} starting =====", NENEENGINE_VERSION);
-		app.GetScriptEngine().Initialize(app.GetInputManager(), world, app.GetPrefabLibrary(), app.GetResourceLoads());
+		app.GetScriptEngine().Initialize(app.GetInputManager(), world, app.GetPrefabLibrary(), app.GetResourceLoads(),
+		                                 [&app](std::string_view path) { return app.RequestLevelLoad(path); });
 		jobSystem.Initialize();
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
 		RunStartupLibraryChecks(jobSystem);

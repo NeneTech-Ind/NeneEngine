@@ -19,6 +19,7 @@ namespace NeneEngine
 	NeneEngineApp::~NeneEngineApp()
 	{
 		if (m_running) RequestShutdown();
+		m_runtimeLevelLoader.EndPlay();
 		m_resourceLoads.Shutdown();
 		m_editorLayer.Shutdown();
 		m_jobSystem.Shutdown();
@@ -55,10 +56,11 @@ namespace NeneEngine
 			}
 
 			m_editorLayer.Initialize(
-			    m_world, m_scriptEngine, m_windowRuntimeService.GetMainImGuiBackend(),
+			    m_world, m_scriptEngine, m_runtimeLevelLoader, m_windowRuntimeService.GetMainImGuiBackend(),
 			    m_windowRuntimeService.GetMainWindowInput(),
 			    m_windowRuntimeService.GetMainCameraEntity(), [this]() { RequestShutdown(); },
 			    [this](EditorMode mode) { OnEditorModeChanged(mode); });
+			if (m_editorLayer.IsGameplayRunning()) m_runtimeLevelLoader.BeginPlay();
 			m_editorLayer.SetRenderer(m_windowRuntimeService.GetMainRenderer());
 			m_editorLayer.SetWindowCameras(m_windowRuntimeService.GetWindowCameraEntities());
 			m_editorLayer.SetWindow(m_windowRuntimeService.GetMainWindow());
@@ -116,6 +118,12 @@ namespace NeneEngine
 	void NeneEngineApp::RequestExit()
 	{
 		m_editorLayer.RequestExit();
+	}
+
+	bool NeneEngineApp::RequestLevelLoad(std::string_view path)
+	{
+		const auto cameras = m_windowRuntimeService.GetWindowCameraEntities();
+		return m_runtimeLevelLoader.Request(path, cameras);
 	}
 
 } // namespace NeneEngine

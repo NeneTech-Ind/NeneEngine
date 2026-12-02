@@ -15,6 +15,7 @@ namespace NeneEngine::ECS
 		virtual ~ISystem() = default;
 
 		virtual void Update(World& world, float deltaTime) = 0;
+		virtual void OnSceneReplacing(World& /*world*/) {}
 		virtual void OnSceneRestored(World& /*world*/) {}
 		virtual void OnPlayStarted(World& /*world*/) {}
 		virtual void OnPlayStopping(World& /*world*/) {}

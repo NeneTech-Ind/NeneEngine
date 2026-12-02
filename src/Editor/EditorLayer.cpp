@@ -4,6 +4,7 @@
 
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
+#include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/World.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
 #include "Editor/Panels/ConsolePanel.h"
@@ -16,6 +17,7 @@
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IImGuiBackend.h"
 #include "Input/InputDevice.h"
+#include "Scene/RuntimeLevelLoader.h"
 #include "Scene/SceneSerializer.h"
 #include "Scripting/ScriptEngine.h"
 #include <Windows.h>
@@ -166,9 +168,9 @@ namespace NeneEngine
 		Shutdown();
 	}
 
-	void EditorLayer::Initialize(ECS::World& world, ScriptEngine& scriptEngine, IImGuiBackend* imguiBackend,
-	                             InputDevice* uiInput, ECS::Entity cameraEntity, RequestShutdownCallback requestShutdown,
-	                             ModeChangedCallback onModeChanged)
+	void EditorLayer::Initialize(ECS::World& world, ScriptEngine& scriptEngine, RuntimeLevelLoader& runtimeLevelLoader,
+	                             IImGuiBackend* imguiBackend, InputDevice* uiInput, ECS::Entity cameraEntity,
+	                             RequestShutdownCallback requestShutdown, ModeChangedCallback onModeChanged)
 	{
 		Shutdown();
 
@@ -181,9 +183,16 @@ namespace NeneEngine
 		m_imguiBackend = imguiBackend;
 		m_uiInput = uiInput;
 		m_scriptEngine = &scriptEngine;
+		m_runtimeLevelLoader = &runtimeLevelLoader;
 		m_requestShutdown = std::move(requestShutdown);
 		m_onModeChanged = std::move(onModeChanged);
 		m_context = eastl::make_unique<EditorContext>(EditorContext{world, m_history});
+		m_sceneRestoredSubscription = world.GetEventBus().Subscribe<ECS::SceneRestoredEvent>(
+		    [this](const ECS::SceneRestoredEvent& event)
+		    {
+			    if (event.registryReplaced && m_context->mode == EditorMode::Play)
+				    m_context->selectedEntity = ECS::NullEntity;
+		    });
 		m_context->cameraEntity = cameraEntity;
 		m_context->assets.Refresh();
 
@@ -213,6 +222,10 @@ namespace NeneEngine
 
 	void EditorLayer::Shutdown()
 	{
+		if (m_runtimeLevelLoader != nullptr) m_runtimeLevelLoader->EndPlay();
+		m_runtimeLevelLoader = nullptr;
+		if (m_context != nullptr) m_context->world.GetEventBus().Unsubscribe(m_sceneRestoredSubscription);
+		m_sceneRestoredSubscription.Reset();
 		if (m_context != nullptr && m_context->mode == EditorMode::Play)
 		{
 			m_context->mode = EditorMode::Edit;
@@ -1040,10 +1053,12 @@ namespace NeneEngine
 		if (mode == EditorMode::Play)
 		{
 			m_sceneSnapshot.Capture(world, m_context->windowCameras);
+			m_runtimeLevelLoader->BeginPlay();
 			world.NotifyPlayStarted();
 		}
 		else
 		{
+			m_runtimeLevelLoader->EndPlay();
 			world.NotifyPlayStopping();
 			m_sceneSnapshot.Restore(world);
 			if (!world.GetRegistry().valid(m_context->selectedEntity)) m_context->selectedEntity = ECS::NullEntity;

@@ -20,14 +20,11 @@ namespace NeneEngine
 
 		template <typename Component>
 		void CaptureComponents(const entt::registry& registry,
-		                       eastl::vector<eastl::pair<ECS::Entity, Component>>& values,
-		                       const eastl::vector<ECS::Entity>& windowCameras)
+		                       eastl::vector<eastl::pair<ECS::Entity, Component>>& values)
 		{
 			values.clear();
 			for (auto [entity, component] : registry.view<const Component>().each())
-			{
-				if (IsSceneEntity(windowCameras, entity)) values.emplace_back(entity, component);
-			}
+				values.emplace_back(entity, component);
 			eastl::sort(values.begin(), values.end(),
 			            [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
 		}
@@ -53,6 +50,7 @@ namespace NeneEngine
 			size_t missingCount = 0;
 			for (const auto& [entity, value] : values)
 			{
+				if (!IsSceneEntity(windowCameras, entity)) continue;
 				if (!registry.valid(entity))
 				{
 					++missingCount;
@@ -69,16 +67,13 @@ namespace NeneEngine
 	{
 		Clear();
 		m_windowCameras = windowCameras;
+		m_sceneGeneration = world.GetLifetime().lock()->sceneGeneration;
 		const entt::registry& registry = world.GetRegistry();
 
-		for (const ECS::Entity entity : registry.view<entt::entity>())
-		{
-			if (IsSceneEntity(m_windowCameras, entity)) m_entities.push_back(entity);
-		}
+		for (const ECS::Entity entity : registry.view<entt::entity>()) m_entities.push_back(entity);
 		eastl::sort(m_entities.begin(), m_entities.end());
 
-		eastl::apply([&](auto&... stores) { (CaptureComponents(registry, stores.values, m_windowCameras), ...); },
-		             m_stores);
+		eastl::apply([&](auto&... stores) { (CaptureComponents(registry, stores.values), ...); }, m_stores);
 		m_hasCapture = true;
 
 		NENE_LOG_INFO("Editor snapshot captured: {} entities", m_entities.size());
@@ -89,6 +84,21 @@ namespace NeneEngine
 		if (!m_hasCapture) return;
 
 		entt::registry& registry = world.GetRegistry();
+		const bool sceneReplaced = world.GetLifetime().lock()->sceneGeneration != m_sceneGeneration;
+		if (sceneReplaced)
+		{
+			// The window size survives Stop, including resizes made during Play.
+			auto& savedCameras = eastl::get<ComponentStore<ECS::CameraComponent>>(m_stores).values;
+			for (auto& [entity, camera] : savedCameras)
+			{
+				if (IsSceneEntity(m_windowCameras, entity)) continue;
+				if (const auto* liveCamera = registry.try_get<ECS::CameraComponent>(entity))
+					camera.aspectRatio = liveCamera->aspectRatio;
+			}
+			// A replacement scene can reuse captured IDs and change the components of window cameras.
+			registry.clear();
+			m_windowCameras.clear();
+		}
 		const auto wasCreatedDuringPlay = [&](ECS::Entity entity)
 		{ return IsSceneEntity(m_windowCameras, entity) && !WasCaptured(entity); };
 
@@ -117,7 +127,7 @@ namespace NeneEngine
 		size_t recreatedCount = 0;
 		for (const ECS::Entity entity : m_entities)
 		{
-			if (registry.valid(entity)) continue;
+			if (registry.valid(entity) || !IsSceneEntity(m_windowCameras, entity)) continue;
 
 			const ECS::Entity recreated = registry.create(entity);
 			if (recreated == entity)
@@ -143,9 +153,12 @@ namespace NeneEngine
 
 		world.GetEventBus().Publish(ECS::SceneRestoredEvent{});
 
-		NENE_LOG_INFO("Editor snapshot restored, {} entities created during play removed, {} destroyed during play "
-		              "recreated",
-		              createdDuringPlay.size(), recreatedCount);
+		if (sceneReplaced)
+			NENE_LOG_INFO("Editor snapshot restored after scene replacement: {} entities recreated", recreatedCount);
+		else
+			NENE_LOG_INFO("Editor snapshot restored, {} entities created during play removed, {} destroyed during play "
+			              "recreated",
+			              createdDuringPlay.size(), recreatedCount);
 		Clear();
 	}
 

@@ -6,6 +6,8 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MovementComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/MovementSettings.h"
@@ -880,6 +882,64 @@ namespace
 		CheckVisible(visible, {moved, removed}, "Stop must restore the original scene and its visible set");
 		Check(visibility.FindBounds(spawned) == nullptr, "Stop must discard entries created in play");
 	}
+
+	void TestEditorSnapshotAfterSceneSwap()
+	{
+		World world;
+		const Entity camera = world.CreateEntity("Window Camera");
+		auto& windowCamera = world.AddComponent<CameraComponent>(camera);
+		windowCamera.fovDegrees = 55.0f;
+		windowCamera.aspectRatio = 1.5f;
+		world.AddComponent<TransformComponent>(camera).position.x = 2.0f;
+		const Entity parent = world.CreateEntity("Edit Parent");
+		const Entity removed = world.CreateEntity();
+		world.DestroyEntity(removed);
+		const Entity child = world.CreateEntity("Edit Child");
+		Check(child != removed && entt::to_entity(child) == entt::to_entity(removed),
+		      "The snapshot fixture must contain a recycled entity ID");
+		world.AddComponent<HierarchyComponent>(parent).children.push_back(child);
+		world.AddComponent<HierarchyComponent>(child).parent = parent;
+		world.AddComponent<ScriptComponent>(parent).fields.emplace("target", NeneEngine::ScriptEntityReference{child});
+
+		NeneEngine::EditorSceneSnapshot snapshot;
+		snapshot.Capture(world, {camera});
+		world.GetComponent<TransformComponent>(camera)->position.x = 3.0f;
+		snapshot.Restore(world);
+		Check(world.GetComponent<TransformComponent>(camera)->position.x == 3.0f,
+		      "Ordinary Stop must keep the window camera position");
+
+		snapshot.Capture(world, {camera});
+		World replacement;
+		auto& replacementRegistry = replacement.GetRegistry();
+		Check(replacementRegistry.create(camera) == camera && replacementRegistry.create(parent) == parent,
+		      "The replacement fixture must reuse the window camera and parent IDs");
+		replacement.AddComponent<TagComponent>(parent, "Runtime Parent");
+		replacement.AddComponent<CameraComponent>(camera).fovDegrees = 80.0f;
+		replacement.AddComponent<TransformComponent>(camera).position.x = 20.0f;
+		replacement.AddComponent<ScriptComponent>(parent).fields.emplace("target", NeneEngine::ScriptEntityReference{camera});
+		const Entity runtimeOnly = replacementRegistry.create(entt::entt_traits<Entity>::construct(7, 0));
+		replacementRegistry.ctx().emplace<MovementSettings>().useJobSystem = false;
+		world.SwapSceneRegistry(replacement);
+		world.GetComponent<CameraComponent>(camera)->aspectRatio = 2.0f;
+		snapshot.Restore(world);
+
+		const auto& registry = world.GetRegistry();
+		Check(registry.valid(camera) && registry.valid(parent) && registry.valid(child) && !registry.valid(runtimeOnly),
+		      "Stop after a swap must restore original IDs and remove runtime entities");
+		Check(registry.get<CameraComponent>(camera).fovDegrees == 55.0f &&
+		          registry.get<TransformComponent>(camera).position.x == 3.0f,
+		      "Stop after a swap must restore the original window camera at its bound ID");
+		Check(registry.get<CameraComponent>(camera).aspectRatio == 2.0f,
+		      "Stop after a swap must keep the window camera aspect ratio set by a resize during play");
+		Check(registry.get<TagComponent>(parent).name == "Edit Parent" &&
+		          registry.get<HierarchyComponent>(parent).children == eastl::vector<Entity>{child} &&
+		          registry.get<HierarchyComponent>(child).parent == parent,
+		      "Stop after a swap must restore original data and hierarchy links");
+		const auto& target = registry.get<ScriptComponent>(parent).fields.at("target");
+		Check(std::get<NeneEngine::ScriptEntityReference>(target).target == child,
+		      "Stop after a swap must restore script fields that reference the original entity IDs");
+		Check(!registry.ctx().get<MovementSettings>().useJobSystem, "Restoring the snapshot must keep world settings");
+	}
 } // namespace
 
 int main()
@@ -937,4 +997,5 @@ int main()
 	TestPhysicsVisibilityChanges();
 	TestSceneConfigVisibilityChanges();
 	TestVisibilityAfterPlayStop();
+	TestEditorSnapshotAfterSceneSwap();
 }

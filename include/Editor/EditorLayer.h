@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/Delegate.h"
 #include "Editor/EditorAboutWindow.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
@@ -23,6 +24,7 @@ namespace NeneEngine
 {
 	class IImGuiBackend;
 	class InputDevice;
+	class RuntimeLevelLoader;
 	class ScriptEngine;
 	class PrefabLibrary;
 
@@ -35,7 +37,8 @@ namespace NeneEngine
 		EditorLayer();
 		~EditorLayer();
 
-		void Initialize(ECS::World& world, ScriptEngine& scriptEngine, IImGuiBackend* imguiBackend, InputDevice* uiInput,
+		void Initialize(ECS::World& world, ScriptEngine& scriptEngine, RuntimeLevelLoader& runtimeLevelLoader,
+		                IImGuiBackend* imguiBackend, InputDevice* uiInput,
 		                ECS::Entity cameraEntity, RequestShutdownCallback requestShutdown,
 		                ModeChangedCallback onModeChanged);
 		void SetRenderer(IRenderAdapter* renderer);
@@ -114,6 +117,7 @@ namespace NeneEngine
 		InputDevice* m_uiInput = nullptr;
 		IWindow* m_window = nullptr;
 		ScriptEngine* m_scriptEngine = nullptr;
+		RuntimeLevelLoader* m_runtimeLevelLoader = nullptr;
 		std::chrono::steady_clock::time_point m_nextScriptReloadCheck{};
 		eastl::optional<std::uint64_t> m_manualScriptReloadGeneration;
 		EditorStatus m_scriptReloadStatus;
@@ -124,6 +128,7 @@ namespace NeneEngine
 		ModeChangedCallback m_onModeChanged;
 		EditorHistory m_history;
 		EditorSceneSnapshot m_sceneSnapshot;
+		DelegateHandle m_sceneRestoredSubscription;
 		EditorThemeService m_themeService;
 		EditorAboutWindow m_aboutWindow;
 		eastl::unique_ptr<EditorContext> m_context;

@@ -1,13 +1,19 @@
 #include "Core/JobSystem.h"
 #include "Core/PathResolver.h"
 #include "Core/ResourceLoadQueue.h"
+#include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
+#include "ECS/Events/SceneRestoredEvent.h"
+#include "ECS/Systems/ISystem.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
 #include "Input/IInputHandler.h"
 #include "Scene/Prefab/PrefabLibrary.h"
+#include "Scene/RuntimeLevelLoader.h"
 #include "Scene/SceneSerializer.h"
+#include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/ScriptEngine.h"
 
 #include <chrono>
@@ -37,9 +43,9 @@ namespace
 	class TestAssets
 	{
 	  public:
-		TestAssets()
+		explicit TestAssets(const fs::path& directory = "assets/scripts")
 		    : m_folder("sandbox_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())),
-		      m_path(GetExecutableDirectory() / "assets/scripts" / m_folder)
+		      m_path(GetExecutableDirectory() / directory / m_folder)
 		{
 			Check(fs::create_directories(m_path), "Could not create private Lua test directory");
 		}
@@ -92,20 +98,22 @@ namespace
 		JobSystem jobs;
 		ResourceLoadQueue loads{jobs};
 		ECS::World world;
+		RuntimeLevelLoader levels{world, loads};
 		PrefabLibrary prefabs{world, assets.Path()};
 		NoInput input;
 		ScriptEngine engine;
-		ECS::ScriptSystem scripts{engine, world};
 
 		ScriptTest()
 		{
 			jobs.Initialize(1);
-			engine.Initialize(input, world, prefabs, loads);
+			engine.Initialize(input, world, prefabs, loads,
+			                  [this](std::string_view path) { return levels.Request(path, {}); });
+			world.AddSystem(eastl::make_unique<ECS::ScriptSystem>(engine, world));
 		}
 
 		~ScriptTest()
 		{
-			scripts.OnPlayStopping(world);
+			world.NotifyPlayStopping();
 			engine.Shutdown();
 		}
 
@@ -123,7 +131,7 @@ namespace
 			return world.GetComponent<ECS::TransformComponent>(entity)->position;
 		}
 
-		void Tick() { scripts.Update(world, 1.0f / 60.0f); }
+		void Tick() { world.Update(1.0f / 60.0f); }
 
 		void Reload()
 		{
@@ -198,9 +206,257 @@ namespace
 		test.Reload();
 		expect({201, 1, 105}, "A corrected revision did not recover");
 		Check(test.engine.FindFailedScript() == nullptr, "Recovery did not clear the reload failure");
-		test.scripts.OnPlayStopping(test.world);
+		test.world.NotifyPlayStopping();
 		test.Tick();
 		expect({201, 1, 101}, "Stop/Play did not recreate script environments and self");
+	}
+
+	void TestSceneReplacementLifecycle()
+	{
+		ScriptTest test;
+		test.assets.Write("actor.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x, position.y + 1, position.z))
+			end
+			function Actor:on_update()
+				local position = self.entity:get_position()
+				assert(position.y == 1)
+				self.entity:set_position(nene.vec3(position.x, position.y, position.z + 1))
+			end
+			function Actor:on_destroy()
+				local position = self.entity:get_position()
+				local increment = self.entity:name() == "Old" and 1 or 10
+				self.entity:set_position(nene.vec3(position.x + increment, position.y, position.z))
+			end
+			return Actor
+		)lua");
+
+		const auto oldEntity = test.Actor("Old", "actor.lua");
+		const ScriptEntity oldHandle(test.world, oldEntity);
+		test.Tick();
+		Check(test.Position(oldEntity) == glm::vec3(0, 1, 1), "Old behaviour did not start and update");
+
+		ECS::World replacement;
+		const auto newEntity = replacement.CreateEntity("New");
+		Check(newEntity == oldEntity, "Scene lifecycle fixture must reuse the old entity ID");
+		(void)replacement.GetRegistry().get_or_emplace<ECS::TransformComponent>(newEntity);
+		const auto scriptPath = test.assets.Script("actor.lua");
+		replacement.AddComponent<ECS::ScriptComponent>(newEntity, ECS::ScriptComponent{scriptPath, {}, std::nullopt});
+
+		test.world.SwapSceneRegistry(replacement);
+		Check(replacement.GetComponent<ECS::TransformComponent>(oldEntity)->position == glm::vec3(1, 1, 1),
+		      "Old on_destroy must run exactly once with access to the old entity");
+		Check(!oldHandle.IsValid(), "Old Lua entity handle must expire when the scene is replaced");
+		Check(test.Position(newEntity) == glm::vec3(0), "New behaviour must wait for the next world update");
+
+		test.Tick();
+		Check(test.Position(newEntity) == glm::vec3(0, 1, 1), "New on_start must run before the first on_update");
+		test.Tick();
+		Check(test.Position(newEntity) == glm::vec3(0, 1, 2), "New on_start must run only once");
+	}
+
+	void TestRuntimeLevelLoading()
+	{
+		TestAssets assets("assets/scenes");
+		ECS::World level;
+		(void)level.CreateEntity("Loaded Level");
+		SceneSerializer::SaveToFile(level, assets.Path() / "without_camera.json");
+		const auto levelCamera = level.CreateEntity("Window Camera");
+		auto& savedCamera = level.AddComponent<ECS::CameraComponent>(levelCamera);
+		savedCamera.isPrimary = false;
+		savedCamera.fovDegrees = 55.0f;
+		savedCamera.aspectRatio = 1.0f;
+		SceneSerializer::SaveToFile(level, assets.Path() / "valid.json");
+		assets.Write("broken.json", "{");
+
+		JobSystem jobs;
+		jobs.Initialize(1);
+		ResourceLoadQueue loads(jobs);
+		ECS::World world;
+		RuntimeLevelLoader loader(world, loads);
+		const auto camera = world.CreateEntity("Window Camera");
+		auto& windowCamera = world.AddComponent<ECS::CameraComponent>(camera);
+		windowCamera.isPrimary = false;
+		windowCamera.fovDegrees = 72.0f;
+		windowCamera.aspectRatio = 1.5f;
+		const auto sceneCamera = world.CreateEntity("Old Scene Camera");
+		world.AddComponent<ECS::CameraComponent>(sceneCamera);
+		const ECS::Entity windowCameras[] = {camera};
+		const auto oldHandle = ScriptEntity(world, sceneCamera);
+		const auto mainThread = std::this_thread::get_id();
+		int replacements = 0;
+		(void)world.GetEventBus().Subscribe<ECS::SceneRestoredEvent>([&](const ECS::SceneRestoredEvent& event)
+		{
+			Check(std::this_thread::get_id() == mainThread, "The runtime scene must be applied on the main thread");
+			if (event.registryReplaced) ++replacements;
+		});
+
+		const auto drain = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+			{
+				loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(loads.GetPendingCount() == 0, "Runtime level queue did not drain");
+		};
+		const auto validPath = assets.Path().filename().string() + "/valid.json";
+		const auto request = [&](std::string_view path) { return loader.Request(path, windowCameras); };
+		Check(!request(validPath), "A load must require an active Play session");
+		loader.BeginPlay();
+		for (const auto* name : {"missing.json", "broken.json"})
+		{
+			Check(request(assets.Path().filename().string() + "/" + name), "Could not queue a level load");
+			Check(!request(validPath), "A second request must be rejected while a load is pending");
+			drain();
+			Check(replacements == 0 && oldHandle.IsValid(), "A failed load must keep the current scene");
+		}
+
+		Check(request(validPath), "A load must be accepted after a failed attempt");
+		loads.Pump(0);
+		Check(replacements == 0 && oldHandle.IsValid(), "Submitting the job must leave the active scene intact");
+		loader.EndPlay();
+		loader.BeginPlay();
+		drain();
+		Check(replacements == 0 && oldHandle.IsValid(), "A completion from a stopped Play session must be ignored");
+
+		Check(request(validPath), "The restarted Play session must be able to load a level");
+		loads.Pump(0);
+		windowCamera.aspectRatio = 2.0f;
+		drain();
+		Check(replacements == 1 && !oldHandle.IsValid(), "A successful load must replace the scene once");
+		Check(world.HasComponent<ECS::CameraComponent>(camera) &&
+		          world.GetComponent<ECS::CameraComponent>(camera)->fovDegrees == 55.0f &&
+		          world.GetRegistry().view<ECS::CameraComponent>().size() == 1,
+		      "Runtime loading must preserve the window camera ID and apply the new level's field of view");
+		Check(world.GetComponent<ECS::CameraComponent>(camera)->aspectRatio == 2.0f,
+		      "Runtime loading must preserve the current window aspect ratio if the window was resized during loading");
+		bool foundLevel = false;
+		for (const auto [entity, tag] : world.GetRegistry().view<const ECS::TagComponent>().each())
+			if (tag.name == "Loaded Level") foundLevel = true;
+		Check(foundLevel, "The requested level must be installed");
+
+		Check(request(assets.Path().filename().string() + "/without_camera.json"),
+		      "A level without a camera must be accepted");
+		drain();
+		const auto* retainedCamera = world.GetComponent<ECS::CameraComponent>(camera);
+		Check(replacements == 2 && retainedCamera && retainedCamera->fovDegrees == 55.0f &&
+		          retainedCamera->aspectRatio == 2.0f,
+		      "A level without a camera must retain the existing window camera settings");
+	}
+
+	void TestLuaLevelLoad()
+	{
+		ScriptTest test;
+		TestAssets scenes("assets/scenes");
+		const fs::path fileName{u8"\u0443\u0440\u043e\u0432\u0435\u043d\u044c.json"};
+		const auto path = GenericPathToUtf8(scenes.Path().filename() / fileName);
+		test.assets.Write("loaded_actor.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x + 1, position.y, position.z))
+			end
+			function Actor:on_update()
+				local position = self.entity:get_position()
+				assert(position.x == 1)
+				self.entity:set_position(nene.vec3(position.x, position.y + 1, position.z))
+			end
+			return Actor
+		)lua");
+		ECS::World nextLevel;
+		const auto loadedActor = nextLevel.CreateEntity("Loaded from Lua");
+		nextLevel.AddComponent<ECS::TransformComponent>(loadedActor);
+		nextLevel.AddComponent<ECS::ScriptComponent>(
+		    loadedActor, ECS::ScriptComponent{test.assets.Script("loaded_actor.lua"), {}, std::nullopt});
+		SceneSerializer::SaveToFile(nextLevel, scenes.Path() / fileName);
+
+		const auto expectLoadRejected = "local ok, err = pcall(nene.world.load_level, '" + path + "')\n" + R"lua(
+			assert(not ok and tostring(err):find("cannot change the world during script loading", 1, true))
+		)lua";
+		test.assets.Write("level_module.lua", expectLoadRejected + "return true\n");
+		test.assets.Write("load_level.lua", expectLoadRejected + "local path = '" + path + "'\nlocal module = '" +
+		                                      test.assets.Module("level_module") + "'\n" + R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				assert(require(module))
+				assert(nene.world.load_level(path) == true)
+				assert(nene.world.load_level(path) == false)
+				self.entity:set_position(nene.vec3(7, 0, 0))
+			end
+			function Actor:on_destroy()
+				assert(self.entity:name() == "Level Loader")
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x + 1, 0, 0))
+				nene.world.stop_play()
+			end
+			return Actor
+		)lua");
+
+		const auto actor = test.Actor("Level Loader", "load_level.lua");
+		const ScriptEntity oldEntity(test.world, actor);
+		struct ReplacementProbe final : ECS::ISystem
+		{
+			ECS::Entity actor;
+			int replacements = 0;
+
+			explicit ReplacementProbe(ECS::Entity entity) : actor(entity) {}
+			void Update(ECS::World&, float) override {}
+			void OnSceneReplacing(ECS::World& world) override
+			{
+				const auto* transform = world.GetComponent<ECS::TransformComponent>(actor);
+				Check(transform && transform->position.x == 8.0f,
+				      "Old on_destroy must run exactly once before the registry swap");
+				++replacements;
+			}
+		};
+		auto probe = eastl::make_unique<ReplacementProbe>(actor);
+		const auto& observed = *probe;
+		test.world.AddSystem(std::move(probe));
+
+		const auto drain = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (test.loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+			{
+				test.loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(test.loads.GetPendingCount() == 0, "The Lua level load queue did not drain");
+		};
+		test.levels.BeginPlay();
+		test.Tick();
+		Check(oldEntity.IsValid() && test.Position(actor).x == 7.0f,
+		      "Lua must reject loads during script and module initialization and finish on_update after queuing a load");
+		Check(test.loads.GetPendingCount() == 1, "Lua must queue exactly one level load");
+
+		test.loads.Pump(0);
+		test.levels.EndPlay();
+		test.world.NotifyPlayStopping();
+		drain();
+		Check(observed.replacements == 0 && oldEntity.IsValid() && test.Position(actor).x == 8.0f,
+		      "Stop must destroy the active behaviour and discard the level it requested");
+
+		test.levels.BeginPlay();
+		test.world.NotifyPlayStarted();
+		test.Tick();
+		Check(test.loads.GetPendingCount() == 1, "A restarted Lua behaviour must be able to request a level again");
+		drain();
+		Check(observed.replacements == 1 && !oldEntity.IsValid(), "The level requested from Lua must be applied once");
+		Check(test.world.ConsumePlayStopRequest(), "The old on_destroy stop_play request must survive the level swap");
+		Check(!test.world.ConsumePlayStopRequest(), "The editor must be able to consume the Stop request once");
+		const auto tags = test.world.GetRegistry().view<const ECS::TagComponent>();
+		Check(tags.size() == 1 && tags.get<const ECS::TagComponent>(tags.front()).name == "Loaded from Lua",
+		      "Lua must load the level addressed by its UTF-8 path");
+		const auto newActor = tags.front();
+		Check(test.Position(newActor) == glm::vec3(0), "The new behaviour must wait for the next game update");
+		test.Tick();
+		Check(test.Position(newActor) == glm::vec3(1, 1, 0), "New on_start must precede its first on_update");
+		test.Tick();
+		Check(test.Position(newActor) == glm::vec3(1, 2, 0), "New on_start must run exactly once");
 	}
 
 	void TestModules()
@@ -444,6 +700,9 @@ int main()
 	try
 	{
 		TestEnvironments();
+		TestSceneReplacementLifecycle();
+		TestRuntimeLevelLoading();
+		TestLuaLevelLoad();
 		TestModules();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();

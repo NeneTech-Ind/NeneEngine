@@ -188,11 +188,11 @@ namespace NeneEngine::ECS
 		m_lifetime->world = this;
 		ConnectVisibilityObservers();
 		m_eventBus.Subscribe<SceneRestoredEvent>(
-		    [this](const SceneRestoredEvent&)
+		    [this](const SceneRestoredEvent& event)
 		    {
 			    ++m_lifetime->sceneGeneration;
 			    m_pendingDestruction.clear();
-			    m_playStopRequested = false;
+			    if (!event.registryReplaced) m_playStopRequested = false;
 			    InvalidateVisibility();
 			    for (auto& system : m_systems) system->OnSceneRestored(*this);
 		    });
@@ -241,13 +241,14 @@ namespace NeneEngine::ECS
 
 	void World::SwapSceneRegistry(World& preparedScene)
 	{
+		for (auto& system : m_systems) system->OnSceneReplacing(*this);
 		for (auto& observer : m_visibilityObservers) observer.release();
 		for (auto& observer : preparedScene.m_visibilityObservers) observer.release();
 		m_registry.swap(preparedScene.m_registry);
 		ConnectVisibilityObservers();
 		preparedScene.ConnectVisibilityObservers();
 		preparedScene.InvalidateVisibility();
-		m_eventBus.Publish(SceneRestoredEvent{});
+		m_eventBus.Publish(SceneRestoredEvent{.registryReplaced = true});
 	}
 
 	void World::SyncVisibility(SceneAssetResolver* assets, eastl::span<IRenderAdapter* const> renderers)
