@@ -3,6 +3,7 @@
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
 #include "Core/ResourceLoadQueue.h"
+#include "ECS/Components/CameraComponent.h"
 #include "Scene/SceneSerializer.h"
 
 #include <EASTL/algorithm.h>
@@ -56,6 +57,13 @@ namespace NeneEngine
 			    {
 				    if (const auto active = session.lock())
 				    {
+					    // The window can resize while the level is being prepared.
+					    for (const auto camera : scene.cameras)
+					    {
+						    const auto* windowCamera = world->GetComponent<ECS::CameraComponent>(camera);
+						    auto* levelCamera = scene.world->GetComponent<ECS::CameraComponent>(camera);
+						    if (windowCamera && levelCamera) levelCamera->aspectRatio = windowCamera->aspectRatio;
+					    }
 					    SceneSerializer::Apply(scene, *world);
 					    active->loading = false;
 				    }

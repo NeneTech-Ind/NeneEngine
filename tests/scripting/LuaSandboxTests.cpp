@@ -262,6 +262,12 @@ namespace
 		TestAssets assets("assets/scenes");
 		ECS::World level;
 		(void)level.CreateEntity("Loaded Level");
+		SceneSerializer::SaveToFile(level, assets.Path() / "without_camera.json");
+		const auto levelCamera = level.CreateEntity("Window Camera");
+		auto& savedCamera = level.AddComponent<ECS::CameraComponent>(levelCamera);
+		savedCamera.isPrimary = false;
+		savedCamera.fovDegrees = 55.0f;
+		savedCamera.aspectRatio = 1.0f;
 		SceneSerializer::SaveToFile(level, assets.Path() / "valid.json");
 		assets.Write("broken.json", "{");
 
@@ -271,7 +277,10 @@ namespace
 		ECS::World world;
 		RuntimeLevelLoader loader(world, loads);
 		const auto camera = world.CreateEntity("Window Camera");
-		world.AddComponent<ECS::CameraComponent>(camera).fovDegrees = 72.0f;
+		auto& windowCamera = world.AddComponent<ECS::CameraComponent>(camera);
+		windowCamera.isPrimary = false;
+		windowCamera.fovDegrees = 72.0f;
+		windowCamera.aspectRatio = 1.5f;
 		const auto sceneCamera = world.CreateEntity("Old Scene Camera");
 		world.AddComponent<ECS::CameraComponent>(sceneCamera);
 		const ECS::Entity windowCameras[] = {camera};
@@ -315,16 +324,28 @@ namespace
 		Check(replacements == 0 && oldHandle.IsValid(), "A completion from a stopped Play session must be ignored");
 
 		Check(request(validPath), "The restarted Play session must be able to load a level");
+		loads.Pump(0);
+		windowCamera.aspectRatio = 2.0f;
 		drain();
 		Check(replacements == 1 && !oldHandle.IsValid(), "A successful load must replace the scene once");
 		Check(world.HasComponent<ECS::CameraComponent>(camera) &&
-		          world.GetComponent<ECS::CameraComponent>(camera)->fovDegrees == 72.0f &&
+		          world.GetComponent<ECS::CameraComponent>(camera)->fovDegrees == 55.0f &&
 		          world.GetRegistry().view<ECS::CameraComponent>().size() == 1,
-		      "Runtime loading must preserve the window camera and discard old scene cameras");
+		      "Runtime loading must preserve the window camera ID and apply the new level's field of view");
+		Check(world.GetComponent<ECS::CameraComponent>(camera)->aspectRatio == 2.0f,
+		      "Runtime loading must preserve the current window aspect ratio if the window was resized during loading");
 		bool foundLevel = false;
 		for (const auto [entity, tag] : world.GetRegistry().view<const ECS::TagComponent>().each())
 			if (tag.name == "Loaded Level") foundLevel = true;
 		Check(foundLevel, "The requested level must be installed");
+
+		Check(request(assets.Path().filename().string() + "/without_camera.json"),
+		      "A level without a camera must be accepted");
+		drain();
+		const auto* retainedCamera = world.GetComponent<ECS::CameraComponent>(camera);
+		Check(replacements == 2 && retainedCamera && retainedCamera->fovDegrees == 55.0f &&
+		          retainedCamera->aspectRatio == 2.0f,
+		      "A level without a camera must retain the existing window camera settings");
 	}
 
 	void TestLuaLevelLoad()
