@@ -68,6 +68,8 @@ find_package(Jolt           CONFIG REQUIRED)
 find_package(unofficial-lua CONFIG REQUIRED)
 find_package(sol2           CONFIG REQUIRED)
 
+target_compile_definitions(EnTT::EnTT INTERFACE ENTT_USE_ATOMIC)
+
 target_compile_definitions(NeneEngine PRIVATE NENEENGINE_VERSION="${PROJECT_VERSION}")
 
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
