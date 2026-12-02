@@ -97,6 +97,7 @@ namespace
 		JobSystem jobs;
 		ResourceLoadQueue loads{jobs};
 		ECS::World world;
+		RuntimeLevelLoader levels{world, loads};
 		PrefabLibrary prefabs{world, assets.Path()};
 		NoInput input;
 		ScriptEngine engine;
@@ -104,7 +105,8 @@ namespace
 		ScriptTest()
 		{
 			jobs.Initialize(1);
-			engine.Initialize(input, world, prefabs, loads);
+			engine.Initialize(input, world, prefabs, loads,
+			                  [this](std::string_view path) { return levels.Request(path, {}); });
 			world.AddSystem(eastl::make_unique<ECS::ScriptSystem>(engine, world));
 		}
 
@@ -322,6 +324,52 @@ namespace
 		for (const auto [entity, tag] : world.GetRegistry().view<const ECS::TagComponent>().each())
 			if (tag.name == "Loaded Level") foundLevel = true;
 		Check(foundLevel, "The requested level must be installed");
+	}
+
+	void TestLuaLevelLoad()
+	{
+		ScriptTest test;
+		TestAssets scenes("assets/scenes");
+		const fs::path fileName{u8"\u0443\u0440\u043e\u0432\u0435\u043d\u044c.json"};
+		const auto path = GenericPathToUtf8(scenes.Path().filename() / fileName);
+		ECS::World nextLevel;
+		(void)nextLevel.CreateEntity("Loaded from Lua");
+		SceneSerializer::SaveToFile(nextLevel, scenes.Path() / fileName);
+
+		const auto expectLoadRejected = "local ok, err = pcall(nene.world.load_level, '" + path + "')\n" + R"lua(
+			assert(not ok and tostring(err):find("cannot change the world during script loading", 1, true))
+		)lua";
+		test.assets.Write("level_module.lua", expectLoadRejected + "return true\n");
+		test.assets.Write("load_level.lua", expectLoadRejected + "local path = '" + path + "'\nlocal module = '" +
+		                                      test.assets.Module("level_module") + "'\n" + R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				assert(require(module))
+				assert(nene.world.load_level(path) == true)
+				assert(nene.world.load_level(path) == false)
+				self.entity:set_position(nene.vec3(7, 0, 0))
+			end
+			return Actor
+		)lua");
+
+		const auto actor = test.Actor("Level Loader", "load_level.lua");
+		const ScriptEntity oldEntity(test.world, actor);
+		test.levels.BeginPlay();
+		test.Tick();
+		Check(oldEntity.IsValid() && test.Position(actor).x == 7.0f,
+		      "Lua must reject loads during script and module initialization and finish on_update after queuing a load");
+		Check(test.loads.GetPendingCount() == 1, "Lua must queue exactly one level load");
+
+		const auto deadline = std::chrono::steady_clock::now() + 5s;
+		while (test.loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+		{
+			test.loads.Pump();
+			std::this_thread::sleep_for(1ms);
+		}
+		Check(test.loads.GetPendingCount() == 0 && !oldEntity.IsValid(), "The level requested from Lua must be applied");
+		const auto tags = test.world.GetRegistry().view<const ECS::TagComponent>();
+		Check(tags.size() == 1 && tags.get<const ECS::TagComponent>(tags.front()).name == "Loaded from Lua",
+		      "Lua must load the level addressed by its UTF-8 path");
 	}
 
 	void TestModules()
@@ -567,6 +615,7 @@ int main()
 		TestEnvironments();
 		TestSceneReplacementLifecycle();
 		TestRuntimeLevelLoading();
+		TestLuaLevelLoad();
 		TestModules();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();

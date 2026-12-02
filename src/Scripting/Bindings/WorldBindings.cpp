@@ -15,6 +15,7 @@
 #include <optional>
 #include <sol/sol.hpp>
 #include <stdexcept>
+#include <utility>
 
 namespace NeneEngine
 {
@@ -47,7 +48,8 @@ namespace NeneEngine
 	}
 
 	void BindWorldApi(sol::table& nene, ECS::World& world, PrefabLibrary& prefabs,
-	                  const ScriptExecutionContext& execution)
+	                  const ScriptExecutionContext& execution,
+	                  eastl::function<bool(std::string_view)> requestLevelLoad)
 	{
 		auto worldApi = nene.create_named("world");
 		worldApi.set_function("stop_play", sol::protect(
@@ -59,6 +61,12 @@ namespace NeneEngine
 				                                      throw std::runtime_error("World is no longer valid");
 			                                      live->world->RequestPlayStop();
 		                                      }));
+		worldApi.set_function("load_level", sol::protect([&execution, request = std::move(requestLevelLoad)](
+		                                                   const std::string& path)
+		                                               {
+			                                               execution.RequireWorldMutationAllowed("nene.world.load_level");
+			                                               return request && request(path);
+		                                               }));
 		worldApi.set_function(
 		    "find", sol::protect(
 		                [lifetime = world.GetLifetime()](const std::string& name) -> std::optional<ScriptEntity>

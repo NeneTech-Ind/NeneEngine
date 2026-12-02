@@ -352,7 +352,7 @@ namespace NeneEngine
 	ScriptEngine::~ScriptEngine() = default;
 
 	void ScriptEngine::Initialize(const IInputHandler& input, ECS::World& world, PrefabLibrary& prefabs,
-	                              ResourceLoadQueue& loads)
+	                              ResourceLoadQueue& loads, eastl::function<bool(std::string_view)> requestLevelLoad)
 	{
 		if (m_impl) return;
 
@@ -403,7 +403,7 @@ namespace NeneEngine
 		BindInputApi(nene, input);
 		BindLogApi(nene);
 		BindEntityApi(nene, impl->execution);
-		BindWorldApi(nene, world, prefabs, impl->execution);
+		BindWorldApi(nene, world, prefabs, impl->execution, std::move(requestLevelLoad));
 		auto worldApi = nene.get<sol::table>("world");
 		worldApi.set_function("get_script_fields", sol::protect([this](sol::this_state state, const ScriptEntity& entity)
 		                          {
@@ -458,6 +458,11 @@ namespace NeneEngine
 				bindings.vec3 = function(...) return vector(...) end
 				environment.nene = bindings
 				local loaded, loading, previous = {}, {}, {}
+				local requestLevelLoad = bindings.world.load_level
+				bindings.world.load_level = function(path)
+					if next(loading) then error("nene.world.load_level cannot change the world during script loading", 2) end
+					return requestLevelLoad(path)
+				end
 				local pending, usePrevious, runtime = nil, false, false
 
 				local function changesSince(before)

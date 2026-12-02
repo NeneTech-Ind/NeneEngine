@@ -2,6 +2,7 @@
 
 #include "Scripting/ScriptFieldSchema.h"
 
+#include <EASTL/functional.h>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -32,7 +33,8 @@ namespace NeneEngine
 		ScriptEngine& operator=(const ScriptEngine&) = delete;
 
 		// The input handler must stay alive until Shutdown()
-		void Initialize(const IInputHandler& input, ECS::World& world, PrefabLibrary& prefabs, ResourceLoadQueue& loads);
+		void Initialize(const IInputHandler& input, ECS::World& world, PrefabLibrary& prefabs, ResourceLoadQueue& loads,
+		                eastl::function<bool(std::string_view)> requestLevelLoad = {});
 		void Shutdown();
 
 		void ExecuteConsoleCommand(std::string_view command, const ECS::ScriptComponent* selectedScript);
