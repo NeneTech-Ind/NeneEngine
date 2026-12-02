@@ -887,7 +887,9 @@ namespace
 	{
 		World world;
 		const Entity camera = world.CreateEntity("Window Camera");
-		world.AddComponent<CameraComponent>(camera).fovDegrees = 55.0f;
+		auto& windowCamera = world.AddComponent<CameraComponent>(camera);
+		windowCamera.fovDegrees = 55.0f;
+		windowCamera.aspectRatio = 1.5f;
 		world.AddComponent<TransformComponent>(camera).position.x = 2.0f;
 		const Entity parent = world.CreateEntity("Edit Parent");
 		const Entity removed = world.CreateEntity();
@@ -918,6 +920,7 @@ namespace
 		const Entity runtimeOnly = replacementRegistry.create(entt::entt_traits<Entity>::construct(7, 0));
 		replacementRegistry.ctx().emplace<MovementSettings>().useJobSystem = false;
 		world.SwapSceneRegistry(replacement);
+		world.GetComponent<CameraComponent>(camera)->aspectRatio = 2.0f;
 		snapshot.Restore(world);
 
 		const auto& registry = world.GetRegistry();
@@ -926,6 +929,8 @@ namespace
 		Check(registry.get<CameraComponent>(camera).fovDegrees == 55.0f &&
 		          registry.get<TransformComponent>(camera).position.x == 3.0f,
 		      "Stop after a swap must restore the original window camera at its bound ID");
+		Check(registry.get<CameraComponent>(camera).aspectRatio == 2.0f,
+		      "Stop after a swap must keep the window camera aspect ratio set by a resize during play");
 		Check(registry.get<TagComponent>(parent).name == "Edit Parent" &&
 		          registry.get<HierarchyComponent>(parent).children == eastl::vector<Entity>{child} &&
 		          registry.get<HierarchyComponent>(child).parent == parent,

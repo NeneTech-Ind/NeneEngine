@@ -87,6 +87,14 @@ namespace NeneEngine
 		const bool sceneReplaced = world.GetLifetime().lock()->sceneGeneration != m_sceneGeneration;
 		if (sceneReplaced)
 		{
+			// The window size survives Stop, including resizes made during Play.
+			auto& savedCameras = eastl::get<ComponentStore<ECS::CameraComponent>>(m_stores).values;
+			for (auto& [entity, camera] : savedCameras)
+			{
+				if (IsSceneEntity(m_windowCameras, entity)) continue;
+				if (const auto* liveCamera = registry.try_get<ECS::CameraComponent>(entity))
+					camera.aspectRatio = liveCamera->aspectRatio;
+			}
 			// A replacement scene can reuse captured IDs and change the components of window cameras.
 			registry.clear();
 			m_windowCameras.clear();
