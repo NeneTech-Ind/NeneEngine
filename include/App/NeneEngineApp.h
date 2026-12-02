@@ -15,6 +15,7 @@
 #include "GameStates/GameStateMachine.h"
 #include "Input/InputManager.h"
 #include "Scene/Prefab/PrefabLibrary.h"
+#include "Scene/RuntimeLevelLoader.h"
 #include "Scripting/ScriptEngine.h"
 
 #include <atomic>
@@ -32,6 +33,7 @@ namespace NeneEngine
 		void Run();
 		void RequestShutdown();
 		void RequestExit();
+		[[nodiscard]] bool RequestLevelLoad(std::string_view path);
 		InputManager& GetInputManager() { return m_inputManager; }
 		const InputManager& GetInputManager() const { return m_inputManager; }
 		ResourceLoadQueue& GetResourceLoads() { return m_resourceLoads; }
@@ -48,6 +50,7 @@ namespace NeneEngine
 		GameTimer m_timer;
 		GameStateMachine m_gameStateMachine;
 		ECS::World m_world;
+		RuntimeLevelLoader m_runtimeLevelLoader{m_world, m_resourceLoads};
 		PrefabLibrary m_prefabLibrary{m_world};
 		AppBootstrapService m_bootstrapService;
 		AppFrameLoopService m_frameLoopService;

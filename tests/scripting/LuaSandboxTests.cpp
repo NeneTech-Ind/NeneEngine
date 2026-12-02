@@ -1,12 +1,16 @@
 #include "Core/JobSystem.h"
 #include "Core/PathResolver.h"
 #include "Core/ResourceLoadQueue.h"
+#include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
+#include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
 #include "Input/IInputHandler.h"
 #include "Scene/Prefab/PrefabLibrary.h"
+#include "Scene/RuntimeLevelLoader.h"
 #include "Scene/SceneSerializer.h"
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/ScriptEngine.h"
@@ -38,9 +42,9 @@ namespace
 	class TestAssets
 	{
 	  public:
-		TestAssets()
+		explicit TestAssets(const fs::path& directory = "assets/scripts")
 		    : m_folder("sandbox_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())),
-		      m_path(GetExecutableDirectory() / "assets/scripts" / m_folder)
+		      m_path(GetExecutableDirectory() / directory / m_folder)
 		{
 			Check(fs::create_directories(m_path), "Could not create private Lua test directory");
 		}
@@ -248,6 +252,76 @@ namespace
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 1), "New on_start must run before the first on_update");
 		test.Tick();
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 2), "New on_start must run only once");
+	}
+
+	void TestRuntimeLevelLoading()
+	{
+		TestAssets assets("assets/scenes");
+		ECS::World level;
+		(void)level.CreateEntity("Loaded Level");
+		SceneSerializer::SaveToFile(level, assets.Path() / "valid.json");
+		assets.Write("broken.json", "{");
+
+		JobSystem jobs;
+		jobs.Initialize(1);
+		ResourceLoadQueue loads(jobs);
+		ECS::World world;
+		RuntimeLevelLoader loader(world, loads);
+		const auto camera = world.CreateEntity("Window Camera");
+		world.AddComponent<ECS::CameraComponent>(camera).fovDegrees = 72.0f;
+		const auto sceneCamera = world.CreateEntity("Old Scene Camera");
+		world.AddComponent<ECS::CameraComponent>(sceneCamera);
+		const ECS::Entity windowCameras[] = {camera};
+		const auto oldHandle = ScriptEntity(world, sceneCamera);
+		const auto mainThread = std::this_thread::get_id();
+		int replacements = 0;
+		(void)world.GetEventBus().Subscribe<ECS::SceneRestoredEvent>([&](const ECS::SceneRestoredEvent& event)
+		{
+			Check(std::this_thread::get_id() == mainThread, "The runtime scene must be applied on the main thread");
+			if (event.registryReplaced) ++replacements;
+		});
+
+		const auto drain = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+			{
+				loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(loads.GetPendingCount() == 0, "Runtime level queue did not drain");
+		};
+		const auto validPath = assets.Path().filename().string() + "/valid.json";
+		const auto request = [&](std::string_view path) { return loader.Request(path, windowCameras); };
+		Check(!request(validPath), "A load must require an active Play session");
+		loader.BeginPlay();
+		for (const auto* name : {"missing.json", "broken.json"})
+		{
+			Check(request(assets.Path().filename().string() + "/" + name), "Could not queue a level load");
+			Check(!request(validPath), "A second request must be rejected while a load is pending");
+			drain();
+			Check(replacements == 0 && oldHandle.IsValid(), "A failed load must keep the current scene");
+		}
+
+		Check(request(validPath), "A load must be accepted after a failed attempt");
+		loads.Pump(0);
+		Check(replacements == 0 && oldHandle.IsValid(), "Submitting the job must leave the active scene intact");
+		loader.EndPlay();
+		loader.BeginPlay();
+		drain();
+		Check(replacements == 0 && oldHandle.IsValid(), "A completion from a stopped Play session must be ignored");
+
+		Check(request(validPath), "The restarted Play session must be able to load a level");
+		drain();
+		Check(replacements == 1 && !oldHandle.IsValid(), "A successful load must replace the scene once");
+		Check(world.HasComponent<ECS::CameraComponent>(camera) &&
+		          world.GetComponent<ECS::CameraComponent>(camera)->fovDegrees == 72.0f &&
+		          world.GetRegistry().view<ECS::CameraComponent>().size() == 1,
+		      "Runtime loading must preserve the window camera and discard old scene cameras");
+		bool foundLevel = false;
+		for (const auto [entity, tag] : world.GetRegistry().view<const ECS::TagComponent>().each())
+			if (tag.name == "Loaded Level") foundLevel = true;
+		Check(foundLevel, "The requested level must be installed");
 	}
 
 	void TestModules()
@@ -492,6 +566,7 @@ int main()
 	{
 		TestEnvironments();
 		TestSceneReplacementLifecycle();
+		TestRuntimeLevelLoading();
 		TestModules();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();

@@ -1,6 +1,7 @@
 target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/SceneConfig.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/SceneSerializer.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/RuntimeLevelLoader.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/EntitySerializer.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/Prefab/PrefabLibrary.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/DemoScene.h"
@@ -9,6 +10,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/Instantiation/ModelSpawnManifest.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/SceneConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/SceneSerializer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/RuntimeLevelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EntitySerializer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Prefab/PrefabLibrary.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DemoScene.cpp"

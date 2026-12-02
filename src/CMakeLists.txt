@@ -254,6 +254,7 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/ScriptSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Input/KeyCodeStrings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/RuntimeLevelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/BehaviourBindings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/InputBindings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/LogBindings.cpp"
