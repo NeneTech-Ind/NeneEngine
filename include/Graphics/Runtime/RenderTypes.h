@@ -207,6 +207,13 @@ namespace NeneEngine
 		uint32_t objectCount = 1;
 	};
 
+	struct RenderTargetImage
+	{
+		uint32_t width = 0;
+		uint32_t height = 0;
+		eastl::vector<uint8_t> pixels;
+	};
+
 	struct RenderSubmissionStats
 	{
 		uint32_t submittedObjects = 0;

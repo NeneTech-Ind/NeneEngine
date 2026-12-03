@@ -71,6 +71,7 @@ endif()
 include(cmake/Diligent.cmake)
 
 set(NENEENGINE_VENDOR "NeneTech Ind")
+enable_testing()
 add_subdirectory("src")
 
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT NeneEngine)

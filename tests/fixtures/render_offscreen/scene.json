@@ -1,0 +1,355 @@
+{
+  "renderTest": {
+    "width": 640,
+    "maxBadPixelRatio": 0.001,
+    "clearColor": [
+      0.05,
+      0.07,
+      0.1,
+      1
+    ],
+    "height": 360,
+    "channelTolerance": 2,
+    "expectedDrawCalls": 6
+  },
+  "entities": [
+    {
+      "id": 1,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": 6.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.0,
+            "x": 1.0,
+            "y": 1.0
+          }
+        },
+        "Tag": {
+          "name": "ReferenceCamera"
+        },
+        "CameraComponent": {
+          "farPlane": 50,
+          "nearPlane": 0.1,
+          "isPrimary": true,
+          "up": {
+            "z": 0,
+            "x": 0,
+            "y": 1
+          },
+          "fovDegrees": 50,
+          "aspectRatio": 1.7777777777777777,
+          "forward": {
+            "z": -1,
+            "x": 0,
+            "y": 0
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": -1.5,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.0,
+            "x": 6.0,
+            "y": 3.2
+          }
+        },
+        "Tag": {
+          "name": "Backdrop"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "@quad",
+          "meshPart": -1,
+          "primitiveType": "Quad",
+          "material": {
+            "tint": {
+              "z": 0.32,
+              "w": 1,
+              "x": 0.16,
+              "y": 0.22
+            },
+            "texturePath": "",
+            "shaderPath": ""
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": 0.0,
+            "x": -1.1,
+            "y": 0.0
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 0.9689124217106447,
+            "x": 0.0,
+            "y": 0.24740395925452294
+          },
+          "scale": {
+            "z": 1.8,
+            "x": 1.8,
+            "y": 1.8
+          }
+        },
+        "Tag": {
+          "name": "OrangeCube"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "",
+          "meshPart": -1,
+          "primitiveType": "Cube",
+          "material": {
+            "tint": {
+              "z": 0.1,
+              "w": 1,
+              "x": 1,
+              "y": 0.4
+            },
+            "texturePath": "",
+            "shaderPath": ""
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": -0.6,
+            "x": -0.3,
+            "y": 0.3
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.7,
+            "x": 1.7,
+            "y": 1.7
+          }
+        },
+        "Tag": {
+          "name": "BlueCube"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "",
+          "meshPart": -1,
+          "primitiveType": "Cube",
+          "material": {
+            "tint": {
+              "z": 1,
+              "w": 1,
+              "x": 0.15,
+              "y": 0.55
+            },
+            "texturePath": "",
+            "shaderPath": ""
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": 0.3,
+            "x": 1.2,
+            "y": -0.6
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.0,
+            "x": 1.8,
+            "y": 1.8
+          }
+        },
+        "Tag": {
+          "name": "GreenTriangle"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "",
+          "meshPart": -1,
+          "primitiveType": "Triangle",
+          "material": {
+            "tint": {
+              "z": 0.3,
+              "w": 1,
+              "x": 0.25,
+              "y": 1
+            },
+            "texturePath": "",
+            "shaderPath": ""
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": 0.1,
+            "x": 1.2,
+            "y": 0.7
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.0,
+            "x": 1.6,
+            "y": 1.1
+          }
+        },
+        "Tag": {
+          "name": "CheckerQuad"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "@quad",
+          "meshPart": -1,
+          "primitiveType": "Quad",
+          "material": {
+            "tint": {
+              "z": 1,
+              "w": 1,
+              "x": 1,
+              "y": 1
+            },
+            "texturePath": "checker.png",
+            "shaderPath": "../../../assets/engine/shaders/textured_mesh.shader"
+          }
+        }
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": 0.0,
+            "x": 0.0,
+            "y": -1.2
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.0,
+            "x": 4.5,
+            "y": 0.35
+          }
+        },
+        "Tag": {
+          "name": "PurpleStrip"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "",
+          "meshPart": -1,
+          "primitiveType": "Quad",
+          "material": {
+            "tint": {
+              "z": 1,
+              "w": 1,
+              "x": 0.8,
+              "y": 0.3
+            },
+            "texturePath": "",
+            "shaderPath": ""
+          }
+        }
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "Transform": {
+          "position": {
+            "z": 0.0,
+            "x": 100.0,
+            "y": 0.0
+          },
+          "rotation": {
+            "z": 0.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": {
+            "z": 1.0,
+            "x": 1.0,
+            "y": 1.0
+          }
+        },
+        "Tag": {
+          "name": "OutsideFrustum"
+        },
+        "MeshRenderer": {
+          "visible": true,
+          "meshPath": "",
+          "meshPart": -1,
+          "primitiveType": "Cube",
+          "material": {
+            "tint": {
+              "z": 0,
+              "w": 1,
+              "x": 1,
+              "y": 0
+            },
+            "texturePath": "",
+            "shaderPath": ""
+          }
+        }
+      }
+    }
+  ],
+  "version": 2
+}
