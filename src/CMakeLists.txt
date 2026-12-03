@@ -90,11 +90,15 @@ if(NENEENGINE_ENABLE_RENDER_MARKERS)
 endif()
 
 if(NENEENGINE_ENABLE_TRACY)
-    find_package(Tracy CONFIG REQUIRED)
+    find_package(Tracy 0.15.0 EXACT CONFIG REQUIRED)
     target_link_libraries(NeneEngine PRIVATE Tracy::TracyClient)
-    target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_TRACY)
+    # Archives can preserve older header timestamps; changing the version must rebuild instrumented objects.
+    target_compile_definitions(NeneEngine PRIVATE
+        NENEENGINE_ENABLE_TRACY
+        NENEENGINE_TRACY_VERSION="${TRACY_VERSION_STRING}"
+    )
 
-    # vcpkg installs the debug TracyClient.dll into debug/bin/Debug, which the runtime DLL globs below do not cover.
+    # Deploy the active client DLL from its imported target for both configurations.
     add_custom_command(TARGET NeneEngine POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:Tracy::TracyClient>
