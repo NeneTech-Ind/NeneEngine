@@ -275,3 +275,57 @@ target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBR
 set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
+
+add_executable(NeneRenderTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ShaderLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
+    ${NENEENGINE_HEADLESS_TEST_SOURCES}
+)
+target_include_directories(NeneRenderTests PRIVATE "${CMAKE_SOURCE_DIR}/include" ${Stb_INCLUDE_DIR})
+target_compile_definitions(NeneRenderTests PRIVATE
+    NENE_RENDER_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/render_offscreen"
+    NENE_RENDER_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/render-artifacts"
+)
+target_link_libraries(NeneRenderTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES}
+    Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared Diligent-TextureLoader
+)
+if(NENEENGINE_ENABLE_RENDER_MARKERS)
+    target_compile_definitions(NeneRenderTests PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
+    add_custom_command(TARGET NeneRenderTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}" "$<TARGET_FILE_DIR:NeneRenderTests>"
+        VERBATIM
+    )
+endif()
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneRenderTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneRenderTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_custom_command(TARGET NeneRenderTests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:Diligent-GraphicsEngineD3D12-shared>" "$<TARGET_FILE_DIR:NeneRenderTests>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:unofficial::lua::lua>" "$<TARGET_FILE_DIR:NeneRenderTests>"
+    VERBATIM
+)
+add_test(NAME render.offscreen COMMAND NeneRenderTests)
+add_test(NAME render.comparator COMMAND NeneRenderTests --check-comparator)
+set_tests_properties(render.offscreen render.comparator PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 90
+)
+add_custom_target(check-render
+    COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
+        -R "^render[.]" --output-on-failure --no-tests=error
+    DEPENDS NeneRenderTests
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    USES_TERMINAL VERBATIM
+)

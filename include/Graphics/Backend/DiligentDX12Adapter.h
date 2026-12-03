@@ -70,7 +70,8 @@ namespace NeneEngine
 
 		~DiligentDX12SharedDevice();
 
-		bool InitializeDevice(Diligent::IEngineFactoryD3D12& factory);
+		bool InitializeDevice(Diligent::IEngineFactoryD3D12& factory,
+		                      Diligent::ADAPTER_TYPE adapterType = Diligent::ADAPTER_TYPE_UNKNOWN);
 		bool InitializePipelines(Diligent::TEXTURE_FORMAT colorFormat, Diligent::TEXTURE_FORMAT depthFormat);
 		void RunOnTransferQueue(const eastl::function<void()>& record);
 		[[nodiscard]] bool UsesTransferQueue() const;
@@ -113,6 +114,9 @@ namespace NeneEngine
 		~DiligentDX12Adapter() override;
 
 		bool Init(HWND hwnd, uint32_t width, uint32_t height) override;
+		bool InitOffscreen(uint32_t width, uint32_t height,
+		                   Diligent::ADAPTER_TYPE adapterType = Diligent::ADAPTER_TYPE_SOFTWARE);
+		[[nodiscard]] RenderTargetImage ReadRenderTarget(RenderTargetId target);
 		void Shutdown() override;
 
 		GPUBuffer CreateVertexBuffer(const void* vertexData, uint64_t sizeBytes, uint32_t vertexCount) override;

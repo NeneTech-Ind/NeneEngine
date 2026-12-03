@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -438,16 +439,33 @@ namespace NeneEngine
 		if (device) device->IdleGPU();
 	}
 
-	bool DiligentDX12SharedDevice::InitializeDevice(IEngineFactoryD3D12& factory)
+	bool DiligentDX12SharedDevice::InitializeDevice(IEngineFactoryD3D12& factory, ADAPTER_TYPE adapterType)
 	{
-		if (device && immediateContext) return true;
+		if (device && immediateContext)
+			return adapterType == ADAPTER_TYPE_UNKNOWN || device->GetAdapterInfo().Type == adapterType;
 
 		EngineD3D12CreateInfo engineCreateInfo{};
 		engineCreateInfo.EnableValidation = kEnableGpuValidation;
+		if (adapterType != ADAPTER_TYPE_UNKNOWN)
+		{
+			if (!factory.LoadD3D12()) return false;
+			Uint32 count = 0;
+			factory.EnumerateAdapters(Version{11, 0}, count, nullptr);
+			eastl::vector<GraphicsAdapterInfo> adapters(count);
+			factory.EnumerateAdapters(Version{11, 0}, count, adapters.data());
+			const auto adapter = std::find_if(adapters.begin(), adapters.end(),
+			                                  [adapterType](const auto& info) { return info.Type == adapterType; });
+			if (adapter == adapters.end())
+			{
+				NENE_LOG_ERROR("No D3D12 adapter of the requested type is available");
+				return false;
+			}
+			engineCreateInfo.AdapterId = static_cast<Uint32>(adapter - adapters.begin());
+		}
 
 		const ImmediateContextCreateInfo contextInfos[] = {{"Graphics", kGraphicsQueueId},
 		                                                   {"Transfer", kTransferQueueId}};
-		engineCreateInfo.NumImmediateContexts = _countof(contextInfos);
+		engineCreateInfo.NumImmediateContexts = adapterType == ADAPTER_TYPE_SOFTWARE ? 1 : _countof(contextInfos);
 		engineCreateInfo.pImmediateContextInfo = contextInfos;
 		IDeviceContext* contexts[_countof(contextInfos)] = {};
 		factory.CreateDeviceAndContextsD3D12(engineCreateInfo, &device, contexts);
@@ -653,6 +671,61 @@ namespace NeneEngine
 
 		NENE_LOG_INFO("Diligent DX12 Adapter initialized successfully ({}x{})", width, height);
 		return true;
+	}
+
+	bool DiligentDX12Adapter::InitOffscreen(uint32_t width, uint32_t height, ADAPTER_TYPE adapterType)
+	{
+		if (!m_shared || m_swapChain || m_activeTarget.IsValid() || width == 0 || height == 0) return false;
+		auto* factory = LoadAndGetEngineFactoryD3D12();
+		if (!factory || !m_shared->InitializeDevice(*factory, adapterType) ||
+		    !m_shared->InitializePipelines(TEX_FORMAT_RGBA8_UNORM, TEX_FORMAT_D32_FLOAT))
+			return false;
+		const auto target = CreateRenderTarget(width, height);
+		if (!target.id.IsValid()) return false;
+		SetRenderTarget(target.id);
+		return true;
+	}
+
+	RenderTargetImage DiligentDX12Adapter::ReadRenderTarget(RenderTargetId target)
+	{
+		const auto found = m_renderTargets.find(target.value);
+		if (m_frameActive || !m_submissionStats.completed || found == m_renderTargets.end() ||
+		    !m_shared->immediateContext)
+			throw std::runtime_error("ReadRenderTarget requires a completed frame and a valid target");
+		const auto& source = found->second.color;
+		auto desc = source->GetDesc();
+		if (m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM &&
+		    m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM_SRGB)
+			throw std::runtime_error("ReadRenderTarget supports RGBA8 targets only");
+		desc.Name = "Render target readback";
+		desc.Format = m_shared->colorBufferFormat;
+		desc.BindFlags = BIND_NONE;
+		desc.Usage = USAGE_STAGING;
+		desc.CPUAccessFlags = CPU_ACCESS_READ;
+		RefCntAutoPtr<ITexture> staging;
+		m_shared->device->CreateTexture(desc, nullptr, &staging);
+		if (!staging) throw std::runtime_error("Could not create render target readback texture");
+		RenderTargetImage image{desc.Width, desc.Height};
+		const size_t rowBytes = static_cast<size_t>(image.width) * 4;
+		image.pixels.resize(rowBytes * image.height);
+		auto& context = *m_shared->immediateContext;
+		context.SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+		context.CopyTexture(CopyTextureAttribs{source, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, staging,
+		                                       RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
+		context.WaitForIdle();
+		MappedTextureSubresource mapped;
+		context.MapTextureSubresource(staging, 0, 0, MAP_READ, MAP_FLAG_DO_NOT_WAIT, nullptr, mapped);
+		if (!mapped.pData) throw std::runtime_error("Could not map render target readback texture");
+		if (mapped.Stride < rowBytes)
+		{
+			context.UnmapTextureSubresource(staging, 0, 0);
+			throw std::runtime_error("Invalid render target readback row pitch");
+		}
+		for (uint32_t row = 0; row < image.height; ++row)
+			std::memcpy(image.pixels.data() + row * rowBytes,
+			            static_cast<const uint8_t*>(mapped.pData) + row * mapped.Stride, rowBytes);
+		context.UnmapTextureSubresource(staging, 0, 0);
+		return image;
 	}
 
 	void DiligentDX12Adapter::Shutdown()
@@ -1137,7 +1210,7 @@ namespace NeneEngine
 	bool DiligentDX12Adapter::BeginDebugGroup(const char* name)
 	{
 #ifdef NENEENGINE_ENABLE_RENDER_MARKERS
-		if (name == nullptr || !m_swapChain || !m_shared->immediateContext) return false;
+		if (name == nullptr || !m_shared->immediateContext) return false;
 		m_shared->immediateContext->BeginDebugGroup(name);
 		return true;
 #else
@@ -1156,7 +1229,7 @@ namespace NeneEngine
 	void DiligentDX12Adapter::InsertDebugLabel(const char* name)
 	{
 #ifdef NENEENGINE_ENABLE_RENDER_MARKERS
-		if (name != nullptr && m_swapChain && m_shared->immediateContext)
+		if (name != nullptr && m_shared->immediateContext)
 			m_shared->immediateContext->InsertDebugLabel(name);
 #else
 		(void)name;
@@ -1170,14 +1243,19 @@ namespace NeneEngine
 		m_debugLines.clear();
 		m_preparedDraws.clear();
 		m_submissionStats = {};
-		if (!m_swapChain || !m_shared->immediateContext) return;
+		if (!m_shared->immediateContext) return;
 
-		ITextureView* renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
-		ITextureView* depthStencilView = m_swapChain->GetDepthBufferDSV();
+		ITextureView* renderTargetView = nullptr;
+		ITextureView* depthStencilView = nullptr;
 		if (const auto it = m_renderTargets.find(m_activeTarget.value); it != m_renderTargets.end())
 		{
 			renderTargetView = it->second.renderTargetView;
 			depthStencilView = it->second.depth->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
+		}
+		else if (m_swapChain)
+		{
+			renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
+			depthStencilView = m_swapChain->GetDepthBufferDSV();
 		}
 		if (renderTargetView == nullptr)
 		{
@@ -1219,16 +1297,16 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::EndFrame()
 	{
-		if (!m_frameActive || !m_shared->immediateContext || !m_swapChain) return;
+		if (!m_frameActive || !m_shared->immediateContext) return;
 		NENE_PROFILE_SCOPE("DX12 Submission");
 		m_frameActive = false;
 
-		const auto& swapChainDesc = m_swapChain->GetDesc();
 		const auto targetIt = m_renderTargets.find(m_activeTarget.value);
+		if (targetIt == m_renderTargets.end() && !m_swapChain) return;
 		const uint32_t width =
-		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Width : swapChainDesc.Width;
-		const uint32_t height =
-		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Height : swapChainDesc.Height;
+		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Width : m_swapChain->GetDesc().Width;
+		const uint32_t height = targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Height
+		                                                          : m_swapChain->GetDesc().Height;
 		m_submissionStats.width = width;
 		m_submissionStats.height = height;
 		Viewport viewport{};
@@ -1254,7 +1332,7 @@ namespace NeneEngine
 		}
 		m_submissionStats.completed = true;
 
-		if (targetIt != m_renderTargets.end())
+		if (targetIt != m_renderTargets.end() && m_swapChain)
 		{
 			NENE_PROFILE_SCOPE("Prepare UI Target");
 			ScopedRenderDebugGroup uiTargetGroup(*this, "Prepare UI Target");
@@ -1490,7 +1568,14 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::Present(uint32_t syncInterval)
 	{
-		if (m_swapChain) m_swapChain->Present(syncInterval);
+		if (m_swapChain)
+			m_swapChain->Present(syncInterval);
+		else if (m_shared->immediateContext)
+		{
+			m_shared->immediateContext->Flush();
+			m_shared->immediateContext->FinishFrame();
+			m_shared->device->ReleaseStaleResources();
+		}
 	}
 
 	void DiligentDX12Adapter::Resize(uint32_t width, uint32_t height)
