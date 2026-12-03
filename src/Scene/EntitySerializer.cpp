@@ -16,6 +16,7 @@
 
 #include <EASTL/vector.h>
 #include <cmath>
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <limits>
 #include <stdexcept>
@@ -121,6 +122,14 @@ namespace NeneEngine
 		{
 			ECS::ScriptComponent script;
 			script.scriptPath = value.at("scriptPath").get<std::string>();
+			if (const auto limit = value.find("instructionLimit"); limit != value.end())
+			{
+				const auto count = limit->is_number_integer() ? limit->get<std::uint64_t>() : 0;
+				if (count == 0 || count > (std::numeric_limits<int>::max)())
+					throw std::runtime_error("ScriptComponent '" + script.scriptPath +
+					                         "': instructionLimit must be an integer between 1 and INT_MAX");
+				script.instructionLimit = static_cast<int>(count);
+			}
 			if (value.contains("fields"))
 			{
 				const auto& fields = value.at("fields");
@@ -216,14 +225,16 @@ namespace NeneEngine
 
 		nlohmann::json SerializeMeshRenderer(const ECS::MeshRendererComponent& renderer)
 		{
-			return {{"primitiveType", ToString(renderer.primitiveType)},
-			        {"visible", renderer.visible},
-			        {"meshPath", renderer.meshPath},
-			        {"meshPart", renderer.meshPart},
-			        {"material",
-			         {{"tint", ToJson(renderer.tint)},
-			          {"texturePath", renderer.texturePath},
-			          {"shaderPath", renderer.shaderPath}}}};
+			nlohmann::json value = {{"primitiveType", ToString(renderer.primitiveType)},
+			                        {"visible", renderer.visible},
+			                        {"meshPath", renderer.meshPath},
+			                        {"meshPart", renderer.meshPart},
+			                        {"material",
+			                         {{"tint", ToJson(renderer.tint)},
+			                          {"texturePath", renderer.texturePath},
+			                          {"shaderPath", renderer.shaderPath}}}};
+			if (renderer.occluder) value["occluder"] = true;
+			return value;
 		}
 
 		nlohmann::json SerializeMovement(const ECS::MovementComponent& movement)
@@ -344,6 +355,7 @@ namespace NeneEngine
 			auto& renderer = world.AddComponent<ECS::MeshRendererComponent>(entity);
 			renderer.primitiveType = ReadPrimitiveType(value.at("primitiveType").get<std::string>());
 			renderer.visible = value.at("visible").get<bool>();
+			renderer.occluder = value.value("occluder", false);
 
 			const auto& material = value.at("material");
 			renderer.tint = ReadVec4(material.at("tint"));
@@ -407,7 +419,7 @@ namespace NeneEngine
 		void DeserializeHierarchy(const nlohmann::json& value, ECS::World& world, ECS::Entity entity,
 		                          const EntityDeserializationMap& entitiesBySceneId)
 		{
-			auto& hierarchy = world.AddComponent<ECS::HierarchyComponent>(entity);
+			ECS::HierarchyComponent hierarchy;
 			if (value.contains("parent") && !value.at("parent").is_null())
 			{
 				const uint32_t parentSceneId = value.at("parent").get<uint32_t>();
@@ -421,7 +433,6 @@ namespace NeneEngine
 				hierarchy.parent = parentIt->second;
 			}
 
-			hierarchy.children.clear();
 			if (value.contains("children"))
 			{
 				for (const auto& childValue : value.at("children"))
@@ -437,6 +448,7 @@ namespace NeneEngine
 					hierarchy.children.push_back(childIt->second);
 				}
 			}
+			world.AddComponent<ECS::HierarchyComponent>(entity, std::move(hierarchy));
 		}
 
 	}
@@ -480,7 +492,15 @@ namespace NeneEngine
 			    },
 			    value);
 		}
-		return {{"scriptPath", script.scriptPath}, {"fields", std::move(fields)}};
+		nlohmann::json result = {{"scriptPath", script.scriptPath}, {"fields", std::move(fields)}};
+		if (script.instructionLimit)
+		{
+			if (*script.instructionLimit <= 0)
+				throw std::runtime_error("ScriptComponent '" + script.scriptPath +
+				                         "': instructionLimit must be positive");
+			result["instructionLimit"] = *script.instructionLimit;
+		}
+		return result;
 	}
 
 	static nlohmann::json SerializeEntityRecord(const ECS::World& world, ECS::Entity entity,

@@ -2,10 +2,11 @@
 
 #include "Scripting/ScriptFieldSchema.h"
 
+#include <EASTL/functional.h>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <sol/forward.hpp>
+#include <optional>
 #include <string_view>
 
 namespace NeneEngine
@@ -14,6 +15,7 @@ namespace NeneEngine
 	class IInputHandler;
 	class PrefabLibrary;
 	class ResourceLoadQueue;
+	struct LuaScriptInstance;
 
 	namespace ECS
 	{
@@ -31,14 +33,20 @@ namespace NeneEngine
 		ScriptEngine& operator=(const ScriptEngine&) = delete;
 
 		// The input handler must stay alive until Shutdown()
-		void Initialize(const IInputHandler& input, ECS::World& world, PrefabLibrary& prefabs, ResourceLoadQueue& loads);
+		void Initialize(const IInputHandler& input, ECS::World& world, PrefabLibrary& prefabs, ResourceLoadQueue& loads,
+		                eastl::function<bool(std::string_view)> requestLevelLoad = {});
 		void Shutdown();
 
 		void ExecuteConsoleCommand(std::string_view command, const ECS::ScriptComponent* selectedScript);
 
-		// Load paths relative to assets/scripts and cache the result of each attempt
-		// Reloads update the cached class and schema in place
-		[[nodiscard]] const sol::table* LoadScript(const std::filesystem::path& path);
+		// Evaluate the current script revision in a fresh environment.
+		[[nodiscard]] bool InstantiateScript(const std::filesystem::path& path, LuaScriptInstance& instance,
+		                                     std::optional<int> instructionLimit = std::nullopt,
+		                                     ECS::Entity entity = ECS::NullEntity);
+
+		// Load the field schema without creating an entity's behaviour.
+		[[nodiscard]] const ScriptFieldSchema* LoadFieldSchema(const std::filesystem::path& path,
+		                                                      std::optional<int> instructionLimit = std::nullopt);
 
 		// Queue reloads on the main thread
 		void ReloadScript(const std::filesystem::path& path);

@@ -8,6 +8,11 @@
 namespace NeneEngine
 {
 
+	void IRenderAdapter::SubmitRenderItems(eastl::span<const RenderItem> items)
+	{
+		for (const auto& item : items) SubmitRenderItem(item);
+	}
+
 	void IRenderAdapter::DrawDebugLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color,
 	                                   const glm::mat4& viewProjection)
 	{
@@ -23,7 +28,7 @@ namespace NeneEngine
 		item.viewProjectionMatrix = viewProjection;
 		item.modelViewProjectionMatrix = viewProjection * model;
 		item.tint = color;
-		SubmitRenderItem(item);
+		SubmitDebugLine(item);
 	}
 
 	void IRenderAdapter::DrawDebugAABB(const glm::vec3& min, const glm::vec3& max, const glm::vec4& color,

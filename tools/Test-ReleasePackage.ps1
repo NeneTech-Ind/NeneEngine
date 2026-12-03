@@ -41,6 +41,7 @@ try {
         'README.txt'
         'LICENSE.txt'
         'THIRD_PARTY_NOTICES.txt'
+        'msvcp140_2.dll'
         'assets/config/engine.json'
         'assets/scenes/demo_scene.json'
         'assets/engine/shaders/textured_mesh.shader'

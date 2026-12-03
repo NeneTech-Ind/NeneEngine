@@ -132,9 +132,20 @@ function nene.world.destroy(entity) end
 ---Requests that the editor leave Play mode after the current world update.
 function nene.world.stop_play() end
 
+---Queues a level change during Play. Call from a gameplay callback after the script has loaded.
+---The current scene keeps running until the new scene is ready. Load errors appear in the engine log.
+---@param path string UTF-8 path relative to assets/scenes.
+---@return boolean accepted Whether the request was queued. Only one request can be pending at a time.
+function nene.world.load_level(path) end
+
 ---@param name string
 ---@return Entity?
 function nene.world.find(name) end
+
+---Returns a copy of the configured script fields, with defaults filled in.
+---@param entity Entity
+---@return table<string, any>?
+function nene.world.get_script_fields(entity) end
 
 ---Returns all entities with the given category tag in unspecified order.
 ---@param category string

@@ -70,7 +70,8 @@ namespace NeneEngine
 
 		~DiligentDX12SharedDevice();
 
-		bool InitializeDevice(Diligent::IEngineFactoryD3D12& factory);
+		bool InitializeDevice(Diligent::IEngineFactoryD3D12& factory,
+		                      Diligent::ADAPTER_TYPE adapterType = Diligent::ADAPTER_TYPE_UNKNOWN);
 		bool InitializePipelines(Diligent::TEXTURE_FORMAT colorFormat, Diligent::TEXTURE_FORMAT depthFormat);
 		void RunOnTransferQueue(const eastl::function<void()>& record);
 		[[nodiscard]] bool UsesTransferQueue() const;
@@ -113,6 +114,9 @@ namespace NeneEngine
 		~DiligentDX12Adapter() override;
 
 		bool Init(HWND hwnd, uint32_t width, uint32_t height) override;
+		bool InitOffscreen(uint32_t width, uint32_t height,
+		                   Diligent::ADAPTER_TYPE adapterType = Diligent::ADAPTER_TYPE_SOFTWARE);
+		[[nodiscard]] RenderTargetImage ReadRenderTarget(RenderTargetId target);
 		void Shutdown() override;
 
 		GPUBuffer CreateVertexBuffer(const void* vertexData, uint64_t sizeBytes, uint32_t vertexCount) override;
@@ -139,8 +143,14 @@ namespace NeneEngine
 		[[nodiscard]] bool HasTransferQueue() const override;
 		[[nodiscard]] bool IsTransferQueueEnabled() const override;
 		void SetTransferQueueEnabled(bool enabled) override;
+		bool BeginDebugGroup(const char* name) override;
+		void EndDebugGroup() override;
+		void InsertDebugLabel(const char* name) override;
 		void BeginFrame() override;
 		void SubmitRenderItem(const RenderItem& item) override;
+		void SubmitRenderItems(eastl::span<const RenderItem> items) override;
+		void SetRenderSortingEnabled(bool enabled) override { m_sortRenderItems = enabled; }
+		[[nodiscard]] RenderSubmissionStats GetRenderSubmissionStats() const override { return m_submissionStats; }
 		void EndFrame() override;
 		void Present(uint32_t syncInterval) override;
 		void Resize(uint32_t width, uint32_t height) override;
@@ -161,8 +171,35 @@ namespace NeneEngine
 		[[nodiscard]] GPUBufferId RegisterBuffer(Diligent::RefCntAutoPtr<Diligent::IBuffer> buffer);
 		[[nodiscard]] GPUMesh RegisterMesh(GPUBufferId vertexBufferId, GPUBufferId indexBufferId, uint32_t vertexCount,
 		                                   uint32_t indexCount);
-		void DrawMesh(const RenderItem& item, const UploadedMesh& mesh);
-		void DrawPrimitive(const RenderItem& item);
+		void SubmitDebugLine(const RenderItem& item) override;
+		struct DrawState
+		{
+			Diligent::IPipelineState* pipeline = nullptr;
+			const UploadedMesh* mesh = nullptr;
+			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
+			uint32_t drawCalls = 0;
+			uint32_t stateChanges = 0;
+		};
+
+		struct PreparedDraw
+		{
+			const RenderItem* item = nullptr;
+			const UploadedMesh* mesh = nullptr;
+			Diligent::IPipelineState* pipeline = nullptr;
+			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
+			TextureId textureId{};
+			float depth = 0.0f;
+			size_t submissionIndex = 0;
+		};
+
+		[[nodiscard]] PreparedDraw PrepareDraw(const RenderItem& item);
+		void PrepareSortedDraws();
+		void DrawScene(DrawState& state);
+		void DrawSceneItem(const PreparedDraw& draw, DrawState& state);
+		void BindDrawState(DrawState& state, Diligent::IPipelineState* pipeline, const UploadedMesh* mesh,
+		                   Diligent::IShaderResourceBinding* shaderResourceBinding);
+		void DrawMesh(const PreparedDraw& draw, DrawState& state);
+		void DrawPrimitive(const RenderItem& item, DrawState& state);
 		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
 		[[nodiscard]] Diligent::IShaderResourceBinding* GetShaderResourceBinding(UploadedShaderProgram& shaderProgram,
 		                                                                         TextureId textureId);
@@ -180,6 +217,11 @@ namespace NeneEngine
 		uint32_t m_nextTargetId = 1;
 		Diligent::RefCntAutoPtr<Diligent::ISwapChain> m_swapChain;
 		eastl::vector<RenderItem> m_renderQueue;
+		eastl::vector<RenderItem> m_debugLines;
+		eastl::vector<PreparedDraw> m_preparedDraws;
+		RenderSubmissionStats m_submissionStats;
+		bool m_frameActive = false;
+		bool m_sortRenderItems = true;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 		glm::vec4 m_clearColor{0.1f, 0.1f, 0.2f, 1.0f};
 	};

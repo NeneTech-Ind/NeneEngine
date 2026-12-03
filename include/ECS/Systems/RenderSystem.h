@@ -4,11 +4,15 @@
 
 #include "Core/JobSystem.h"
 #include "ECS/Entity.h"
+#include "ECS/OcclusionBuffer.h"
+#include "ECS/RenderSettings.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
+#include <EASTL/span.h>
 #include <EASTL/vector.h>
 #include <cstdint>
+#include <optional>
 
 namespace NeneEngine::ECS
 {
@@ -27,8 +31,10 @@ namespace NeneEngine::ECS
 		{
 		}
 
-		void Render(World& world);
+		// An explicit list, including an empty list, overrides automatic candidate selection for this frame.
+		void Render(World& world, std::optional<eastl::span<const Entity>> candidates = std::nullopt);
 		void SetCameraEntity(Entity cameraEntity) { m_cameraEntity = cameraEntity; }
+		[[nodiscard]] const RenderStats& GetStats() const { return m_stats; }
 
 	  private:
 		struct DebugBounds
@@ -40,7 +46,6 @@ namespace NeneEngine::ECS
 
 		struct DrawRecord
 		{
-			Entity entity = NullEntity;
 			uint32_t transformIndex = 0;
 			PrimitiveType primitiveType = PrimitiveType::Triangle;
 			glm::vec4 tint{1.0f};
@@ -52,7 +57,9 @@ namespace NeneEngine::ECS
 		void BuildTransformSnapshot(World& world);
 		void BuildHierarchyLevels();
 		void ComputeWorldMatrices();
-		void CollectDrawRecords(World& world);
+		[[nodiscard]] bool BuildOcclusionBuffer(const World& world, eastl::span<const Entity> candidates,
+		                                        const glm::mat4& viewProjection);
+		void CollectDrawRecords(World& world, eastl::span<const Entity> candidates, const glm::mat4* occlusionProjection);
 		void BuildRenderItems(const glm::mat4& viewMatrix, const glm::mat4& projectionMatrix,
 		                      const glm::mat4& viewProjectionMatrix);
 		void SubmitRenderItems();
@@ -66,6 +73,7 @@ namespace NeneEngine::ECS
 		Entity m_cameraEntity = NullEntity;
 		bool m_useJobs = true;
 		bool m_reportedMissingCamera = false;
+		RenderStats m_stats;
 
 		eastl::vector<Entity> m_entities;
 		eastl::vector<const TransformComponent*> m_transforms;
@@ -77,6 +85,9 @@ namespace NeneEngine::ECS
 		eastl::vector<uint32_t> m_levelCursors;
 		eastl::vector<uint32_t> m_levelOrder;
 		eastl::vector<glm::mat4> m_worldMatrices;
+		eastl::vector<Entity> m_candidates;
+		eastl::vector<uint8_t> m_selected;
+		OcclusionBuffer m_occlusionBuffer;
 		eastl::vector<DrawRecord> m_drawRecords;
 		eastl::vector<RenderItem> m_items;
 		eastl::vector<const ColliderComponent*> m_colliders;

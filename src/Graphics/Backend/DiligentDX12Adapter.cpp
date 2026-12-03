@@ -9,11 +9,19 @@
 
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
+#include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 namespace NeneEngine
 {
@@ -386,8 +394,8 @@ namespace NeneEngine
 		}
 
 		RefCntAutoPtr<IBuffer> CreateBufferWithData(IRenderDevice& device, const char* name,
-		                                            Diligent::BIND_FLAGS bindFlags, const void* data, uint64_t sizeBytes,
-		                                            IDeviceContext* context = nullptr,
+		                                            Diligent::BIND_FLAGS bindFlags, const void* data,
+		                                            uint64_t sizeBytes, IDeviceContext* context = nullptr,
 		                                            Uint64 contextMask = BufferDesc{}.ImmediateContextMask)
 		{
 			BufferDesc bufferDesc{};
@@ -431,16 +439,33 @@ namespace NeneEngine
 		if (device) device->IdleGPU();
 	}
 
-	bool DiligentDX12SharedDevice::InitializeDevice(IEngineFactoryD3D12& factory)
+	bool DiligentDX12SharedDevice::InitializeDevice(IEngineFactoryD3D12& factory, ADAPTER_TYPE adapterType)
 	{
-		if (device && immediateContext) return true;
+		if (device && immediateContext)
+			return adapterType == ADAPTER_TYPE_UNKNOWN || device->GetAdapterInfo().Type == adapterType;
 
 		EngineD3D12CreateInfo engineCreateInfo{};
 		engineCreateInfo.EnableValidation = kEnableGpuValidation;
+		if (adapterType != ADAPTER_TYPE_UNKNOWN)
+		{
+			if (!factory.LoadD3D12()) return false;
+			Uint32 count = 0;
+			factory.EnumerateAdapters(Version{11, 0}, count, nullptr);
+			eastl::vector<GraphicsAdapterInfo> adapters(count);
+			factory.EnumerateAdapters(Version{11, 0}, count, adapters.data());
+			const auto adapter = std::find_if(adapters.begin(), adapters.end(),
+			                                  [adapterType](const auto& info) { return info.Type == adapterType; });
+			if (adapter == adapters.end())
+			{
+				NENE_LOG_ERROR("No D3D12 adapter of the requested type is available");
+				return false;
+			}
+			engineCreateInfo.AdapterId = static_cast<Uint32>(adapter - adapters.begin());
+		}
 
 		const ImmediateContextCreateInfo contextInfos[] = {{"Graphics", kGraphicsQueueId},
 		                                                   {"Transfer", kTransferQueueId}};
-		engineCreateInfo.NumImmediateContexts = _countof(contextInfos);
+		engineCreateInfo.NumImmediateContexts = adapterType == ADAPTER_TYPE_SOFTWARE ? 1 : _countof(contextInfos);
 		engineCreateInfo.pImmediateContextInfo = contextInfos;
 		IDeviceContext* contexts[_countof(contextInfos)] = {};
 		factory.CreateDeviceAndContextsD3D12(engineCreateInfo, &device, contexts);
@@ -474,7 +499,8 @@ namespace NeneEngine
 			device->CreateFence(fenceDesc, &transferFence);
 			if (!transferFence)
 			{
-				NENE_LOG_WARN("DiligentDX12Adapter: could not create the transfer fence, using the graphics queue only");
+				NENE_LOG_WARN(
+				    "DiligentDX12Adapter: could not create the transfer fence, using the graphics queue only");
 				transferContext.Release();
 			}
 		}
@@ -647,11 +673,70 @@ namespace NeneEngine
 		return true;
 	}
 
+	bool DiligentDX12Adapter::InitOffscreen(uint32_t width, uint32_t height, ADAPTER_TYPE adapterType)
+	{
+		if (!m_shared || m_swapChain || m_activeTarget.IsValid() || width == 0 || height == 0) return false;
+		auto* factory = LoadAndGetEngineFactoryD3D12();
+		if (!factory || !m_shared->InitializeDevice(*factory, adapterType) ||
+		    !m_shared->InitializePipelines(TEX_FORMAT_RGBA8_UNORM, TEX_FORMAT_D32_FLOAT))
+			return false;
+		const auto target = CreateRenderTarget(width, height);
+		if (!target.id.IsValid()) return false;
+		SetRenderTarget(target.id);
+		return true;
+	}
+
+	RenderTargetImage DiligentDX12Adapter::ReadRenderTarget(RenderTargetId target)
+	{
+		const auto found = m_renderTargets.find(target.value);
+		if (m_frameActive || !m_submissionStats.completed || found == m_renderTargets.end() ||
+		    !m_shared->immediateContext)
+			throw std::runtime_error("ReadRenderTarget requires a completed frame and a valid target");
+		const auto& source = found->second.color;
+		auto desc = source->GetDesc();
+		if (m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM &&
+		    m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM_SRGB)
+			throw std::runtime_error("ReadRenderTarget supports RGBA8 targets only");
+		desc.Name = "Render target readback";
+		desc.Format = m_shared->colorBufferFormat;
+		desc.BindFlags = BIND_NONE;
+		desc.Usage = USAGE_STAGING;
+		desc.CPUAccessFlags = CPU_ACCESS_READ;
+		RefCntAutoPtr<ITexture> staging;
+		m_shared->device->CreateTexture(desc, nullptr, &staging);
+		if (!staging) throw std::runtime_error("Could not create render target readback texture");
+		RenderTargetImage image{desc.Width, desc.Height};
+		const size_t rowBytes = static_cast<size_t>(image.width) * 4;
+		image.pixels.resize(rowBytes * image.height);
+		auto& context = *m_shared->immediateContext;
+		context.SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+		context.CopyTexture(CopyTextureAttribs{source, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, staging,
+		                                       RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
+		context.WaitForIdle();
+		MappedTextureSubresource mapped;
+		context.MapTextureSubresource(staging, 0, 0, MAP_READ, MAP_FLAG_DO_NOT_WAIT, nullptr, mapped);
+		if (!mapped.pData) throw std::runtime_error("Could not map render target readback texture");
+		if (mapped.Stride < rowBytes)
+		{
+			context.UnmapTextureSubresource(staging, 0, 0);
+			throw std::runtime_error("Invalid render target readback row pitch");
+		}
+		for (uint32_t row = 0; row < image.height; ++row)
+			std::memcpy(image.pixels.data() + row * rowBytes,
+			            static_cast<const uint8_t*>(mapped.pData) + row * mapped.Stride, rowBytes);
+		context.UnmapTextureSubresource(staging, 0, 0);
+		return image;
+	}
+
 	void DiligentDX12Adapter::Shutdown()
 	{
 		if (m_shared && m_shared->immediateContext) m_shared->immediateContext->Flush();
 
 		m_renderQueue.clear();
+		m_debugLines.clear();
+		m_preparedDraws.clear();
+		m_submissionStats = {};
+		m_frameActive = false;
 		m_activeTarget = {};
 		m_renderTargets.clear();
 		m_swapChain.Release();
@@ -783,14 +868,14 @@ namespace NeneEngine
 			m_shared->RunOnTransferQueue(
 			    [&]()
 			    {
-				    prepared->vertexBuffer = CreateBufferWithData(
-				        *m_shared->device, "Mesh Vertex Buffer", BIND_VERTEX_BUFFER, meshData.vertices.data(),
-				        meshData.vertices.size() * sizeof(Vertex), m_shared->transferContext,
-				        kGraphicsAndTransferContexts);
-				    prepared->indexBuffer = CreateBufferWithData(
-				        *m_shared->device, "Mesh Index Buffer", BIND_INDEX_BUFFER, meshData.indices.data(),
-				        meshData.indices.size() * sizeof(uint32_t), m_shared->transferContext,
-				        kGraphicsAndTransferContexts);
+				    prepared->vertexBuffer =
+				        CreateBufferWithData(*m_shared->device, "Mesh Vertex Buffer", BIND_VERTEX_BUFFER,
+				                             meshData.vertices.data(), meshData.vertices.size() * sizeof(Vertex),
+				                             m_shared->transferContext, kGraphicsAndTransferContexts);
+				    prepared->indexBuffer =
+				        CreateBufferWithData(*m_shared->device, "Mesh Index Buffer", BIND_INDEX_BUFFER,
+				                             meshData.indices.data(), meshData.indices.size() * sizeof(uint32_t),
+				                             m_shared->transferContext, kGraphicsAndTransferContexts);
 			    });
 		}
 		if (!prepared->vertexBuffer || !prepared->indexBuffer)
@@ -1122,16 +1207,55 @@ namespace NeneEngine
 		return it == m_shared->uploadedTextures.end() ? 0 : reinterpret_cast<uintptr_t>(it->second.imguiView.RawPtr());
 	}
 
+	bool DiligentDX12Adapter::BeginDebugGroup(const char* name)
+	{
+#ifdef NENEENGINE_ENABLE_RENDER_MARKERS
+		if (name == nullptr || !m_shared->immediateContext) return false;
+		m_shared->immediateContext->BeginDebugGroup(name);
+		return true;
+#else
+		(void)name;
+		return false;
+#endif
+	}
+
+	void DiligentDX12Adapter::EndDebugGroup()
+	{
+#ifdef NENEENGINE_ENABLE_RENDER_MARKERS
+		if (m_shared->immediateContext) m_shared->immediateContext->EndDebugGroup();
+#endif
+	}
+
+	void DiligentDX12Adapter::InsertDebugLabel(const char* name)
+	{
+#ifdef NENEENGINE_ENABLE_RENDER_MARKERS
+		if (name != nullptr && m_shared->immediateContext)
+			m_shared->immediateContext->InsertDebugLabel(name);
+#else
+		(void)name;
+#endif
+	}
+
 	void DiligentDX12Adapter::BeginFrame()
 	{
-		if (!m_swapChain || !m_shared->immediateContext) return;
+		m_frameActive = false;
+		m_renderQueue.clear();
+		m_debugLines.clear();
+		m_preparedDraws.clear();
+		m_submissionStats = {};
+		if (!m_shared->immediateContext) return;
 
-		ITextureView* renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
-		ITextureView* depthStencilView = m_swapChain->GetDepthBufferDSV();
+		ITextureView* renderTargetView = nullptr;
+		ITextureView* depthStencilView = nullptr;
 		if (const auto it = m_renderTargets.find(m_activeTarget.value); it != m_renderTargets.end())
 		{
 			renderTargetView = it->second.renderTargetView;
 			depthStencilView = it->second.depth->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
+		}
+		else if (m_swapChain)
+		{
+			renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
+			depthStencilView = m_swapChain->GetDepthBufferDSV();
 		}
 		if (renderTargetView == nullptr)
 		{
@@ -1142,6 +1266,8 @@ namespace NeneEngine
 		IDeviceContext& context = *m_shared->immediateContext;
 		context.SetRenderTargets(1, &renderTargetView, depthStencilView, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
+		NENE_PROFILE_SCOPE("Clear Targets");
+		ScopedRenderDebugGroup clearGroup(*this, "Clear Targets");
 		const float clearColor[] = {m_clearColor.r, m_clearColor.g, m_clearColor.b, m_clearColor.a};
 		context.ClearRenderTarget(renderTargetView, clearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 		if (depthStencilView != nullptr)
@@ -1149,8 +1275,7 @@ namespace NeneEngine
 			                          RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 		else
 			NENE_LOG_WARN("DiligentDX12Adapter: depth buffer DSV is missing");
-
-		m_renderQueue.clear();
+		m_frameActive = true;
 	}
 
 	void DiligentDX12Adapter::SubmitRenderItem(const RenderItem& item)
@@ -1159,16 +1284,31 @@ namespace NeneEngine
 		m_renderQueue.push_back(item);
 	}
 
+	void DiligentDX12Adapter::SubmitRenderItems(eastl::span<const RenderItem> items)
+	{
+		NENE_PROFILE_SCOPE("Queue Render Items");
+		if (!items.empty()) m_renderQueue.insert(m_renderQueue.end(), items.begin(), items.end());
+	}
+
+	void DiligentDX12Adapter::SubmitDebugLine(const RenderItem& item)
+	{
+		m_debugLines.push_back(item);
+	}
+
 	void DiligentDX12Adapter::EndFrame()
 	{
-		if (!m_shared->immediateContext || !m_swapChain) return;
+		if (!m_frameActive || !m_shared->immediateContext) return;
+		NENE_PROFILE_SCOPE("DX12 Submission");
+		m_frameActive = false;
 
-		const auto& swapChainDesc = m_swapChain->GetDesc();
 		const auto targetIt = m_renderTargets.find(m_activeTarget.value);
+		if (targetIt == m_renderTargets.end() && !m_swapChain) return;
 		const uint32_t width =
-		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Width : swapChainDesc.Width;
-		const uint32_t height =
-		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Height : swapChainDesc.Height;
+		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Width : m_swapChain->GetDesc().Width;
+		const uint32_t height = targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Height
+		                                                          : m_swapChain->GetDesc().Height;
+		m_submissionStats.width = width;
+		m_submissionStats.height = height;
 		Viewport viewport{};
 		viewport.Width = static_cast<float>(width);
 		viewport.Height = static_cast<float>(height);
@@ -1176,16 +1316,26 @@ namespace NeneEngine
 		viewport.MaxDepth = 1.0f;
 		m_shared->immediateContext->SetViewports(1, &viewport, width, height);
 
-		for (const auto& item : m_renderQueue)
+		DrawState state;
+		DrawScene(state);
+		m_submissionStats.stateChanges = state.stateChanges;
+		if (!m_debugLines.empty())
 		{
-			if (const UploadedMesh* mesh = FindUploaded(m_shared->uploadedMeshes, item.meshId.value); mesh != nullptr)
-				DrawMesh(item, *mesh);
-			else
-				DrawPrimitive(item);
+			NENE_PROFILE_SCOPE("Debug Geometry");
+			ScopedRenderDebugGroup debugGroup(*this, "Debug Geometry");
+			for (const auto& line : m_debugLines)
+			{
+				const uint32_t previousDrawCalls = state.drawCalls;
+				DrawPrimitive(line, state);
+				m_submissionStats.debugDrawCalls += state.drawCalls - previousDrawCalls;
+			}
 		}
+		m_submissionStats.completed = true;
 
-		if (targetIt != m_renderTargets.end())
+		if (targetIt != m_renderTargets.end() && m_swapChain)
 		{
+			NENE_PROFILE_SCOPE("Prepare UI Target");
+			ScopedRenderDebugGroup uiTargetGroup(*this, "Prepare UI Target");
 			// Unbind before sampling the scene in ImGui, then restore the full-window UI target.
 			ITextureView* backBuffer = m_swapChain->GetCurrentBackBufferRTV();
 			m_shared->immediateContext->SetRenderTargets(1, &backBuffer, m_swapChain->GetDepthBufferDSV(),
@@ -1199,11 +1349,29 @@ namespace NeneEngine
 		}
 	}
 
-	void DiligentDX12Adapter::DrawMesh(const RenderItem& item, const UploadedMesh& mesh)
+	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const UploadedMesh* mesh,
+	                                        IShaderResourceBinding* shaderResourceBinding)
 	{
-		IPipelineState* pipelineState = m_shared->meshPipeline.pipelineState;
-		IShaderResourceBinding* shaderResourceBinding = m_shared->meshPipeline.shaderResourceBinding;
+		if (state.drawCalls != 0 &&
+		    (state.pipeline != pipeline || state.mesh != mesh || state.shaderResourceBinding != shaderResourceBinding))
+			++state.stateChanges;
+		if (state.pipeline != pipeline) m_shared->immediateContext->SetPipelineState(pipeline);
+		state.pipeline = pipeline;
+		state.mesh = mesh;
+		state.shaderResourceBinding = shaderResourceBinding;
+	}
 
+	DiligentDX12Adapter::PreparedDraw DiligentDX12Adapter::PrepareDraw(const RenderItem& item)
+	{
+		PreparedDraw draw{.item = &item, .mesh = FindUploaded(m_shared->uploadedMeshes, item.meshId.value)};
+		if (draw.mesh == nullptr)
+		{
+			draw.pipeline = m_shared->primitivePipelines[static_cast<size_t>(item.primitiveType)].pipelineState;
+			return draw;
+		}
+
+		draw.pipeline = m_shared->meshPipeline.pipelineState;
+		draw.shaderResourceBinding = m_shared->meshPipeline.shaderResourceBinding;
 		if (UploadedShaderProgram* shaderProgram = FindUploaded(m_shared->uploadedShaderPrograms, item.shaderId.value);
 		    shaderProgram != nullptr)
 		{
@@ -1212,9 +1380,10 @@ namespace NeneEngine
 			IShaderResourceBinding* textureBinding = GetShaderResourceBinding(*shaderProgram, textureId);
 			if (texture != nullptr && textureBinding != nullptr)
 			{
-				pipelineState =
+				draw.pipeline =
 				    shaderProgram->pipelineStates[GetSamplerVariantIndex(texture->filterMode, texture->addressMode)];
-				shaderResourceBinding = textureBinding;
+				draw.shaderResourceBinding = textureBinding;
+				draw.textureId = textureId;
 			}
 			else
 			{
@@ -1225,8 +1394,103 @@ namespace NeneEngine
 					              item.shaderId.value, item.textureId.value, item.meshId.value);
 			}
 		}
+		return draw;
+	}
 
-		if (pipelineState == nullptr || !m_shared->meshPipeline.constantBuffer)
+	void DiligentDX12Adapter::DrawScene(DrawState& state)
+	{
+		const bool sorted = m_sortRenderItems && m_renderQueue.size() >= 2;
+		if (sorted) PrepareSortedDraws();
+		if (m_renderQueue.empty()) return;
+
+		NENE_PROFILE_SCOPE("Scene Draws");
+		ScopedRenderDebugGroup sceneGroup(*this, "Scene Draws");
+		if (sorted)
+		{
+			for (const auto& draw : m_preparedDraws) DrawSceneItem(draw, state);
+		}
+		else
+		{
+			for (const auto& item : m_renderQueue) DrawSceneItem(PrepareDraw(item), state);
+		}
+	}
+
+	void DiligentDX12Adapter::PrepareSortedDraws()
+	{
+		NENE_PROFILE_SCOPE("Sort Render Packet");
+		InsertDebugLabel("Sort Render Packet (CPU)");
+		const auto started = std::chrono::steady_clock::now();
+		m_preparedDraws.clear();
+		m_preparedDraws.reserve(m_renderQueue.size());
+		for (const auto& item : m_renderQueue)
+		{
+			auto draw = PrepareDraw(item);
+			const float depth = -(item.viewMatrix * item.modelMatrix[3]).z;
+			draw.depth = std::isfinite(depth) ? depth : (std::numeric_limits<float>::max)();
+			draw.submissionIndex = m_preparedDraws.size();
+			m_preparedDraws.push_back(draw);
+		}
+
+		const auto less = [](const PreparedDraw& left, const PreparedDraw& right)
+		{
+			if (left.pipeline != right.pipeline) return std::less<IPipelineState*>{}(left.pipeline, right.pipeline);
+			const MeshId leftMesh = left.mesh != nullptr ? left.item->meshId : MeshId{};
+			const MeshId rightMesh = right.mesh != nullptr ? right.item->meshId : MeshId{};
+			return std::tie(leftMesh, left.textureId, left.depth, left.submissionIndex) <
+			       std::tie(rightMesh, right.textureId, right.depth, right.submissionIndex);
+		};
+
+		// Preserve draws that depend on the current contents of the target as ordering boundaries.
+		auto first = m_preparedDraws.begin();
+		for (auto current = first; current != m_preparedDraws.end(); ++current)
+		{
+			if (current->pipeline != nullptr)
+			{
+				const auto& desc = current->pipeline->GetGraphicsPipelineDesc();
+				const auto& target = desc.BlendDesc.RenderTargets[0];
+				if (desc.DepthStencilDesc.DepthEnable && desc.DepthStencilDesc.DepthWriteEnable &&
+				    !desc.BlendDesc.AlphaToCoverageEnable && !target.BlendEnable && !target.LogicOperationEnable)
+					continue;
+			}
+			std::sort(first, current, less);
+			first = current + 1;
+		}
+		std::sort(first, m_preparedDraws.end(), less);
+		m_submissionStats.sortingMs =
+		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
+	}
+
+	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawState& state)
+	{
+		const uint32_t previousDrawCalls = state.drawCalls;
+		if (draw.mesh != nullptr)
+			DrawMesh(draw, state);
+		else
+			DrawPrimitive(*draw.item, state);
+		const uint32_t drawCalls = state.drawCalls - previousDrawCalls;
+		if (draw.item->primitiveType == PrimitiveType::DebugLine)
+		{
+			m_submissionStats.debugDrawCalls += drawCalls;
+			return;
+		}
+		if (drawCalls == 0)
+		{
+			m_submissionStats.skippedObjects += draw.item->objectCount;
+			return;
+		}
+		const float originDepth = -(draw.item->viewMatrix * draw.item->modelMatrix[3]).z;
+		const float depth = std::isfinite(originDepth) ? originDepth : (std::numeric_limits<float>::max)();
+		if (m_submissionStats.drawCalls == 0) m_submissionStats.firstDepth = depth;
+		m_submissionStats.lastDepth = depth;
+		m_submissionStats.submittedObjects += draw.item->objectCount;
+		m_submissionStats.drawCalls += drawCalls;
+	}
+
+	void DiligentDX12Adapter::DrawMesh(const PreparedDraw& draw, DrawState& state)
+	{
+		const RenderItem& item = *draw.item;
+		const UploadedMesh& mesh = *draw.mesh;
+		if (draw.pipeline == nullptr || !m_shared->meshPipeline.constantBuffer)
 		{
 			NENE_LOG_WARN("DiligentDX12Adapter: mesh pipeline resources are missing for mesh {}", item.meshId.value);
 			return;
@@ -1238,14 +1502,15 @@ namespace NeneEngine
 		IBuffer* vertexBuffers[] = {mesh.vertexBuffer};
 		const Uint64 offsets[] = {0};
 
-		context.SetPipelineState(pipelineState);
+		BindDrawState(state, draw.pipeline, draw.mesh, draw.shaderResourceBinding);
 		context.SetVertexBuffers(0, 1, vertexBuffers, offsets, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
 		                         SET_VERTEX_BUFFERS_FLAG_RESET);
 		context.SetIndexBuffer(mesh.indexBuffer, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		if (shaderResourceBinding != nullptr)
-			context.CommitShaderResources(shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+		if (draw.shaderResourceBinding != nullptr)
+			context.CommitShaderResources(draw.shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
 		context.DrawIndexed(DrawIndexedAttribs{mesh.indexCount, VT_UINT32, kDrawVerifyFlags});
+		++state.drawCalls;
 
 		NENE_LOG_DEBUG("DiligentDX12Adapter: drew uploaded mesh={} material={} shader={} indices={} "
 		               "texture={} tint=({:.2f}, {:.2f}, {:.2f}, {:.2f})",
@@ -1253,7 +1518,7 @@ namespace NeneEngine
 		               item.textureId.value, item.tint.r, item.tint.g, item.tint.b, item.tint.a);
 	}
 
-	void DiligentDX12Adapter::DrawPrimitive(const RenderItem& item)
+	void DiligentDX12Adapter::DrawPrimitive(const RenderItem& item, DrawState& state)
 	{
 		const DrawPipeline& pipeline = m_shared->primitivePipelines[static_cast<size_t>(item.primitiveType)];
 		if (!pipeline.pipelineState || !pipeline.constantBuffer)
@@ -1266,7 +1531,7 @@ namespace NeneEngine
 		if (!WriteDrawConstants(pipeline.constantBuffer, item)) return;
 
 		IDeviceContext& context = *m_shared->immediateContext;
-		context.SetPipelineState(pipeline.pipelineState);
+		BindDrawState(state, pipeline.pipelineState, nullptr, pipeline.shaderResourceBinding);
 		if (pipeline.shaderResourceBinding)
 			context.CommitShaderResources(pipeline.shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
@@ -1274,6 +1539,7 @@ namespace NeneEngine
 		drawAttribs.NumVertices = GetPrimitiveVertexCount(item.primitiveType);
 		drawAttribs.Flags = kDrawVerifyFlags;
 		context.Draw(drawAttribs);
+		++state.drawCalls;
 
 		NENE_LOG_DEBUG("DiligentDX12Adapter: drew primitive={} mesh={} material={} shader={} tint=({:.2f}, "
 		               "{:.2f}, {:.2f}, {:.2f})",
@@ -1302,7 +1568,14 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::Present(uint32_t syncInterval)
 	{
-		if (m_swapChain) m_swapChain->Present(syncInterval);
+		if (m_swapChain)
+			m_swapChain->Present(syncInterval);
+		else if (m_shared->immediateContext)
+		{
+			m_shared->immediateContext->Flush();
+			m_shared->immediateContext->FinishFrame();
+			m_shared->device->ReleaseStaleResources();
+		}
 	}
 
 	void DiligentDX12Adapter::Resize(uint32_t width, uint32_t height)

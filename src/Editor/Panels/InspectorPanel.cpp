@@ -385,6 +385,18 @@ namespace NeneEngine
 
 		if (!isEditMode) return;
 
+		if constexpr (std::is_same_v<Component, ECS::TransformComponent>)
+		{
+			if (before.position != component->position || before.rotation != component->rotation ||
+			    before.scale != component->scale)
+				context.world.GetRegistry().patch<Component>(entity);
+		}
+		if constexpr (std::is_same_v<Component, ECS::MeshRendererComponent>)
+		{
+			if (before.visible != component->visible || before.primitiveType != component->primitiveType)
+				context.world.GetRegistry().patch<Component>(entity);
+		}
+
 		const std::string commandName = std::string("Edit ") + label;
 		if (edits.changedInstantly) context.history.RecordComponentChange(commandName, entity, before, *component);
 
@@ -574,9 +586,7 @@ namespace NeneEngine
 
 		ImGui::TextWrapped("Path: %s", script->scriptPath.c_str());
 		const std::filesystem::path path(script->scriptPath);
-		const auto* schema = m_scriptEngine.GetFieldSchema(path);
-		if (schema == nullptr && m_scriptEngine.LoadScript(path) != nullptr)
-			schema = m_scriptEngine.GetFieldSchema(path);
+		const auto* schema = m_scriptEngine.LoadFieldSchema(path, script->instructionLimit);
 
 		if (schema == nullptr)
 		{
@@ -777,6 +787,10 @@ namespace NeneEngine
 			                                          EnumCombo("Primitive", meshRenderer.primitiveType,
 			                                                    kPrimitiveTypeNames, edits);
 			                                          Checkbox("Visible", meshRenderer.visible, edits);
+			                                          ImGui::BeginDisabled(!meshRenderer.CanOcclude() && !meshRenderer.occluder);
+			                                          Checkbox("Occluder", meshRenderer.occluder, edits);
+			                                          ImGui::SetItemTooltip("Use this untextured opaque cube to hide fully covered objects");
+			                                          ImGui::EndDisabled();
 		                                          });
 
 		DrawMaterial(context, navigation);
@@ -883,6 +897,10 @@ namespace NeneEngine
 		(texture ? material.texturePath : material.shaderPath) = path;
 		if (texture && !path.empty() && material.shaderPath.empty())
 			material.shaderPath = kTexturedMeshShaderPath;
+		const bool usedMeshPrimitive = !before.texturePath.empty() || !before.shaderPath.empty();
+		const bool usesMeshPrimitive = !material.texturePath.empty() || !material.shaderPath.empty();
+		if (material.meshPath.empty() && usedMeshPrimitive != usesMeshPrimitive)
+			context.world.GetRegistry().patch<ECS::MeshRendererComponent>(context.selectedEntity);
 		context.history.RecordComponentChange("Edit Material", context.selectedEntity, before, material);
 		m_materialError.clear();
 	}

@@ -98,6 +98,7 @@ Start `NeneEngine.exe`. The editor opens the demo scene from `assets/scenes/demo
 | `--wait-for-profiler` | Waits up to 30 seconds for a Tracy profiler to connect before starting  |
 
 The `NENEENGINE_ENABLE_TRACY` CMake option turns Tracy on and is on by default. Tracy records only while a profiler is connected.
+The engine uses Tracy 0.15.0; connect with the matching 0.15 profiler.
 
 ### Controls
 

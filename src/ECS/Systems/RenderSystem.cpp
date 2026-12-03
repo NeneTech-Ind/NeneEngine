@@ -21,6 +21,7 @@
 #include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
+#include <optional>
 #include <string_view>
 
 namespace NeneEngine::ECS
@@ -31,7 +32,6 @@ namespace NeneEngine::ECS
 		constexpr uint32_t kUnknownDepth = kNoIndex;
 		constexpr uint32_t kVisitingDepth = kNoIndex - 1;
 		constexpr uint32_t kMinJobRange = 256;
-		constexpr float kStatsSmoothing = 0.1f;
 
 		struct RenderAssetKey
 		{
@@ -95,10 +95,11 @@ namespace NeneEngine::ECS
 		}
 	} // namespace
 
-	void RenderSystem::Render(World& world)
+	void RenderSystem::Render(World& world, std::optional<eastl::span<const Entity>> candidates)
 	{
 		NENE_PROFILE_SCOPE("RenderSystem");
 		const auto startTime = std::chrono::steady_clock::now();
+		m_stats = {};
 
 		if (m_renderer == nullptr)
 		{
@@ -109,6 +110,14 @@ namespace NeneEngine::ECS
 		auto& registry = world.GetRegistry();
 		const auto* settings = registry.ctx().find<RenderSettings>();
 		m_useJobs = m_jobs != nullptr && (settings == nullptr || settings->useJobSystem);
+		m_stats.usedJobSystem = m_useJobs;
+		m_stats.sortingEnabled = settings == nullptr || settings->sortRenderItems;
+		for (const auto [entity, transform, renderer] :
+		     registry.view<const TransformComponent, const MeshRendererComponent>().each())
+		{
+			++m_stats.sceneObjectCount;
+			if (renderer.visible) ++m_stats.enabledObjectCount;
+		}
 
 		const auto cameraView = registry.view<const TransformComponent, const CameraComponent>();
 
@@ -134,6 +143,7 @@ namespace NeneEngine::ECS
 			return;
 		}
 		m_reportedMissingCamera = false;
+		m_stats.hasCamera = true;
 
 		BuildTransformSnapshot(world);
 		ComputeWorldMatrices();
@@ -148,8 +158,52 @@ namespace NeneEngine::ECS
 		const glm::mat4 projectionMatrix = activeCamera->GetProjectionMatrix();
 		const glm::mat4 viewProjectionMatrix = projectionMatrix * viewMatrix;
 
-		CollectDrawRecords(world);
+		m_stats.visibilitySource = candidates ? VisibilitySource::External : VisibilitySource::Query;
+		if (!candidates)
+		{
+			if (settings != nullptr && settings->submitAllObjects)
+			{
+				m_renderer->InsertDebugLabel("Visibility Bypassed (CPU)");
+				m_stats.visibilitySource = VisibilitySource::AllObjects;
+				m_candidates.clear();
+				for (const Entity entity : registry.view<const MeshRendererComponent>()) m_candidates.push_back(entity);
+			}
+			else
+			{
+				NENE_PROFILE_SCOPE("Visibility Query");
+				m_renderer->InsertDebugLabel("Visibility Query (CPU)");
+				const auto queryStarted = std::chrono::steady_clock::now();
+				const VisibilityCamera visibilityCamera{viewProjectionMatrix, cameraPosition, cameraForward,
+				                                        activeCamera->farPlane};
+				const auto maxDrawDistance = settings != nullptr && settings->distanceCullingEnabled
+				                                 ? std::optional{settings->maxDrawDistance}
+				                                 : std::nullopt;
+				const auto& visibility = world.GetVisibilityRegistry();
+				if (m_useJobs)
+					visibility.QueryVisible(visibilityCamera, m_candidates, *m_jobs, maxDrawDistance);
+				else
+					visibility.QueryVisible(visibilityCamera, m_candidates, maxDrawDistance);
+				m_stats.queryMs =
+				    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStarted).count();
+			}
+			candidates = eastl::span<const Entity>(m_candidates);
+		}
+		m_stats.candidateCount = static_cast<uint32_t>(candidates->size());
+		if (m_stats.visibilitySource == VisibilitySource::Query)
+		{
+			m_stats.querySampleCount =
+			    static_cast<uint32_t>((std::min)(candidates->size(), m_stats.querySample.size()));
+			std::copy_n(candidates->begin(), m_stats.querySampleCount, m_stats.querySample.begin());
+		}
+		const bool useOcclusion = settings != nullptr && settings->occlusionCullingEnabled &&
+		                          !settings->submitAllObjects &&
+		                          BuildOcclusionBuffer(world, *candidates, viewProjectionMatrix);
+		CollectDrawRecords(world, *candidates, useOcclusion ? &viewProjectionMatrix : nullptr);
+		if (m_stats.visibilitySource == VisibilitySource::Query)
+			m_stats.culledObjectCount =
+			    m_stats.enabledObjectCount - (std::min)(m_stats.enabledObjectCount, m_stats.selectedObjectCount);
 		BuildRenderItems(viewMatrix, projectionMatrix, viewProjectionMatrix);
+		m_renderer->SetRenderSortingEnabled(settings == nullptr || settings->sortRenderItems);
 		SubmitRenderItems();
 
 		const auto* debugDraw = registry.ctx().find<DebugDrawSettings>();
@@ -157,19 +211,16 @@ namespace NeneEngine::ECS
 
 		const float elapsedMs =
 		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
-		auto& stats = registry.ctx().emplace<RenderStats>();
-		stats.preparationMs = stats.usedJobSystem == m_useJobs && stats.preparationMs > 0.0f
-		                          ? stats.preparationMs + (elapsedMs - stats.preparationMs) * kStatsSmoothing
-		                          : elapsedMs;
-		stats.transformCount = static_cast<uint32_t>(m_entities.size());
-		stats.hierarchyDepth = static_cast<uint32_t>(m_levelOffsets.size() - 1);
-		stats.itemCount = static_cast<uint32_t>(m_items.size());
-		stats.usedJobSystem = m_useJobs;
+		m_stats.preparationMs = elapsedMs;
+		m_stats.transformCount = static_cast<uint32_t>(m_entities.size());
+		m_stats.hierarchyDepth = static_cast<uint32_t>(m_levelOffsets.size() - 1);
+		m_stats.itemCount = static_cast<uint32_t>(m_items.size());
 	}
 
 	void RenderSystem::BuildTransformSnapshot(World& world)
 	{
 		NENE_PROFILE_SCOPE("Render Snapshot");
+		m_renderer->InsertDebugLabel("Render Snapshot (CPU)");
 		auto& registry = world.GetRegistry();
 
 		m_entities.clear();
@@ -240,6 +291,7 @@ namespace NeneEngine::ECS
 	void RenderSystem::ComputeWorldMatrices()
 	{
 		NENE_PROFILE_SCOPE("Render World Matrices");
+		m_renderer->InsertDebugLabel("Render World Matrices (CPU)");
 		m_worldMatrices.resize(m_entities.size());
 
 		const auto levelCount = static_cast<uint32_t>(m_levelOffsets.size() - 1);
@@ -282,27 +334,65 @@ namespace NeneEngine::ECS
 		for (uint32_t level = 0; level < levelCount; ++level) computeLevel(level)(0, levelSize(level));
 	}
 
-	void RenderSystem::CollectDrawRecords(World& world)
+	bool RenderSystem::BuildOcclusionBuffer(const World& world, eastl::span<const Entity> candidates,
+	                                        const glm::mat4& viewProjection)
+	{
+		NENE_PROFILE_SCOPE("Build Occlusion Buffer");
+		m_renderer->InsertDebugLabel("Build Occlusion Buffer (CPU)");
+		m_occlusionBuffer.Clear();
+		const auto& registry = world.GetRegistry();
+		for (const Entity entity : candidates)
+		{
+			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
+			if (renderer == nullptr || !renderer->visible || !renderer->occluder || !renderer->CanOcclude()) continue;
+			const uint32_t transformIndex = FindTransformIndex(entity);
+			if (transformIndex != kNoIndex)
+				m_occlusionBuffer.AddOccluder(viewProjection * m_worldMatrices[transformIndex]);
+		}
+		return m_occlusionBuffer.BuildHierarchy();
+	}
+
+	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates,
+	                                      const glm::mat4* occlusionProjection)
 	{
 		NENE_PROFILE_SCOPE("Render Collect");
+		m_renderer->InsertDebugLabel(occlusionProjection != nullptr ? "Render Collect + Occlusion (CPU)"
+		                                                            : "Render Collect (CPU)");
 		m_drawRecords.clear();
+		m_selected.assign(m_entities.size(), 0);
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
 
-		auto view = world.GetRegistry().view<const TransformComponent, const MeshRendererComponent>();
-		for (auto entity : view)
+		const auto& registry = world.GetRegistry();
+		const auto& visibility = world.GetVisibilityRegistry();
+		for (const Entity entity : candidates)
 		{
-			const auto& meshRenderer = view.get<MeshRendererComponent>(entity);
-			if (!meshRenderer.visible) continue;
+			const uint32_t transformIndex = FindTransformIndex(entity);
+			if (transformIndex == kNoIndex) continue;
+			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
+			if (renderer == nullptr || !renderer->visible) continue;
+			if (m_selected[transformIndex]) continue;
+			m_selected[transformIndex] = 1;
+			const auto& meshRenderer = *renderer;
+			// Custom vertex shaders may move geometry beyond its registered bounds.
+			if (occlusionProjection != nullptr && !meshRenderer.occluder && meshRenderer.shaderPath.empty() &&
+			    meshRenderer.primitiveType != PrimitiveType::DebugLine)
+			{
+				const auto* bounds = visibility.FindBounds(entity);
+				if (bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(*occlusionProjection, **bounds))
+					continue;
+			}
+			++m_stats.selectedObjectCount;
 
-			DrawRecord record{entity, FindTransformIndex(entity), meshRenderer.primitiveType, meshRenderer.tint};
+			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
 			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
 			{
 				const RenderAssetKey key{meshRenderer.meshPath, meshRenderer.texturePath, meshRenderer.shaderPath,
 				                         meshRenderer.meshPart, meshRenderer.primitiveType};
 				const auto [entry, inserted] = bindings.try_emplace(key);
 				if (inserted)
-					entry->second = m_assets.Resolve(meshRenderer.meshPath, meshRenderer.meshPart, meshRenderer.texturePath,
-					                                meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
+					entry->second =
+					    m_assets.Resolve(meshRenderer.meshPath, meshRenderer.meshPart, meshRenderer.texturePath,
+					                     meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
 				const auto& binding = entry->second;
 				if (!binding.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
 				record.meshId = binding.meshId;
@@ -318,6 +408,7 @@ namespace NeneEngine::ECS
 	                                    const glm::mat4& viewProjectionMatrix)
 	{
 		NENE_PROFILE_SCOPE("Render Build Items");
+		m_renderer->InsertDebugLabel("Render Build Items (CPU)");
 		m_items.resize(m_drawRecords.size());
 
 		ForEachRange("Render Items", static_cast<uint32_t>(m_drawRecords.size()),
@@ -338,6 +429,7 @@ namespace NeneEngine::ECS
 				             item.materialId = {};
 				             item.shaderId = record.shaderId;
 				             item.textureId = record.textureId;
+				             item.objectCount = 1;
 			             }
 		             });
 	}
@@ -345,18 +437,9 @@ namespace NeneEngine::ECS
 	void RenderSystem::SubmitRenderItems()
 	{
 		NENE_PROFILE_SCOPE("Render Submit");
-		NENE_LOG_DEBUG("RenderSystem: starting render pass");
-
-		for (uint32_t index = 0; index < m_items.size(); ++index)
-		{
-			const RenderItem& item = m_items[index];
-			m_renderer->SubmitRenderItem(item);
-
-			NENE_LOG_DEBUG("RenderSystem: submitted entity {} | primitive={} | mesh={} | material={} | shader={} | "
-			               "texture={}",
-			               ToEntityId(m_drawRecords[index].entity), static_cast<int>(item.primitiveType),
-			               item.meshId.value, item.materialId.value, item.shaderId.value, item.textureId.value);
-		}
+		m_renderer->InsertDebugLabel(m_items.empty() ? "Render Submit: empty (CPU queue)"
+		                                             : "Render Submit (CPU queue)");
+		m_renderer->SubmitRenderItems(m_items);
 	}
 
 	void RenderSystem::RenderColliderBounds(World& world, const glm::mat4& viewProjectionMatrix)

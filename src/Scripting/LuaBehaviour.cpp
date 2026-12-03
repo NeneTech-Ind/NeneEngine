@@ -8,13 +8,69 @@
 #include <algorithm>
 #include <sol/sol.hpp>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace NeneEngine
 {
 	namespace
 	{
 		constexpr int kBehaviourInstructionLimit = 100'000;
+
+		sol::table CopyBindings(const sol::table& source)
+		{
+			if (!source.valid()) return {};
+			auto copy = sol::state_view(source.lua_state()).create_table();
+			for (const auto& [key, value] : source)
+				copy.raw_set(key, value);
+			return copy;
+		}
+
+		class LuaTableSnapshot final
+		{
+		  public:
+			explicit LuaTableSnapshot(const sol::table& root)
+			{
+				std::unordered_set<const void*> visited;
+				const auto capture = [&](const sol::table& table)
+				{
+					if (!visited.insert(table.pointer()).second) return;
+					m_tables.push_back({table, CopyBindings(table), table[sol::metatable_key].get<sol::object>()});
+				};
+				capture(root);
+				for (size_t index = 0; index < m_tables.size(); ++index)
+				{
+					const auto bindings = m_tables[index].bindings;
+					const auto metatable = m_tables[index].metatable;
+					for (const auto& [key, value] : bindings)
+					{
+						if (key.get_type() == sol::type::table) capture(key.as<sol::table>());
+						if (value.get_type() == sol::type::table) capture(value.as<sol::table>());
+					}
+					if (metatable.get_type() == sol::type::table) capture(metatable.as<sol::table>());
+				}
+			}
+
+			void Restore()
+			{
+				for (auto& table : m_tables) table.original.clear();
+				for (auto& table : m_tables)
+				{
+					for (const auto& [key, value] : table.bindings) table.original.raw_set(key, value);
+					table.original[sol::metatable_key] = table.metatable;
+				}
+			}
+
+		  private:
+			struct Table
+			{
+				sol::table original;
+				sol::table bindings;
+				sol::object metatable;
+			};
+			std::vector<Table> m_tables;
+		};
 
 		int LookupBehaviourField(lua_State* state)
 		{
@@ -62,12 +118,22 @@ namespace NeneEngine
 
 	struct LuaBehaviour::Impl
 	{
+		struct PreviousBehaviour
+		{
+			LuaScriptInstance script;
+			LuaTableSnapshot fields;
+			sol::table entityFields;
+			bool faulted;
+		};
+
 		ECS::World& world;
 		sol::table instance;
 		sol::table entityFields;
 		sol::protected_function invokeCallback;
 		std::string scriptPath;
-		ScriptFieldSchema fieldSchema;
+		LuaScriptInstance script;
+		std::optional<PreviousBehaviour> previous;
+		ECS::Entity entity = ECS::NullEntity;
 		bool started = false;
 		bool destroyed = false;
 		bool faulted = false;
@@ -129,37 +195,67 @@ namespace NeneEngine
 
 		[[nodiscard]] bool CanInvoke() const { return !destroyed && !faulted; }
 
+		void RestorePrevious()
+		{
+			script.reloadStatus->rejectedBehaviours.insert(entity);
+			previous->fields.Restore();
+			entityFields = std::move(previous->entityFields);
+			faulted = previous->faulted;
+			script = std::move(previous->script);
+			previous.reset();
+		}
+
 		template <typename... Args> bool Invoke(std::string_view methodName, Args&&... args)
 		{
-			const LuaInstructionLimit instructionLimit(instance.lua_state(), kBehaviourInstructionLimit);
-			const auto result = invokeCallback(instance, methodName, std::forward<Args>(args)...);
+			const int budget = script.instructionLimit.value_or(kBehaviourInstructionLimit);
+			auto& modules = *script.moduleLoads;
+			modules.importing = false;
+			modules.importFailed = false;
+			const auto result = [&]
+			{
+				const LuaInstructionLimit instructionLimit(instance.lua_state(), budget);
+				return invokeCallback(instance, methodName, std::forward<Args>(args)...);
+			}();
 			if (!result.valid())
 			{
 				const sol::error error = result;
-				NENE_LOG_ERROR("Script '{}': '{}' failed: {}", scriptPath, methodName, error.what());
+				NENE_LOG_ERROR("Script '{}', entity {}: '{}' failed (instruction limit {}): {}", scriptPath,
+				               entt::to_integral(entity), methodName, budget, error.what());
+				if (previous && !destroyed && methodName != "on_destroy" && (modules.importing || modules.importFailed))
+				{
+					RestorePrevious();
+					return false;
+				}
 				faulted = true;
 				return false;
+			}
+			if (previous && std::ranges::all_of(previous->script.moduleLoads->completed,
+			                                    [&](const auto& name) { return modules.completed.contains(name); }))
+			{
+				script.reloadStatus->rejectedBehaviours.erase(entity);
+				if (previous->script.previousModules.valid()) previous->script.previousModules.clear();
+				previous.reset();
 			}
 			return true;
 		}
 	};
 
-	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, const sol::table& scriptClass,
-	                           std::string_view scriptPath, const ScriptFieldSchema& fieldSchema,
+	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, LuaScriptInstance script, std::string_view scriptPath,
 	                           const std::map<std::string, ScriptFieldValue>& fields)
 	    : m_impl(std::make_unique<Impl>(world))
 	{
 		m_impl->scriptPath = scriptPath;
-		sol::state_view lua{scriptClass.lua_state()};
+		m_impl->entity = entity;
+		sol::state_view lua{script.scriptClass.lua_state()};
 		m_impl->instance = lua.create_table();
 		m_impl->invokeCallback = sol::make_reference<sol::protected_function>(lua.lua_state(), &InvokeBehaviourCallback);
 		// Initialize engine-owned fields without invoking a script's __newindex.
-		for (const auto& definition : fieldSchema)
+		for (const auto& definition : script.fieldSchema)
 			m_impl->SetField(definition, fields);
 
 		m_impl->instance.raw_set("entity", ScriptEntity(world, entity));
-		m_impl->SetClass(scriptClass, fieldSchema);
-		m_impl->fieldSchema = fieldSchema;
+		m_impl->SetClass(script.scriptClass, script.fieldSchema);
+		m_impl->script = std::move(script);
 	}
 
 	LuaBehaviour::~LuaBehaviour() = default;
@@ -169,10 +265,29 @@ namespace NeneEngine
 		return m_impl->started;
 	}
 
-	void LuaBehaviour::Reload(const sol::table& scriptClass, const ScriptFieldSchema& fieldSchema,
-	                          const std::map<std::string, ScriptFieldValue>& fields)
+	void LuaBehaviour::Reload(LuaScriptInstance script, const std::map<std::string, ScriptFieldValue>& fields)
 	{
-		for (const auto& previous : m_impl->fieldSchema)
+		if (script.previousModules.valid())
+		{
+			if (m_impl->script.previousModules.valid())
+				for (const auto& [name, entry] : m_impl->script.previousModules)
+					script.previousModules.raw_set(name, entry);
+			for (const auto& [name, entry] : m_impl->script.moduleCache)
+				if (!script.moduleCache.raw_get<sol::object>(name).valid())
+					script.previousModules.raw_set(name, entry);
+		}
+		if (!m_impl->previous)
+		{
+			m_impl->previous.emplace(Impl::PreviousBehaviour{
+			    m_impl->script, LuaTableSnapshot(m_impl->instance), m_impl->entityFields, m_impl->faulted});
+			m_impl->entityFields = CopyBindings(m_impl->entityFields);
+		}
+		else if (m_impl->script.previousModules.valid())
+			m_impl->script.previousModules.clear();
+
+		const auto& previousSchema = m_impl->script.fieldSchema;
+		const auto& fieldSchema = script.fieldSchema;
+		for (const auto& previous : previousSchema)
 		{
 			if (previous.name != "entity" &&
 			    std::ranges::find(fieldSchema, previous.name, &ScriptFieldDefinition::name) == fieldSchema.end())
@@ -181,14 +296,14 @@ namespace NeneEngine
 		for (const auto& definition : fieldSchema)
 		{
 			if (definition.name == "entity") continue;
-			const auto previous = std::ranges::find(m_impl->fieldSchema, definition.name, &ScriptFieldDefinition::name);
-			if (previous == m_impl->fieldSchema.end() || previous->defaultValue != definition.defaultValue ||
+			const auto previous = std::ranges::find(previousSchema, definition.name, &ScriptFieldDefinition::name);
+			if (previous == previousSchema.end() || previous->defaultValue != definition.defaultValue ||
 			    previous->minimum != definition.minimum || previous->maximum != definition.maximum ||
 			    previous->options != definition.options)
 				m_impl->SetField(definition, fields);
 		}
-		m_impl->SetClass(scriptClass, fieldSchema);
-		m_impl->fieldSchema = fieldSchema;
+		m_impl->SetClass(script.scriptClass, fieldSchema);
+		m_impl->script = std::move(script);
 		m_impl->faulted = false;
 	}
 

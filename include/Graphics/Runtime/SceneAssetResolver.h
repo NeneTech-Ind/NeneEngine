@@ -15,7 +15,7 @@ namespace NeneEngine
 	struct ModelAsset
 	{
 		ResourceLoadState state = ResourceLoadState::Loading;
-		eastl::shared_ptr<const CachedResource<eastl::vector<MeshPart>>> parts;
+		eastl::shared_ptr<const CachedResource<ImportedModel>> resource;
 		std::string error;
 	};
 
@@ -26,6 +26,9 @@ namespace NeneEngine
 		MeshRenderRuntimeBinding Resolve(const std::string& meshPath, int meshPart, const std::string& texturePath,
 		                                 const std::string& shaderPath, PrimitiveType primitive,
 		                                 IRenderAdapter& renderer);
+		[[nodiscard]] MeshGeometryBinding ResolveGeometry(const std::string& meshPath, int meshPart,
+		                                                  PrimitiveType primitive, IRenderAdapter& renderer,
+		                                                  bool useMeshPrimitive = false);
 		eastl::shared_ptr<const ModelAsset> Model(const std::string& path);
 		GPUTexture Texture(const std::string& path, IRenderAdapter& renderer);
 		GPUShaderProgram Shader(const std::string& path, IRenderAdapter& renderer,
@@ -34,8 +37,10 @@ namespace NeneEngine
 		[[nodiscard]] ResourceLoadState GetTextureState(const std::string& path, const IRenderAdapter& renderer) const;
 		[[nodiscard]] ResourceLoadState GetShaderState(const std::string& path, const IRenderAdapter& renderer) const;
 		void RetryFailed();
+		[[nodiscard]] uint64_t GetRetryRevision() const;
 
 	  private:
+		MeshGeometryBinding ResolveMesh(const std::string& path, int part, IRenderAdapter& renderer);
 		struct Impl;
 		eastl::shared_ptr<Impl> m_impl;
 	};

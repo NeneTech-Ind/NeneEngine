@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Graphics/Runtime/LocalAabb.h"
+
 #include <EASTL/shared_ptr.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/vector.h>
@@ -99,6 +101,7 @@ namespace NeneEngine
 		GPUBufferId indexBufferId{};
 		uint32_t vertexCount = 0;
 		uint32_t indexCount = 0;
+		std::optional<LocalAabb> localBounds{};
 
 		constexpr bool IsValid() const noexcept { return meshId.IsValid(); }
 	};
@@ -201,6 +204,29 @@ namespace NeneEngine
 		ShaderId shaderId{};
 		TextureId textureId{};
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
+		uint32_t objectCount = 1;
+	};
+
+	struct RenderTargetImage
+	{
+		uint32_t width = 0;
+		uint32_t height = 0;
+		eastl::vector<uint8_t> pixels;
+	};
+
+	struct RenderSubmissionStats
+	{
+		uint32_t submittedObjects = 0;
+		uint32_t drawCalls = 0;
+		uint32_t stateChanges = 0;
+		uint32_t debugDrawCalls = 0;
+		uint32_t skippedObjects = 0;
+		uint32_t width = 0;
+		uint32_t height = 0;
+		bool completed = false;
+		float sortingMs = 0.0f;
+		float firstDepth = 0.0f;
+		float lastDepth = 0.0f;
 	};
 
 } // namespace NeneEngine

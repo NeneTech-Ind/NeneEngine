@@ -11,6 +11,7 @@
 #include <EASTL/unordered_map.h>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <sol/sol.hpp>
 #include <string>
 #include <utility>
@@ -22,15 +23,23 @@ namespace NeneEngine::ECS
 		struct RuntimeBehaviour
 		{
 			std::string scriptPath;
-			std::uint64_t scriptRevision;
+			std::uint64_t attemptedRevision;
+			std::optional<int> attemptedLimit;
 			lua_State* luaState = nullptr;
 			eastl::unique_ptr<LuaBehaviour> behaviour;
+		};
+
+		struct FailedScript
+		{
+			std::string path;
+			std::uint64_t revision;
+			std::optional<int> instructionLimit;
 		};
 
 		ScriptEngine& scriptEngine;
 		World& world;
 		eastl::unordered_map<Entity, RuntimeBehaviour> behaviours;
-		eastl::unordered_map<Entity, std::string> failedScripts;
+		eastl::unordered_map<Entity, FailedScript> failedScripts;
 		DelegateHandle collisionSubscription;
 		std::uint64_t scriptCacheGeneration = 0;
 
@@ -47,32 +56,32 @@ namespace NeneEngine::ECS
 		}
 
 		eastl::unique_ptr<LuaBehaviour> CreateBehaviour(Entity entity, const ScriptComponent& component,
-		                                               const sol::table& scriptClass, const ScriptFieldSchema& fieldSchema)
+		                                                LuaScriptInstance instance)
 		{
-			return eastl::make_unique<LuaBehaviour>(world, entity, scriptClass, component.scriptPath, fieldSchema,
-			                                       component.fields);
+			return eastl::make_unique<LuaBehaviour>(world, entity, std::move(instance), component.scriptPath,
+			                                        component.fields);
 		}
 
 		void ReloadBehaviourIfChanged(Entity entity, const ScriptComponent& component, RuntimeBehaviour& runtime)
 		{
 			const std::filesystem::path scriptPath{component.scriptPath};
 			const auto revision = scriptEngine.GetScriptRevision(scriptPath);
-			if (runtime.scriptRevision == revision) return;
-
-			const auto* scriptClass = scriptEngine.LoadScript(scriptPath);
-			const auto* fieldSchema = scriptEngine.GetFieldSchema(scriptPath);
-			if (!scriptClass || !fieldSchema) return;
+			if (runtime.attemptedRevision == revision && runtime.attemptedLimit == component.instructionLimit) return;
+			runtime.attemptedRevision = revision;
+			runtime.attemptedLimit = component.instructionLimit;
+			LuaScriptInstance instance;
+			if (!scriptEngine.InstantiateScript(scriptPath, instance, component.instructionLimit, entity)) return;
 
 			auto& behaviour = runtime.behaviour;
 			if (behaviour->HasStarted())
-				behaviour->Reload(*scriptClass, *fieldSchema, component.fields);
+				behaviour->Reload(std::move(instance), component.fields);
 			else
 			{
+				auto replacement = CreateBehaviour(entity, component, std::move(instance));
 				behaviour->OnDestroy();
-				behaviour = CreateBehaviour(entity, component, *scriptClass, *fieldSchema);
+				behaviour = std::move(replacement);
 				behaviour->OnStart();
 			}
-			runtime.scriptRevision = revision;
 		}
 
 		void Update(float deltaTime)
@@ -101,29 +110,30 @@ namespace NeneEngine::ECS
 				if (runtime == behaviours.end())
 				{
 					const auto failed = failedScripts.find(entity);
-					const bool wasFailed = failed != failedScripts.end() && failed->second == component.scriptPath;
+					const bool wasFailed = failed != failedScripts.end() && failed->second.path == component.scriptPath &&
+					                       failed->second.instructionLimit == component.instructionLimit;
 					if (wasFailed && !scriptsChanged) continue;
 
 					const std::filesystem::path scriptPath{component.scriptPath};
-					if (wasFailed && scriptEngine.GetScriptRevision(scriptPath) == 0) continue;
-					failedScripts.erase(entity);
-
-					const sol::table* scriptClass = scriptEngine.LoadScript(scriptPath);
-					const ScriptFieldSchema* fieldSchema = scriptEngine.GetFieldSchema(scriptPath);
-					if (scriptClass == nullptr || fieldSchema == nullptr)
+					if (wasFailed && failed->second.revision == scriptEngine.GetScriptRevision(scriptPath)) continue;
+					LuaScriptInstance instance;
+					if (!scriptEngine.InstantiateScript(scriptPath, instance, component.instructionLimit, entity))
 					{
-						failedScripts.emplace(entity, component.scriptPath);
+						failedScripts.insert_or_assign(
+						    entity, FailedScript{component.scriptPath, scriptEngine.GetScriptRevision(scriptPath),
+						                         component.instructionLimit});
 						continue;
 					}
 
+					auto* luaState = instance.scriptClass.lua_state();
 					RuntimeBehaviour newRuntime{component.scriptPath, scriptEngine.GetScriptRevision(scriptPath),
-					                            scriptClass->lua_state(),
-					                            CreateBehaviour(entity, component, *scriptClass, *fieldSchema)};
+					                            component.instructionLimit, luaState,
+					                            CreateBehaviour(entity, component, std::move(instance))};
 					runtime = behaviours.emplace(entity, std::move(newRuntime)).first;
 					failedScripts.erase(entity);
 					runtime->second.behaviour->OnStart();
 				}
-				else if (scriptsChanged)
+				else if (scriptsChanged || runtime->second.attemptedLimit != component.instructionLimit)
 					ReloadBehaviourIfChanged(entity, component, runtime->second);
 
 				runtime->second.behaviour->OnUpdate(deltaTime);
@@ -147,7 +157,8 @@ namespace NeneEngine::ECS
 			for (auto failed = failedScripts.begin(); failed != failedScripts.end();)
 			{
 				const auto* component = registry.try_get<ScriptComponent>(failed->first);
-				if (registry.valid(failed->first) && component != nullptr && component->scriptPath == failed->second)
+				if (registry.valid(failed->first) && component != nullptr &&
+				    component->scriptPath == failed->second.path)
 					++failed;
 				else
 					failed = failedScripts.erase(failed);
@@ -208,6 +219,12 @@ namespace NeneEngine::ECS
 	{
 		(void)world;
 		m_impl->Update(deltaTime);
+	}
+
+	void ScriptSystem::OnSceneReplacing(World& world)
+	{
+		(void)world;
+		m_impl->ClearBehaviours();
 	}
 
 	void ScriptSystem::OnSceneRestored(World& world)

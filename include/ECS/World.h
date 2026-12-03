@@ -5,15 +5,26 @@
 #include "EventBus.h"
 #include "Entity.h"
 #include "Systems/ISystem.h"
+#include "VisibilityRegistry.h"
 
 #include <EASTL/deque.h>
+#include <EASTL/span.h>
 #include <EASTL/unique_ptr.h>
+#include <EASTL/unordered_map.h>
+#include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
+#include <array>
 #include <cstdint>
 #include <entt/entt.hpp>
 #include <memory>
 #include <string>
 #include <utility>
+
+namespace NeneEngine
+{
+	class IRenderAdapter;
+	class SceneAssetResolver;
+}
 
 namespace NeneEngine::ECS
 {
@@ -65,6 +76,8 @@ namespace NeneEngine::ECS
 
 		// ===== Update =====
 		void Update(float deltaTime);
+		void SyncVisibility(SceneAssetResolver* assets = nullptr, eastl::span<IRenderAdapter* const> renderers = {});
+		void SwapSceneRegistry(World& preparedScene);
 
 		// ===== Play =====
 		void NotifyPlayStarted();
@@ -77,14 +90,37 @@ namespace NeneEngine::ECS
 
 		entt::registry& GetRegistry() { return m_registry; }
 		const entt::registry& GetRegistry() const { return m_registry; }
+		[[nodiscard]] VisibilityRegistry& GetVisibilityRegistry() { return m_visibilityRegistry; }
+		[[nodiscard]] const VisibilityRegistry& GetVisibilityRegistry() const { return m_visibilityRegistry; }
 		[[nodiscard]] std::weak_ptr<const WorldLifetime> GetLifetime() const { return m_lifetime; }
 
 	  private:
+		using EntitySet = eastl::unordered_set<Entity, std::hash<Entity>>;
+		class VisibilityMatrices;
+		class VisibilityGeometry;
+
 		void DetachFromParent(Entity entity);
 		void FlushDeferredDestruction();
+		void ConnectVisibilityObservers();
+		void OnVisibilityComponentChanged(entt::registry&, Entity entity);
+		void OnVisibilityTransformChanged(entt::registry&, Entity entity);
+		void InvalidateVisibility();
+		void RefreshVisibilityParent(Entity entity);
+		void CollectVisibilityTransformChanges();
+		void SyncEntityVisibility(Entity entity, VisibilityMatrices& matrices);
+		void UpdateVisibilityBounds(Entity entity, const std::optional<LocalAabb>& localBounds,
+		                            VisibilityMatrices& matrices);
 
 		EventBus m_eventBus;
 		entt::registry m_registry;
+		VisibilityRegistry m_visibilityRegistry;
+		eastl::unique_ptr<VisibilityGeometry> m_visibilityGeometry;
+		EntitySet m_visibilityChanges;
+		EntitySet m_visibilityTransformChanges;
+		eastl::unordered_map<Entity, Entity, std::hash<Entity>> m_visibilityParents;
+		eastl::unordered_map<Entity, EntitySet, std::hash<Entity>> m_visibilityChildren;
+		std::array<entt::scoped_connection, 9> m_visibilityObservers;
+		bool m_rebuildVisibility = false;
 		eastl::vector<eastl::unique_ptr<ISystem>> m_systems;
 		eastl::deque<Entity> m_pendingDestruction;
 		std::shared_ptr<WorldLifetime> m_lifetime;
