@@ -15,7 +15,7 @@ endif()
 
 project(
     NeneEngine
-    VERSION 1.1.1
+    VERSION 1.2.0
     DESCRIPTION "Game engine"
     LANGUAGES CXX C
 )
