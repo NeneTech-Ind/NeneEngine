@@ -674,6 +674,82 @@ namespace
 		      "A fixed module did not reach both actors");
 	}
 
+	void TestReloadWithoutModulesKeepsLatestRevision()
+	{
+		ScriptTest test;
+		test.assets.Write("actor.lua", EnvironmentScript(0));
+		const auto actor = test.Actor("Actor", "actor.lua");
+		test.Tick();
+		test.assets.Write("actor.lua", EnvironmentScript(100));
+		test.Reload();
+		Check(test.Position(actor) == glm::vec3(101, 1, 102), "The module-free revision did not become active");
+
+		test.assets.Write("broken.lua", "error('broken lazy module')");
+		test.assets.Write("actor.lua", "local module = '" + test.assets.Module("broken") + R"lua('
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update() require(module) end
+			return Actor
+		)lua");
+		test.Reload();
+		Check(test.engine.FindFailedScript() != nullptr, "The failed lazy import was not reported");
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(102, 2, 103),
+		      "A failed reload must restore the latest working revision and self, not an older backup");
+
+		test.assets.Write("actor.lua", EnvironmentScript(200));
+		test.Reload();
+		Check(test.Position(actor) == glm::vec3(201, 1, 104) && test.engine.FindFailedScript() == nullptr,
+		      "A corrected revision did not recover after the rollback");
+	}
+
+	void TestNestedStateRollback()
+	{
+		ScriptTest test;
+		test.assets.Write("actor.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			local retained
+			function Actor:on_start()
+				local key = {}
+				local state = { count = 1, removed = 7 }
+				state.self, state.owner, state[key] = state, self, key
+				setmetatable(state, { marker = 3 })
+				self.state, self.alias, self.key = state, state, key
+				retained = state
+			end
+			function Actor:on_update()
+				assert(self.state == retained and self.alias == retained)
+				assert(retained.self == retained and retained.owner == self and retained[self.key] == self.key)
+				assert(retained.count == 1 and retained.removed == 7 and retained.added == nil)
+				assert(getmetatable(retained).marker == 3)
+				self.entity:set_position(nene.vec3(retained.count, retained.removed, getmetatable(retained).marker))
+			end
+			return Actor
+		)lua");
+		const auto actor = test.Actor("Actor", "actor.lua");
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(1, 7, 3), "Nested state fixture did not initialize");
+
+		test.assets.Write("broken.lua", "error('broken lazy module')");
+		test.assets.Write("actor.lua", "local module = '" + test.assets.Module("broken") + R"lua('
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				self.state.count, self.state.removed, self.state.added = 99, nil, true
+				self.state.self, self.state.owner, self.state[self.key] = nil, nil, false
+				getmetatable(self.state).marker = 99
+				setmetatable(self.state, {})
+				self.state = {}
+				require(module)
+			end
+			return Actor
+		)lua");
+		test.Reload();
+		Check(test.engine.FindFailedScript() != nullptr, "The nested-state reload failure was not reported");
+		test.world.GetComponent<ECS::TransformComponent>(actor)->position = {};
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(1, 7, 3),
+		      "Rollback must restore nested values, aliases, cycles, table keys, metatables and closure references");
+	}
+
 	void TestCombinedLazyReloadFailure()
 	{
 		ScriptTest test;
@@ -706,6 +782,8 @@ int main()
 		TestModules();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();
+		TestReloadWithoutModulesKeepsLatestRevision();
+		TestNestedStateRollback();
 		TestCombinedLazyReloadFailure();
 		TestInstructionLimits();
 		std::cout << "Lua sandbox tests passed\n";

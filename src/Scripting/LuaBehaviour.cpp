@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <sol/sol.hpp>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace NeneEngine
 {
@@ -24,6 +26,51 @@ namespace NeneEngine
 				copy.raw_set(key, value);
 			return copy;
 		}
+
+		class LuaTableSnapshot final
+		{
+		  public:
+			explicit LuaTableSnapshot(const sol::table& root)
+			{
+				std::unordered_set<const void*> visited;
+				const auto capture = [&](const sol::table& table)
+				{
+					if (!visited.insert(table.pointer()).second) return;
+					m_tables.push_back({table, CopyBindings(table), table[sol::metatable_key].get<sol::object>()});
+				};
+				capture(root);
+				for (size_t index = 0; index < m_tables.size(); ++index)
+				{
+					const auto bindings = m_tables[index].bindings;
+					const auto metatable = m_tables[index].metatable;
+					for (const auto& [key, value] : bindings)
+					{
+						if (key.get_type() == sol::type::table) capture(key.as<sol::table>());
+						if (value.get_type() == sol::type::table) capture(value.as<sol::table>());
+					}
+					if (metatable.get_type() == sol::type::table) capture(metatable.as<sol::table>());
+				}
+			}
+
+			void Restore()
+			{
+				for (auto& table : m_tables) table.original.clear();
+				for (auto& table : m_tables)
+				{
+					for (const auto& [key, value] : table.bindings) table.original.raw_set(key, value);
+					table.original[sol::metatable_key] = table.metatable;
+				}
+			}
+
+		  private:
+			struct Table
+			{
+				sol::table original;
+				sol::table bindings;
+				sol::object metatable;
+			};
+			std::vector<Table> m_tables;
+		};
 
 		int LookupBehaviourField(lua_State* state)
 		{
@@ -74,8 +121,7 @@ namespace NeneEngine
 		struct PreviousBehaviour
 		{
 			LuaScriptInstance script;
-			sol::table fields;
-			sol::object metatable;
+			LuaTableSnapshot fields;
 			sol::table entityFields;
 			bool faulted;
 		};
@@ -152,10 +198,7 @@ namespace NeneEngine
 		void RestorePrevious()
 		{
 			script.reloadStatus->rejectedBehaviours.insert(entity);
-			instance.clear();
-			for (const auto& [key, value] : previous->fields)
-				instance.raw_set(key, value);
-			instance[sol::metatable_key] = previous->metatable;
+			previous->fields.Restore();
 			entityFields = std::move(previous->entityFields);
 			faulted = previous->faulted;
 			script = std::move(previous->script);
@@ -186,9 +229,8 @@ namespace NeneEngine
 				faulted = true;
 				return false;
 			}
-			if (previous && !modules.completed.empty() &&
-			    std::ranges::all_of(previous->script.moduleLoads->completed,
-			                        [&](const auto& name) { return modules.completed.contains(name); }))
+			if (previous && std::ranges::all_of(previous->script.moduleLoads->completed,
+			                                    [&](const auto& name) { return modules.completed.contains(name); }))
 			{
 				script.reloadStatus->rejectedBehaviours.erase(entity);
 				if (previous->script.previousModules.valid()) previous->script.previousModules.clear();
@@ -237,8 +279,7 @@ namespace NeneEngine
 		if (!m_impl->previous)
 		{
 			m_impl->previous.emplace(Impl::PreviousBehaviour{
-			    m_impl->script, CopyBindings(m_impl->instance),
-			    m_impl->instance[sol::metatable_key].get<sol::object>(), m_impl->entityFields, m_impl->faulted});
+			    m_impl->script, LuaTableSnapshot(m_impl->instance), m_impl->entityFields, m_impl->faulted});
 			m_impl->entityFields = CopyBindings(m_impl->entityFields);
 		}
 		else if (m_impl->script.previousModules.valid())

@@ -105,7 +105,7 @@ INCLUDED COMPONENTS
    Purpose:
    CPU frame and scope profiling
    License:
-   BSD 3-Clause
+   BSD 3-Clause, BSD 2-Clause and MIT (bundled components)
    Local license file:
    out/build/x64-debug/vcpkg_installed/x64-windows/share/tracy/copyright
 
