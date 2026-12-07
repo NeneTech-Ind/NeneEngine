@@ -38,7 +38,7 @@ namespace NeneEngine
 					}
 				}
 				if (!entry.is_regular_file()) continue;
-				std::string extension = entry.path().extension().string();
+				std::string extension = GenericPathToUtf8(entry.path().extension());
 				eastl::transform(extension.begin(), extension.end(), extension.begin(),
 				               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 				AssetKind kind;

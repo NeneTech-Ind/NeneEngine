@@ -913,7 +913,7 @@ namespace NeneEngine
 		const auto& path = texture ? material.texturePath : material.shaderPath;
 		const auto kind = texture ? AssetKind::Texture : AssetKind::Shader;
 		const std::string label =
-		    path.empty() ? (texture ? "None" : "Default") : std::filesystem::path(path).filename().string();
+		    path.empty() ? (texture ? "None" : "Default") : GenericPathToUtf8(PathFromUtf8(path).filename());
 
 		if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
 		if (ImGui::BeginCombo(texture ? "##Texture" : "##Shader", label.c_str()))

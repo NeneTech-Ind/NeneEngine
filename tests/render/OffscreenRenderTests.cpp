@@ -1,5 +1,6 @@
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
+#include "Core/PathResolver.h"
 #include "Core/ResourceLoadQueue.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/CameraComponent.h"
@@ -106,7 +107,7 @@ namespace
 	{
 		std::ofstream file(path);
 		file << value.dump(2) << '\n';
-		Require(static_cast<bool>(file), "Could not write " + path.string());
+		Require(static_cast<bool>(file), "Could not write " + GenericPathToUtf8(path));
 	}
 
 	bool SameFile(const fs::path& lhs, const fs::path& rhs)
@@ -273,6 +274,44 @@ namespace
 		}
 	}
 
+	void CheckUnicodeTexture(const fs::path& output, SceneAssetResolver& assets, DiligentDX12Adapter& renderer,
+	                         ResourceLoadQueue& loads)
+	{
+		const auto directory = fs::absolute(output) / "unicode-texture" / u8"\u7D20\u6750";
+		fs::create_directories(directory);
+		const auto texturePath = directory / u8"\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430.png";
+		const auto source = fs::path(NENE_RENDER_FIXTURE_DIR) / "checker.png";
+		fs::copy_file(source, texturePath, fs::copy_options::overwrite_existing);
+		auto metadataPath = texturePath;
+		metadataPath.replace_extension(".texture.json");
+		WriteJson(metadataPath, {{"filter", "nearest"}, {"addressMode", "clamp"}});
+
+		ECS::World scene;
+		ECS::MeshRendererComponent mesh;
+		mesh.meshPath = "@quad";
+		mesh.texturePath = PortableAssetPath(texturePath);
+		scene.AddComponent<ECS::MeshRendererComponent>(scene.CreateEntity("Unicode texture"), mesh);
+		const auto scenePath = directory.parent_path() / "scene.json";
+		SceneSerializer::SaveToFile(scene, scenePath);
+
+		ECS::World reloaded;
+		SceneSerializer::LoadFromFile(scenePath, reloaded);
+		const auto meshes = reloaded.GetRegistry().view<const ECS::MeshRendererComponent>();
+		Require(meshes.size() == 1, "Reloaded scene must contain the textured object");
+		const auto& path = meshes.get<const ECS::MeshRendererComponent>(meshes.front()).texturePath;
+		Require(path == mesh.texturePath && SameFile(ResolveAssetPath(path), texturePath),
+		        "Reloaded scene must resolve the texture's Unicode path");
+		WaitForAssets(reloaded, assets, renderer, loads);
+		const auto texture = assets.Texture(path, renderer);
+		const auto expected = ReadPng(source);
+		Require(texture.IsValid() && texture.width == expected.width && texture.height == expected.height,
+		        "Unicode texture must be decoded and uploaded at its original size");
+		const auto resource = ResourceManager::GetInstance().Load<TextureResource>(GenericPathToUtf8(texturePath));
+		Require(resource && resource->GetData().filterMode == TextureFilterMode::Nearest &&
+		            resource->GetData().addressMode == TextureAddressMode::Clamp,
+		        "Unicode texture must use the sampler settings from its sidecar");
+	}
+
 	int Run(const Options& options)
 	{
 		if (options.comparatorChecks)
@@ -313,14 +352,19 @@ namespace
 		ResourceLoadQueue loads(jobs);
 		SceneAssetResolver assets(&loads);
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
+		CheckUnicodeTexture(options.output, assets, renderer, loads);
 		ECS::World world;
 		SceneSerializer::Deserialize(sceneJson, world, false);
 		for (const auto entity : world.GetRegistry().view<ECS::MeshRendererComponent>())
 		{
 			auto& mesh = *world.GetComponent<ECS::MeshRendererComponent>(entity);
 			for (auto* path : {&mesh.texturePath, &mesh.shaderPath, &mesh.meshPath})
-				if (!path->empty() && path->front() != '@' && fs::path(*path).is_relative())
-					*path = fs::absolute(options.scene.parent_path() / *path).lexically_normal().string();
+			{
+				if (path->empty() || path->front() == '@') continue;
+				const auto assetPath = PathFromUtf8(*path);
+				if (assetPath.is_relative())
+					*path = GenericPathToUtf8(fs::absolute(options.scene.parent_path() / assetPath).lexically_normal());
+			}
 		}
 		const auto cameras = world.GetRegistry().view<ECS::CameraComponent>();
 		Require(cameras.size() == 1, "Render fixture must contain exactly one camera");

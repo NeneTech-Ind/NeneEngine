@@ -2,6 +2,7 @@
 
 #include "Graphics/Loaders/TextureLoader.h"
 
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
 #include <filesystem>
@@ -42,12 +43,11 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Texture Metadata Load");
 		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
 
-		if (!std::filesystem::exists(path)) throw std::runtime_error("Texture file does not exist: " + path);
-
-		const std::filesystem::path texturePath{path};
+		const auto texturePath = PathFromUtf8(path);
+		if (!std::filesystem::exists(texturePath)) throw std::runtime_error("Texture file does not exist: " + path);
 		// The loader keeps CPU metadata only; backend adapters perform the actual GPU upload.
-		const std::filesystem::path metadataPath =
-		    texturePath.parent_path() / (texturePath.stem().string() + ".texture.json");
+		auto metadataPath = texturePath;
+		metadataPath.replace_extension(".texture.json");
 		const nlohmann::json metadata = ReadMetadata(metadataPath);
 		return TextureResource{path, true, ReadFilterMode(metadata), ReadAddressMode(metadata)};
 	}
