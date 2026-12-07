@@ -4,7 +4,7 @@
 Checks a Windows NeneEngine release ZIP and runs its smoke test.
 
 .EXAMPLE
-.\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-1.1.1-win64.zip
+.\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-1.2.1-win64.zip -ExpectedVersion 1.2.1
 #>
 [CmdletBinding()]
 param(
@@ -13,7 +13,10 @@ param(
     [string]$PackagePath,
 
     [ValidateRange(1, 3600)]
-    [int]$TimeoutSeconds = 60
+    [int]$TimeoutSeconds = 60,
+
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
+    [string]$ExpectedVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +24,13 @@ $ErrorActionPreference = 'Stop'
 $archive = Get-Item -LiteralPath $PackagePath
 if ($archive -isnot [System.IO.FileInfo] -or $archive.Extension -ne '.zip') {
     throw "Expected a ZIP file at '$PackagePath'."
+}
+if ($archive.Name -notmatch '^NeneEngine-([0-9]+\.[0-9]+\.[0-9]+)-win64\.zip$') {
+    throw "Expected a release archive named NeneEngine-X.Y.Z-win64.zip, found '$($archive.Name)'."
+}
+$archiveVersion = $Matches[1]
+if ($ExpectedVersion -and $archiveVersion -ne $ExpectedVersion) {
+    throw "ZIP version '$archiveVersion' does not match expected release version '$ExpectedVersion'."
 }
 
 $tempRoot = (Resolve-Path -LiteralPath ([System.IO.Path]::GetTempPath())).ProviderPath
@@ -36,12 +46,19 @@ try {
     }
 
     $executable = $executables[0]
+    $executableVersion = $executable.VersionInfo.ProductVersion
+    if ($executableVersion -ne $archiveVersion) {
+        throw "NeneEngine.exe version '$executableVersion' does not match ZIP version '$archiveVersion'."
+    }
     $packageRoot = $executable.DirectoryName
     $requiredFiles = @(
         'README.txt'
         'LICENSE.txt'
         'THIRD_PARTY_NOTICES.txt'
+        'msvcp140.dll'
         'msvcp140_2.dll'
+        'vcruntime140.dll'
+        'vcruntime140_1.dll'
         'assets/config/engine.json'
         'assets/scenes/demo_scene.json'
         'assets/engine/shaders/textured_mesh.shader'

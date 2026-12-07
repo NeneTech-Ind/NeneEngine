@@ -21,12 +21,12 @@ cmake --preset x64-release
 cmake --build out/build/x64-release --config Release
 cpack --config out/build/x64-release/CPackConfig.cmake
 
-.\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-X.Y.Z-win64.zip
+.\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-X.Y.Z-win64.zip -ExpectedVersion X.Y.Z
 ```
 
-Run the commands in order and stop at the first failure. CPack writes the ZIP to `out/package/`. The [package check](../../tools/Test-ReleasePackage.ps1) extracts the archive to a temporary directory, checks the required files, and runs `NeneEngine.exe --smoke-test` with a fresh profile.
+Run the commands in order and stop at the first failure. CPack writes the ZIP to `out/package/`. The [package check](../../tools/Test-ReleasePackage.ps1) extracts it to a temporary directory and checks for the required files, including the MSVC runtime DLLs. It compares the versions in the ZIP name and the executable with the release version before running `NeneEngine.exe --smoke-test` with a fresh profile.
 
-Extract the same ZIP into a fresh folder and run `NeneEngine.exe` from there. Check that the editor opens the demo scene, then exercise the main change in the release. Keep this ZIP for upload after both checks pass. Return to the original checkout to push `main` and the tag.
+Run the package check again on a clean Windows x64 system that supports DirectX 12 and has no Microsoft Visual C++ Redistributable installed. On that system, extract the same ZIP into a fresh folder and start `NeneEngine.exe` from there. Check that the editor opens the demo scene, then try the main change in the release. Once both checks pass, keep the ZIP for upload and return to the original checkout to push `main` and the tag.
 
 ## Draft the GitHub release
 
