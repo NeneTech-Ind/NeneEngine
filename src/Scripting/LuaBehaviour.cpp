@@ -144,7 +144,7 @@ namespace NeneEngine
 		void SetClass(const sol::table& scriptClass, const ScriptFieldSchema& schema)
 		{
 			if (!std::ranges::any_of(schema, [](const auto& field)
-			    { return std::holds_alternative<ScriptEntityReference>(field.defaultValue); }))
+			    { return eastl::holds_alternative<ScriptEntityReference>(field.defaultValue); }))
 			{
 				instance[sol::metatable_key] = scriptClass;
 				return;
@@ -166,7 +166,7 @@ namespace NeneEngine
 			if (entityFields.valid()) entityFields.raw_set(name, sol::lua_nil);
 		}
 
-		void SetField(const ScriptFieldDefinition& definition, const std::map<std::string, ScriptFieldValue>& fields)
+		void SetField(const ScriptFieldDefinition& definition, const eastl::map<std::string, ScriptFieldValue>& fields)
 		{
 			const auto field = fields.find(definition.name);
 			const ScriptFieldValue* value = &definition.defaultValue;
@@ -178,7 +178,7 @@ namespace NeneEngine
 					NENE_LOG_WARN("Script '{}': invalid value for field '{}'; using its default", scriptPath,
 					              definition.name);
 			}
-			if (const auto* reference = std::get_if<ScriptEntityReference>(value))
+			if (const auto* reference = eastl::get_if<ScriptEntityReference>(value))
 			{
 				instance.raw_set(definition.name, sol::lua_nil);
 				if (!entityFields.valid()) entityFields = sol::state_view(instance.lua_state()).create_table();
@@ -187,7 +187,7 @@ namespace NeneEngine
 			}
 
 			if (entityFields.valid()) entityFields.raw_set(definition.name, sol::lua_nil);
-			std::visit([&](const auto& fieldValue)
+			eastl::visit([&](const auto& fieldValue)
 			{
 				if constexpr (!std::is_same_v<std::decay_t<decltype(fieldValue)>, ScriptEntityReference>)
 					instance.raw_set(definition.name, fieldValue);
@@ -243,7 +243,7 @@ namespace NeneEngine
 	};
 
 	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, LuaScriptInstance script, std::string_view scriptPath,
-	                           const std::map<std::string, ScriptFieldValue>& fields)
+	                           const eastl::map<std::string, ScriptFieldValue>& fields)
 	    : m_impl(eastl::make_unique<Impl>(world))
 	{
 		m_impl->scriptPath = scriptPath;
@@ -267,7 +267,7 @@ namespace NeneEngine
 		return m_impl->started;
 	}
 
-	void LuaBehaviour::Reload(LuaScriptInstance script, const std::map<std::string, ScriptFieldValue>& fields)
+	void LuaBehaviour::Reload(LuaScriptInstance script, const eastl::map<std::string, ScriptFieldValue>& fields)
 	{
 		if (script.previousModules.valid())
 		{

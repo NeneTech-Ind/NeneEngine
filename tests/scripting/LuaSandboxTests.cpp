@@ -570,6 +570,49 @@ namespace
 		Check(test.Position(actor).x == 20, "Changes to a module under a Unicode path must reload");
 	}
 
+	void TestScriptFieldsAndTagsSerialization()
+	{
+		const auto components = nlohmann::json::parse(R"json({
+			"Tag": {"name": "Tagged actor", "tags": ["zeta", "alpha", "zeta"]},
+			"ScriptComponent": {
+				"scriptPath": "actor.lua",
+				"fields": {
+					"active": {"type": "bool", "value": true},
+					"count": {"type": "int", "value": 4},
+					"speed": {"type": "float", "value": 1.5},
+					"mode": {"type": "string", "value": "walk"},
+					"offset": {"type": "vec3", "value": {"x": 1, "y": 2, "z": 3}}
+				}
+			}
+		})json");
+		auto expectedTag = components.at("Tag");
+		expectedTag["tags"] = {"alpha", "zeta"};
+		const auto checkComponents = [&](const nlohmann::json& written)
+		{
+			Check(written.at("Tag") == expectedTag, "Tags must remain a sorted, unique JSON array");
+			Check(written.at("ScriptComponent") == components.at("ScriptComponent"),
+			      "Script fields must retain their names, types and values in JSON");
+		};
+
+		TestAssets assets("assets/scenes");
+		const auto scenePath = assets.Path() / "tagged.json";
+		const nlohmann::json entity{{"id", 1}, {"components", components}};
+		const nlohmann::json scene{{"version", SceneSerializer::CurrentVersion}, {"entities", {entity}}};
+		assets.Write("tagged.json", scene.dump());
+		ECS::World world;
+		SceneSerializer::LoadFromFile(scenePath, world);
+		SceneSerializer::SaveToFile(world, scenePath);
+		checkComponents(SceneSerializer::ReadFromFile(scenePath).at("entities").at(0).at("components"));
+
+		const nlohmann::json prefab{{"components", components}};
+		assets.Write("tagged.prefab.json", prefab.dump());
+		PrefabLibrary prefabs(world, assets.Path());
+		const auto instance = prefabs.Instantiate("tagged");
+		const auto saved = prefabs.CreateFromEntity("round_trip", instance);
+		const auto document = SceneSerializer::ReadFromFile(assets.Path() / saved);
+		checkComponents(document.at("entities").at(0).at("components"));
+	}
+
 	void TestInstructionLimits()
 	{
 		ScriptTest test;
@@ -840,6 +883,7 @@ int main()
 		TestLuaLevelLoad();
 		TestModules();
 		TestUnicodeScriptPaths();
+		TestScriptFieldsAndTagsSerialization();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();
 		TestReloadWithoutModulesKeepsLatestRevision();

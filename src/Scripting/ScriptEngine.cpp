@@ -86,7 +86,7 @@ namespace NeneEngine
 				const auto& value = saved != script.fields.end() && IsValidScriptFieldValue(field, saved->second)
 				                        ? saved->second
 				                        : field.defaultValue;
-				std::visit([&](const auto& fieldValue)
+				eastl::visit([&](const auto& fieldValue)
 				{
 					if constexpr (std::is_same_v<std::decay_t<decltype(fieldValue)>, ScriptEntityReference>)
 					{
@@ -214,7 +214,7 @@ namespace NeneEngine
 					const char* expected[] = {"bool", "int", "float", "string", "vec3"};
 					if (type.get_type() != sol::type::string ||
 					    (type.as<std::string>() != expected[it->defaultValue.index()] &&
-					     !(type.as<std::string>() == "enum" && std::holds_alternative<std::string>(it->defaultValue))))
+					     !(type.as<std::string>() == "enum" && eastl::holds_alternative<std::string>(it->defaultValue))))
 					{
 						NENE_LOG_ERROR("Script '{}': invalid type for field '{}'", fileName, name);
 						return eastl::nullopt;
@@ -226,15 +226,15 @@ namespace NeneEngine
 						if (min == sol::nil || max == sol::nil || min.get_type() != sol::type::number ||
 						    max.get_type() != sol::type::number)
 							return eastl::nullopt;
-						if (std::holds_alternative<int>(it->defaultValue))
+						if (eastl::holds_alternative<int>(it->defaultValue))
 						{
 							auto low = ReadFieldValue(min), high = ReadFieldValue(max);
-							if (!low || !high || !std::holds_alternative<int>(*low) || !std::holds_alternative<int>(*high) ||
-							    std::get<int>(*low) >= std::get<int>(*high)) return eastl::nullopt;
+							if (!low || !high || !eastl::holds_alternative<int>(*low) || !eastl::holds_alternative<int>(*high) ||
+							    eastl::get<int>(*low) >= eastl::get<int>(*high)) return eastl::nullopt;
 							it->minimum = *low;
 							it->maximum = *high;
 						}
-						else if (std::holds_alternative<float>(it->defaultValue))
+						else if (eastl::holds_alternative<float>(it->defaultValue))
 						{
 							const double low = min.as<double>(), high = max.as<double>();
 							if (!std::isfinite(low) || !std::isfinite(high) || low >= high ||

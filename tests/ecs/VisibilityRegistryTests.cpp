@@ -936,7 +936,7 @@ namespace
 		          registry.get<HierarchyComponent>(child).parent == parent,
 		      "Stop after a swap must restore original data and hierarchy links");
 		const auto& target = registry.get<ScriptComponent>(parent).fields.at("target");
-		Check(std::get<NeneEngine::ScriptEntityReference>(target).target == child,
+		Check(eastl::get<NeneEngine::ScriptEntityReference>(target).target == child,
 		      "Stop after a swap must restore script fields that reference the original entity IDs");
 		Check(!registry.ctx().get<MovementSettings>().useJobSystem, "Restoring the snapshot must keep world settings");
 	}

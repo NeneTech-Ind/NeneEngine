@@ -256,7 +256,7 @@ namespace NeneEngine
 			const char* label = field.name.c_str();
 			if (!field.options.empty())
 			{
-				auto& current = std::get<std::string>(value);
+				auto& current = eastl::get<std::string>(value);
 				bool changed = false;
 				if (ImGui::BeginCombo(label, current.c_str()))
 				{
@@ -270,20 +270,20 @@ namespace NeneEngine
 				}
 				return changed;
 			}
-			return std::visit(
+			return eastl::visit(
 			    [&](auto& current)
 			    {
 				    using Value = std::decay_t<decltype(current)>;
 				    if constexpr (std::is_same_v<Value, bool>)
 					    return Checkbox(label, current, edits);
 				    else if constexpr (std::is_same_v<Value, int>)
-					    return field.minimum ? DrawRangedScriptField(label, current, std::get<int>(*field.minimum),
-					                                                std::get<int>(*field.maximum), edits)
+					    return field.minimum ? DrawRangedScriptField(label, current, eastl::get<int>(*field.minimum),
+					                                                eastl::get<int>(*field.maximum), edits)
 					                         : DrawValueField(label, edits, [&](const char* id)
 					                           { return ImGui::DragInt(id, &current); });
 				    else if constexpr (std::is_same_v<Value, float>)
-					    return field.minimum ? DrawRangedScriptField(label, current, std::get<float>(*field.minimum),
-					                                                std::get<float>(*field.maximum), edits)
+					    return field.minimum ? DrawRangedScriptField(label, current, eastl::get<float>(*field.minimum),
+					                                                eastl::get<float>(*field.maximum), edits)
 					                         : DragFloat(label, current, 0.05f, edits);
 				    else if constexpr (std::is_same_v<Value, std::string>)
 					    return DrawValueField(label, edits,

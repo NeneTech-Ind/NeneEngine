@@ -98,7 +98,7 @@ namespace NeneEngine
 		{
 			for (auto& entry : script.fields)
 			{
-				if (auto* reference = std::get_if<ScriptEntityReference>(&entry.second))
+				if (auto* reference = eastl::get_if<ScriptEntityReference>(&entry.second))
 				{
 					const auto target = remap.find(reference->target);
 					reference->target = target != remap.end() ? target->second : ECS::NullEntity;
