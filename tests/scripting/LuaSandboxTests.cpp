@@ -16,6 +16,7 @@
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/ScriptEngine.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -269,6 +270,15 @@ namespace
 		savedCamera.fovDegrees = 55.0f;
 		savedCamera.aspectRatio = 1.0f;
 		SceneSerializer::SaveToFile(level, assets.Path() / "valid.json");
+		const auto extraCamera = level.CreateEntity("Extra Camera");
+		auto& extra = level.AddComponent<ECS::CameraComponent>(extraCamera);
+		extra.isPrimary = false;
+		extra.fovDegrees = 30.0f;
+		auto twoCameraScene = SceneSerializer::Serialize(level);
+		assets.Write("two_cameras.json", twoCameraScene.dump());
+		auto& entities = twoCameraScene.at("entities");
+		std::reverse(entities.begin(), entities.end());
+		assets.Write("two_cameras_reversed.json", twoCameraScene.dump());
 		assets.Write("broken.json", "{");
 
 		JobSystem jobs;
@@ -346,6 +356,20 @@ namespace
 		Check(replacements == 2 && retainedCamera && retainedCamera->fovDegrees == 55.0f &&
 		          retainedCamera->aspectRatio == 2.0f,
 		      "A level without a camera must retain the existing window camera settings");
+
+		for (const auto* name : {"two_cameras.json", "two_cameras_reversed.json"})
+		{
+			Check(request(assets.Script(name)), "A level with two cameras must be accepted");
+			drain();
+			const auto* matched = world.GetComponent<ECS::CameraComponent>(camera);
+			const auto* tag = world.GetComponent<ECS::TagComponent>(camera);
+			Check(matched && matched->fovDegrees == 55.0f && matched->aspectRatio == 2.0f &&
+			          tag && tag->name == "Window Camera",
+			      "Window camera name must take priority over scene entity order");
+			Check(world.GetRegistry().view<ECS::CameraComponent>().size() == 2,
+			      "The unmatched camera must remain in the loaded level");
+		}
+		Check(replacements == 4, "Both camera orders must load successfully");
 	}
 
 	void TestLuaLevelLoad()
