@@ -5,7 +5,7 @@
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <filesystem>
 #include <iterator>
 #include <string>
@@ -180,7 +180,7 @@ namespace NeneEngine
 		const EditorThemeMetricsConfig& metrics = m_config.metrics;
 		ImGuiStyle& currentStyle = ImGui::GetStyle();
 		ImGuiStyle style;
-		std::copy(std::begin(currentStyle.Colors), std::end(currentStyle.Colors), std::begin(style.Colors));
+		eastl::copy(std::begin(currentStyle.Colors), std::end(currentStyle.Colors), std::begin(style.Colors));
 
 		style.WindowPadding = metrics.windowPadding;
 		style.FramePadding = metrics.framePadding;

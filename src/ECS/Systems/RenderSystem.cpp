@@ -14,14 +14,14 @@
 #include "ECS/RenderSettings.h"
 #include "ECS/World.h"
 
+#include <EASTL/algorithm.h>
+#include <EASTL/string_view.h>
 #include <EASTL/unordered_map.h>
-#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
-#include <string_view>
 
 namespace NeneEngine::ECS
 {
@@ -34,9 +34,9 @@ namespace NeneEngine::ECS
 
 		struct RenderAssetKey
 		{
-			std::string_view meshPath;
-			std::string_view texturePath;
-			std::string_view shaderPath;
+			eastl::string_view meshPath;
+			eastl::string_view texturePath;
+			eastl::string_view shaderPath;
 			int meshPart;
 			PrimitiveType primitive;
 
@@ -47,7 +47,7 @@ namespace NeneEngine::ECS
 		{
 			size_t operator()(const RenderAssetKey& key) const
 			{
-				const std::hash<std::string_view> pathHash;
+				const eastl::hash<eastl::string_view> pathHash;
 				return pathHash(key.meshPath) ^ std::rotl(pathHash(key.texturePath), 7) ^
 				       std::rotl(pathHash(key.shaderPath), 13) ^ std::rotl(std::hash<int>{}(key.meshPart), 19) ^
 				       std::rotl(std::hash<PrimitiveType>{}(key.primitive), 23);
@@ -80,7 +80,7 @@ namespace NeneEngine::ECS
 			glm::vec3 extent{0.0f};
 			if (collider.type == ColliderType::Sphere)
 			{
-				const float maxScaleAxis = (std::max)({glm::length(basisX), glm::length(basisY), glm::length(basisZ)});
+				const float maxScaleAxis = (eastl::max)({glm::length(basisX), glm::length(basisY), glm::length(basisZ)});
 				extent = glm::vec3(collider.radius * maxScaleAxis);
 			}
 			else
@@ -191,8 +191,8 @@ namespace NeneEngine::ECS
 		if (m_stats.visibilitySource == VisibilitySource::Query)
 		{
 			m_stats.querySampleCount =
-			    static_cast<uint32_t>((std::min)(candidates->size(), m_stats.querySample.size()));
-			std::copy_n(candidates->begin(), m_stats.querySampleCount, m_stats.querySample.begin());
+			    static_cast<uint32_t>((eastl::min)(candidates->size(), m_stats.querySample.size()));
+			eastl::copy_n(candidates->begin(), m_stats.querySampleCount, m_stats.querySample.begin());
 		}
 		const bool useOcclusion = settings != nullptr && settings->occlusionCullingEnabled &&
 		                          !settings->submitAllObjects &&
@@ -200,7 +200,7 @@ namespace NeneEngine::ECS
 		CollectDrawRecords(world, *candidates, useOcclusion ? &viewProjectionMatrix : nullptr);
 		if (m_stats.visibilitySource == VisibilitySource::Query)
 			m_stats.culledObjectCount =
-			    m_stats.enabledObjectCount - (std::min)(m_stats.enabledObjectCount, m_stats.selectedObjectCount);
+			    m_stats.enabledObjectCount - (eastl::min)(m_stats.enabledObjectCount, m_stats.selectedObjectCount);
 		BuildRenderItems(viewMatrix, projectionMatrix, viewProjectionMatrix);
 		m_renderer->SetRenderSortingEnabled(settings == nullptr || settings->sortRenderItems);
 		SubmitRenderItems();
@@ -229,7 +229,7 @@ namespace NeneEngine::ECS
 		{
 			m_entities.push_back(entity);
 			m_transforms.push_back(&transform);
-			maxSlot = (std::max)(maxSlot, ToEntitySlot(entity));
+			maxSlot = (eastl::max)(maxSlot, ToEntitySlot(entity));
 		}
 
 		const auto count = static_cast<uint32_t>(m_entities.size());
@@ -273,7 +273,7 @@ namespace NeneEngine::ECS
 			{
 				const uint32_t parent = m_parents[*it];
 				m_depths[*it] = parent == kNoIndex ? 0 : m_depths[parent] + 1;
-				maxDepth = (std::max)(maxDepth, m_depths[*it]);
+				maxDepth = (eastl::max)(maxDepth, m_depths[*it]);
 			}
 		}
 
@@ -385,7 +385,9 @@ namespace NeneEngine::ECS
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
 			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
 			{
-				const RenderAssetKey key{meshRenderer.meshPath, meshRenderer.texturePath, meshRenderer.shaderPath,
+				const RenderAssetKey key{{meshRenderer.meshPath.data(), meshRenderer.meshPath.size()},
+				                         {meshRenderer.texturePath.data(), meshRenderer.texturePath.size()},
+				                         {meshRenderer.shaderPath.data(), meshRenderer.shaderPath.size()},
 				                         meshRenderer.meshPart, meshRenderer.primitiveType};
 				const auto [entry, inserted] = bindings.try_emplace(key);
 				if (inserted)

@@ -9,8 +9,8 @@
 #include "Graphics/Runtime/GeometryBounds.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
+#include <EASTL/algorithm.h>
 #include <EASTL/map.h>
-#include <algorithm>
 #include <chrono>
 
 namespace NeneEngine::ECS
@@ -69,7 +69,7 @@ namespace NeneEngine::ECS
 		{
 			const uint64_t retryRevision = assets.GetRetryRevision();
 			if (m_assets != &assets ||
-			    !std::equal(m_renderers.begin(), m_renderers.end(), renderers.begin(), renderers.end()))
+			    !eastl::identical(m_renderers.begin(), m_renderers.end(), renderers.begin(), renderers.end()))
 			{
 				m_assets = &assets;
 				m_renderers.assign(renderers.begin(), renderers.end());

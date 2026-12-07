@@ -9,11 +9,12 @@
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
 
+#include <EASTL/string_view.h>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <imgui.h>
-#include <string_view>
+#include <string>
 
 namespace NeneEngine
 {
@@ -25,21 +26,21 @@ namespace NeneEngine
 		constexpr const char* kNoticesPath = "THIRD_PARTY_NOTICES.txt";
 		constexpr const char* kAuthors[] = {"BennySpace (Vlasov Daniil)", "Wesdmond (Timofey Shabanov)",
 		                                    "AmuroVP (Ivan Korotikhin)"};
-		constexpr std::string_view kNoticesSectionEnd = "NOTES";
-		constexpr std::string_view kLicenseField = "License:";
-		constexpr std::string_view kCreditField = "Author / uploader credit:";
-		constexpr std::string_view kCreditPrefix = "credit: ";
+		constexpr eastl::string_view kNoticesSectionEnd = "NOTES";
+		constexpr eastl::string_view kLicenseField = "License:";
+		constexpr eastl::string_view kCreditField = "Author / uploader credit:";
+		constexpr eastl::string_view kCreditPrefix = "credit: ";
 		constexpr float kWindowWidth = 560.0f;
 		constexpr float kWindowHeight = 640.0f;
 
-		std::string_view Trim(std::string_view text)
+		eastl::string_view Trim(eastl::string_view text)
 		{
 			while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.remove_prefix(1);
 			while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.remove_suffix(1);
 			return text;
 		}
 
-		std::string_view ParseEntryName(std::string_view line)
+		eastl::string_view ParseEntryName(eastl::string_view line)
 		{
 			size_t digits = 0;
 			while (digits < line.size() && std::isdigit(static_cast<unsigned char>(line[digits]))) ++digits;
@@ -65,10 +66,10 @@ namespace NeneEngine
 		}
 
 		std::string line;
-		std::string_view pendingField;
+		eastl::string_view pendingField;
 		while (std::getline(input, line))
 		{
-			const std::string_view text = Trim(line);
+			const eastl::string_view text = Trim({line.data(), line.size()});
 			if (text == kNoticesSectionEnd) break;
 
 			if (!pendingField.empty() && !text.empty())
@@ -76,8 +77,9 @@ namespace NeneEngine
 				if (!m_notices.empty() && m_notices.back().license.empty())
 				{
 					const bool isCredit = pendingField == kCreditField;
-					const std::string prefix = isCredit ? std::string(kCreditPrefix) : std::string();
-					m_notices.back().license = prefix + std::string(text);
+					auto& license = m_notices.back().license;
+					if (isCredit) license.assign(kCreditPrefix.data(), kCreditPrefix.size());
+					license.append(text.data(), text.size());
 				}
 				pendingField = {};
 				continue;
@@ -90,8 +92,8 @@ namespace NeneEngine
 			}
 
 			if (line.empty() || std::isspace(static_cast<unsigned char>(line.front()))) continue;
-			if (const std::string_view name = ParseEntryName(text); !name.empty())
-				m_notices.push_back({std::string(name), {}});
+			if (const eastl::string_view name = ParseEntryName(text); !name.empty())
+				m_notices.push_back({eastl::string(name), {}});
 		}
 	}
 

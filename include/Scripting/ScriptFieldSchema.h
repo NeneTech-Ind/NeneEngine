@@ -2,11 +2,11 @@
 
 #include "ECS/Entity.h"
 
+#include <EASTL/algorithm.h>
 #include <EASTL/optional.h>
 #include <EASTL/variant.h>
 #include <EASTL/vector.h>
 #include <glm/vec3.hpp>
-#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -41,7 +41,7 @@ namespace NeneEngine
 			return std::isfinite(*number) && (!field.minimum || *number >= eastl::get<float>(*field.minimum)) &&
 			       (!field.maximum || *number <= eastl::get<float>(*field.maximum));
 		if (const auto* text = eastl::get_if<std::string>(&value); text && !field.options.empty())
-			return std::find(field.options.begin(), field.options.end(), *text) != field.options.end();
+			return eastl::find(field.options.begin(), field.options.end(), *text) != field.options.end();
 		if (const auto* vector = eastl::get_if<glm::vec3>(&value))
 			return std::isfinite(vector->x) && std::isfinite(vector->y) && std::isfinite(vector->z);
 		return true;

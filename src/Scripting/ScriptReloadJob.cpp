@@ -3,8 +3,8 @@
 #include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
+#include <EASTL/algorithm.h>
 #include <EASTL/unique_ptr.h>
-#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <lua.hpp>
@@ -17,7 +17,7 @@ namespace NeneEngine
 {
 	std::filesystem::path FindScriptModulePath(std::string_view searchPath, std::string name)
 	{
-		std::ranges::replace(name, '.', '/');
+		eastl::replace(name.begin(), name.end(), '.', '/');
 		while (!searchPath.empty())
 		{
 			const auto separator = searchPath.find(';');
@@ -133,13 +133,14 @@ namespace NeneEngine
 				result.modules.emplace(name, PreparedScriptChunk{path, writeTime});
 		}
 
+		const auto& targets = request.options.targets;
 		for (const auto& script : request.scripts)
 		{
 			const auto path = request.scriptsRoot / script.path;
 			const auto writeTime = ReadScriptWriteTime(path);
-			const bool targeted = std::ranges::find(request.options.targets, script.path) != request.options.targets.end();
-			const bool dependencyChanged = std::ranges::any_of(
-			    script.modules, [&](const auto& name) { return result.modules.contains(name); });
+			const bool targeted = eastl::find(targets.begin(), targets.end(), script.path) != targets.end();
+			const bool dependencyChanged = eastl::any_of(script.modules.begin(), script.modules.end(),
+			                                             [&](const auto& name) { return result.modules.contains(name); });
 			if (request.options.forceAll || targeted || dependencyChanged || writeTime != script.lastAttemptedWriteTime)
 				result.scripts.emplace(script.path, PreparedScriptChunk{path, writeTime});
 		}

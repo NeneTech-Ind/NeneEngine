@@ -8,7 +8,6 @@
 #include <EASTL/algorithm.h>
 #include <EASTL/optional.h>
 #include <EASTL/vector.h>
-#include <algorithm>
 #include <sol/sol.hpp>
 #include <type_traits>
 #include <utility>
@@ -143,7 +142,7 @@ namespace NeneEngine
 
 		void SetClass(const sol::table& scriptClass, const ScriptFieldSchema& schema)
 		{
-			if (!std::ranges::any_of(schema, [](const auto& field)
+			if (!eastl::any_of(schema.begin(), schema.end(), [](const auto& field)
 			    { return eastl::holds_alternative<ScriptEntityReference>(field.defaultValue); }))
 			{
 				instance[sol::metatable_key] = scriptClass;
@@ -292,13 +291,15 @@ namespace NeneEngine
 		for (const auto& previous : previousSchema)
 		{
 			if (previous.name != "entity" &&
-			    std::ranges::find(fieldSchema, previous.name, &ScriptFieldDefinition::name) == fieldSchema.end())
+			    eastl::none_of(fieldSchema.begin(), fieldSchema.end(),
+			                   [&](const auto& field) { return field.name == previous.name; }))
 				m_impl->ClearField(previous.name);
 		}
 		for (const auto& definition : fieldSchema)
 		{
 			if (definition.name == "entity") continue;
-			const auto previous = std::ranges::find(previousSchema, definition.name, &ScriptFieldDefinition::name);
+			const auto previous = eastl::find_if(previousSchema.begin(), previousSchema.end(),
+			                                     [&](const auto& field) { return field.name == definition.name; });
 			if (previous == previousSchema.end() || previous->defaultValue != definition.defaultValue ||
 			    previous->minimum != definition.minimum || previous->maximum != definition.maximum ||
 			    previous->options != definition.options)

@@ -3,7 +3,6 @@
 #include "Input/InputManager.h"
 #include "Input/InputDevice.h"
 
-#include <algorithm>
 
 namespace NeneEngine
 {
@@ -78,7 +77,7 @@ namespace NeneEngine
 	void InputManager::BindAction(const std::string& actionName, KeyCode keyCode)
 	{
 		auto& bindings = m_actionsMap[actionName];
-		if (std::find(bindings.begin(), bindings.end(), keyCode) == bindings.end()) bindings.push_back(keyCode);
+		if (eastl::find(bindings.begin(), bindings.end(), keyCode) == bindings.end()) bindings.push_back(keyCode);
 	}
 
 	void InputManager::SetActionBindings(const std::string& actionName, eastl::vector<KeyCode> keyCodes)
@@ -93,7 +92,7 @@ namespace NeneEngine
 		bindings.clear();
 		for (KeyCode keyCode : keyCodes)
 		{
-			if (std::find(bindings.begin(), bindings.end(), keyCode) == bindings.end()) bindings.push_back(keyCode);
+			if (eastl::find(bindings.begin(), bindings.end(), keyCode) == bindings.end()) bindings.push_back(keyCode);
 		}
 	}
 

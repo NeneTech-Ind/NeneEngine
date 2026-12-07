@@ -20,10 +20,10 @@
 
 #include <EASTL/algorithm.h>
 #include <EASTL/optional.h>
+#include <EASTL/sort.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -105,7 +105,7 @@ namespace NeneEngine
 			destination.forceAll |= source.forceAll;
 			for (auto& path : source.targets)
 			{
-				if (std::ranges::find(destination.targets, path) == destination.targets.end())
+				if (eastl::find(destination.targets.begin(), destination.targets.end(), path) == destination.targets.end())
 					destination.targets.push_back(std::move(path));
 			}
 		}
@@ -193,7 +193,7 @@ namespace NeneEngine
 					const auto name = key.as<std::string>();
 					const auto spec = value.as<sol::table>();
 					const auto type = spec.raw_get<sol::object>("type");
-					auto it = std::find_if(schema.begin(), schema.end(), [&](const auto& f) { return f.name == name; });
+					auto it = eastl::find_if(schema.begin(), schema.end(), [&](const auto& f) { return f.name == name; });
 					if (type.get_type() == sol::type::string && type.as<std::string>() == "entity")
 					{
 						if (it != schema.end() || name == "entity" || spec.raw_get<sol::object>("min") != sol::nil ||
@@ -258,7 +258,7 @@ namespace NeneEngine
 							const auto option = list.raw_get<sol::object>(i);
 							if (option.get_type() != sol::type::string) return eastl::nullopt;
 							auto text = option.as<std::string>();
-							if (std::find(it->options.begin(), it->options.end(), text) != it->options.end()) return eastl::nullopt;
+							if (eastl::find(it->options.begin(), it->options.end(), text) != it->options.end()) return eastl::nullopt;
 							it->options.push_back(std::move(text));
 						}
 						size_t actual = 0;
@@ -270,7 +270,7 @@ namespace NeneEngine
 				}
 			}
 
-			std::ranges::sort(schema, {}, &ScriptFieldDefinition::name);
+			eastl::sort(schema.begin(), schema.end(), [](const auto& left, const auto& right) { return left.name < right.name; });
 			return schema;
 		}
 	}
@@ -731,7 +731,7 @@ namespace NeneEngine
 		auto [it, inserted] = scripts.try_emplace(scriptPath);
 		auto& script = it->second;
 		const bool allowRetry = budget > script.validationInstructionLimit && script.loadFailed;
-		script.validationInstructionLimit = (std::max)(script.validationInstructionLimit, budget);
+		script.validationInstructionLimit = (eastl::max)(script.validationInstructionLimit, budget);
 		if (inserted || (allowRetry && !script.loaded))
 		{
 			if (IsValidScriptPath(scriptPath))

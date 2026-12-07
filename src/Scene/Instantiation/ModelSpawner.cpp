@@ -16,7 +16,7 @@
 #include "Scene/Instantiation/ModelInstanceConfig.h"
 #include "Scene/Instantiation/ModelSpawnManifest.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <atomic>
 #include <fstream>
 #include <glm/gtc/quaternion.hpp>
@@ -177,7 +177,7 @@ namespace NeneEngine
 					        {
 						        if (*cancelled) return true;
 						        if (root != ECS::NullEntity && !world.GetRegistry().valid(root)) return true;
-						        const size_t end = (std::min)(next + kSpawnBatchSize, prepared->parts.size());
+						        const size_t end = (eastl::min)(next + kSpawnBatchSize, prepared->parts.size());
 						        for (; next < end; ++next)
 						        {
 							        const auto& source = prepared->parts[next];
