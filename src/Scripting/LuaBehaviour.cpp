@@ -5,12 +5,13 @@
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/LuaInstructionLimit.h"
 
+#include <EASTL/algorithm.h>
+#include <EASTL/optional.h>
+#include <EASTL/vector.h>
 #include <algorithm>
 #include <sol/sol.hpp>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
-#include <vector>
 
 namespace NeneEngine
 {
@@ -32,7 +33,7 @@ namespace NeneEngine
 		  public:
 			explicit LuaTableSnapshot(const sol::table& root)
 			{
-				std::unordered_set<const void*> visited;
+				eastl::unordered_set<const void*> visited;
 				const auto capture = [&](const sol::table& table)
 				{
 					if (!visited.insert(table.pointer()).second) return;
@@ -69,7 +70,7 @@ namespace NeneEngine
 				sol::table bindings;
 				sol::object metatable;
 			};
-			std::vector<Table> m_tables;
+			eastl::vector<Table> m_tables;
 		};
 
 		int LookupBehaviourField(lua_State* state)
@@ -132,7 +133,7 @@ namespace NeneEngine
 		sol::protected_function invokeCallback;
 		std::string scriptPath;
 		LuaScriptInstance script;
-		std::optional<PreviousBehaviour> previous;
+		eastl::optional<PreviousBehaviour> previous;
 		ECS::Entity entity = ECS::NullEntity;
 		bool started = false;
 		bool destroyed = false;
@@ -229,8 +230,9 @@ namespace NeneEngine
 				faulted = true;
 				return false;
 			}
-			if (previous && std::ranges::all_of(previous->script.moduleLoads->completed,
-			                                    [&](const auto& name) { return modules.completed.contains(name); }))
+			if (previous && eastl::all_of(previous->script.moduleLoads->completed.begin(),
+			                              previous->script.moduleLoads->completed.end(),
+			                              [&](const auto& name) { return modules.completed.contains(name); }))
 			{
 				script.reloadStatus->rejectedBehaviours.erase(entity);
 				if (previous->script.previousModules.valid()) previous->script.previousModules.clear();
@@ -242,7 +244,7 @@ namespace NeneEngine
 
 	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, LuaScriptInstance script, std::string_view scriptPath,
 	                           const std::map<std::string, ScriptFieldValue>& fields)
-	    : m_impl(std::make_unique<Impl>(world))
+	    : m_impl(eastl::make_unique<Impl>(world))
 	{
 		m_impl->scriptPath = scriptPath;
 		m_impl->entity = entity;

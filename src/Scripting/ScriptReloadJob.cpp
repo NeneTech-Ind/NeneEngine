@@ -3,11 +3,11 @@
 #include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
+#include <EASTL/unique_ptr.h>
 #include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <lua.hpp>
-#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
@@ -48,7 +48,7 @@ namespace NeneEngine
 		{
 			try
 			{
-				auto& bytecode = *static_cast<std::vector<char>*>(output);
+				auto& bytecode = *static_cast<eastl::vector<char>*>(output);
 				const auto* bytes = static_cast<const char*>(data);
 				bytecode.insert(bytecode.end(), bytes, bytes + size);
 				return 0;
@@ -112,7 +112,7 @@ namespace NeneEngine
 	PreparedScriptChunk PrepareScriptChunk(const std::filesystem::path& path)
 	{
 		PreparedScriptChunk chunk{path, ReadScriptWriteTime(path)};
-		const std::unique_ptr<lua_State, decltype(&lua_close)> compiler(luaL_newstate(), &lua_close);
+		const eastl::unique_ptr<lua_State, decltype(&lua_close)> compiler(luaL_newstate(), &lua_close);
 		if (compiler)
 			CompileScript(compiler.get(), chunk);
 		else
@@ -145,7 +145,7 @@ namespace NeneEngine
 		}
 
 		if (result.scripts.empty() && result.modules.empty()) return result;
-		const std::unique_ptr<lua_State, decltype(&lua_close)> compiler(luaL_newstate(), &lua_close);
+		const eastl::unique_ptr<lua_State, decltype(&lua_close)> compiler(luaL_newstate(), &lua_close);
 		if (!compiler) throw std::runtime_error("Could not initialize the Lua reload compiler");
 
 		for (auto& [key, chunk] : result.scripts)

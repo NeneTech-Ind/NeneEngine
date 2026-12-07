@@ -1,16 +1,18 @@
 #pragma once
 
+#include "Core/EASTLStdHash.h"
 #include "Scripting/ScriptBehaviour.h"
 #include "Scripting/ScriptFieldSchema.h"
 
+#include <EASTL/shared_ptr.h>
+#include <EASTL/unique_ptr.h>
+#include <EASTL/unordered_set.h>
 #include <glm/vec3.hpp>
 #include <map>
-#include <memory>
 #include <optional>
 #include <sol/sol.hpp>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 
 namespace NeneEngine
 {
@@ -23,13 +25,13 @@ namespace NeneEngine
 	{
 		bool importing = false;
 		bool importFailed = false;
-		std::unordered_set<std::string> completed;
+		eastl::unordered_set<std::string> completed;
 	};
 
 	struct LuaReloadStatus
 	{
 		bool usedModuleFallback = false;
-		std::unordered_set<ECS::Entity> rejectedBehaviours;
+		eastl::unordered_set<ECS::Entity, std::hash<ECS::Entity>> rejectedBehaviours;
 	};
 
 	struct LuaScriptInstance
@@ -40,8 +42,8 @@ namespace NeneEngine
 		std::optional<int> instructionLimit;
 		sol::table moduleCache;
 		sol::table previousModules;
-		std::shared_ptr<LuaModuleLoads> moduleLoads;
-		std::shared_ptr<LuaReloadStatus> reloadStatus;
+		eastl::shared_ptr<LuaModuleLoads> moduleLoads;
+		eastl::shared_ptr<LuaReloadStatus> reloadStatus;
 	};
 
 	class LuaBehaviour final : public ScriptBehaviour
@@ -63,7 +65,7 @@ namespace NeneEngine
 
 	  private:
 		struct Impl;
-		std::unique_ptr<Impl> m_impl;
+		eastl::unique_ptr<Impl> m_impl;
 	};
 
 } // namespace NeneEngine
