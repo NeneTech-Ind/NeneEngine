@@ -113,10 +113,10 @@ namespace NeneEngine
 		return meshData;
 	}
 
-	std::optional<LocalAabb> ImportedModel::GetLocalBounds(int part) const
+	eastl::optional<LocalAabb> ImportedModel::GetLocalBounds(int part) const
 	{
 		if (part < 0) return localBounds;
-		if (static_cast<size_t>(part) >= parts.size()) return std::nullopt;
+		if (static_cast<size_t>(part) >= parts.size()) return eastl::nullopt;
 		return parts[part].localBounds;
 	}
 

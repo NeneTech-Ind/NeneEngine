@@ -8,12 +8,13 @@
 #include "Scene/EntitySerializer.h"
 #include "Scene/SceneSerializer.h"
 
+#include <EASTL/algorithm.h>
 #include <EASTL/optional.h>
+#include <EASTL/sort.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
 #include <Windows.h>
-#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -167,8 +168,8 @@ namespace NeneEngine
 				{
 					auto actual = node.children;
 					auto expected = expectedChildren[index];
-					std::sort(actual.begin(), actual.end());
-					std::sort(expected.begin(), expected.end());
+					eastl::sort(actual.begin(), actual.end());
+					eastl::sort(expected.begin(), expected.end());
 					if (actual != expected) throw std::runtime_error("Prefab hierarchy omits a child entity");
 				}
 				else

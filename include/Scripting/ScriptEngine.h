@@ -3,9 +3,9 @@
 #include "Scripting/ScriptFieldSchema.h"
 
 #include <EASTL/functional.h>
+#include <EASTL/shared_ptr.h>
 #include <cstdint>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -69,7 +69,7 @@ namespace NeneEngine
 
 	  private:
 		struct Impl;
-		std::shared_ptr<Impl> m_impl;
+		eastl::shared_ptr<Impl> m_impl;
 	};
 
 } // namespace NeneEngine

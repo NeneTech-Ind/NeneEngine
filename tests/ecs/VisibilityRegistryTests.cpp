@@ -29,6 +29,7 @@
 #include "Scripting/Bindings/WorldBindings.h"
 #include "Scripting/ScriptExecutionContext.h"
 
+#include <EASTL/optional.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -40,6 +41,7 @@
 
 void TestAsyncMeshGeometry();
 void TestAsyncVisibilityBounds();
+void TestConcurrentResourceLoads();
 
 namespace
 {
@@ -226,11 +228,11 @@ namespace
 	{
 		const VisibilityCamera camera = MakeCamera({0.0f, 0.0f, 0.0f});
 		const VisibilityCamera otherCamera = MakeCamera({20.0f, 0.0f, 0.0f});
-		const std::optional<WorldAabb> bounds[] = {
+		const eastl::optional<WorldAabb> bounds[] = {
 		    WorldAabb{{-0.5f, -0.5f, -5.5f}, {0.5f, 0.5f, -4.5f}},
 		    WorldAabb{{19.5f, -0.5f, -5.5f}, {20.5f, 0.5f, -4.5f}},
 		    WorldAabb{{-0.5f, -0.5f, -11.0f}, {0.5f, 0.5f, -10.0f}},
-		    std::nullopt,
+		    eastl::nullopt,
 		};
 		VisibilityRegistry registry;
 		for (uint32_t index = 0; index < 1025; ++index)
@@ -340,7 +342,7 @@ namespace
 		registry.QueryVisible(camera, visible);
 		CheckVisible(visible, {}, "A transformed child fully beyond the far plane must be culled");
 
-		Check(registry.UpdateGeometryBounds(entity, std::nullopt, outsideWorld), "Loading geometry must clear old bounds");
+		Check(registry.UpdateGeometryBounds(entity, eastl::nullopt, outsideWorld), "Loading geometry must clear old bounds");
 		Check(HasUnknownBounds(registry, entity), "Loading geometry must store unknown bounds");
 		registry.QueryVisible(camera, visible);
 		CheckVisible(visible, {entity}, "Loading geometry must remain a visibility candidate");
@@ -936,7 +938,7 @@ namespace
 		          registry.get<HierarchyComponent>(child).parent == parent,
 		      "Stop after a swap must restore original data and hierarchy links");
 		const auto& target = registry.get<ScriptComponent>(parent).fields.at("target");
-		Check(std::get<NeneEngine::ScriptEntityReference>(target).target == child,
+		Check(eastl::get<NeneEngine::ScriptEntityReference>(target).target == child,
 		      "Stop after a swap must restore script fields that reference the original entity IDs");
 		Check(!registry.ctx().get<MovementSettings>().useJobSystem, "Restoring the snapshot must keep world settings");
 	}
@@ -963,7 +965,7 @@ int main()
 	Check(HasBounds(registry, original, bounds), "Updated bounds must be stored");
 	Check(registry.UpdateBounds(original, movedBounds), "Replacing known bounds must succeed");
 	Check(HasBounds(registry, original, movedBounds), "Replacement bounds must be stored");
-	Check(registry.UpdateBounds(original, std::nullopt), "Bounds can become unknown again");
+	Check(registry.UpdateBounds(original, eastl::nullopt), "Bounds can become unknown again");
 	Check(HasUnknownBounds(registry, original), "Clearing bounds must preserve the entry");
 
 	Check(registry.Remove(original), "Removing a registered entity must succeed");
@@ -981,6 +983,7 @@ int main()
 	TestImportedModelBounds();
 	TestAsyncMeshGeometry();
 	TestAsyncVisibilityBounds();
+	TestConcurrentResourceLoads();
 	TestCameraQueries();
 	TestDistanceVisibilityQueries();
 	TestParallelVisibilityQueries();

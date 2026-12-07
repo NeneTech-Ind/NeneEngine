@@ -11,7 +11,10 @@
 #include "Core/Profiler.h"
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
+#include <EASTL/string.h>
+#include <EASTL/string_view.h>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -19,8 +22,6 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
-#include <string>
-#include <string_view>
 #include <tuple>
 
 namespace NeneEngine
@@ -88,7 +89,7 @@ namespace NeneEngine
 			return IsSRGBFormat(framebufferFormat) ? SRGBFormatToUnorm(textureFormat) : textureFormat;
 		}
 
-		constexpr std::string_view kDrawConstantsHlsl = R"raw(
+		constexpr eastl::string_view kDrawConstantsHlsl = R"raw(
             cbuffer Constants
             {
                 float4x4 ModelViewProjection;
@@ -96,7 +97,7 @@ namespace NeneEngine
             };
         )raw";
 
-		constexpr std::string_view kColorVertexOutputHlsl = R"raw(
+		constexpr eastl::string_view kColorVertexOutputHlsl = R"raw(
             struct PSInput
             {
                 float4 Pos   : SV_POSITION;
@@ -104,7 +105,7 @@ namespace NeneEngine
             };
         )raw";
 
-		constexpr std::string_view kMeshVertexOutputHlsl = R"raw(
+		constexpr eastl::string_view kMeshVertexOutputHlsl = R"raw(
             struct PSInput
             {
                 float4 Pos    : SV_POSITION;
@@ -114,7 +115,7 @@ namespace NeneEngine
             };
         )raw";
 
-		constexpr std::string_view kPassThroughPixelShaderHlsl = R"raw(
+		constexpr eastl::string_view kPassThroughPixelShaderHlsl = R"raw(
             struct PSOutput
             {
                 float4 Color : SV_TARGET;
@@ -204,7 +205,7 @@ namespace NeneEngine
             }
         )raw";
 
-		constexpr std::string_view kMeshVertexShaderBody = R"raw(
+		constexpr eastl::string_view kMeshVertexShaderBody = R"raw(
             struct VSInput
             {
                 float3 Pos    : ATTRIB0;
@@ -235,10 +236,10 @@ namespace NeneEngine
 		    {SHADER_TYPE_VERTEX, "Constants", SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
 		    {SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE}};
 
-		std::string ComposeHlsl(std::initializer_list<std::string_view> parts)
+		eastl::string ComposeHlsl(std::initializer_list<eastl::string_view> parts)
 		{
-			std::string source;
-			for (const std::string_view part : parts) source += part;
+			eastl::string source;
+			for (const eastl::string_view part : parts) source.append(part.data(), part.size());
 			return source;
 		}
 
@@ -453,7 +454,7 @@ namespace NeneEngine
 			factory.EnumerateAdapters(Version{11, 0}, count, nullptr);
 			eastl::vector<GraphicsAdapterInfo> adapters(count);
 			factory.EnumerateAdapters(Version{11, 0}, count, adapters.data());
-			const auto adapter = std::find_if(adapters.begin(), adapters.end(),
+			const auto adapter = eastl::find_if(adapters.begin(), adapters.end(),
 			                                  [adapterType](const auto& info) { return info.Type == adapterType; });
 			if (adapter == adapters.end())
 			{
@@ -566,8 +567,8 @@ namespace NeneEngine
 	bool DiligentDX12SharedDevice::CreatePrimitivePipeline(PrimitiveType primitiveType, const char* name,
 	                                                       const char* vertexShaderBody)
 	{
-		const std::string vertexSource = ComposeHlsl({kDrawConstantsHlsl, kColorVertexOutputHlsl, vertexShaderBody});
-		const std::string pixelSource = ComposeHlsl({kColorVertexOutputHlsl, kPassThroughPixelShaderHlsl});
+		const eastl::string vertexSource = ComposeHlsl({kDrawConstantsHlsl, kColorVertexOutputHlsl, vertexShaderBody});
+		const eastl::string pixelSource = ComposeHlsl({kColorVertexOutputHlsl, kPassThroughPixelShaderHlsl});
 		const ShaderPair shaders =
 		    CreateShaderPair(*device, name, vertexSource.c_str(), "Primitive PS", pixelSource.c_str());
 		if (!shaders.IsValid())
@@ -594,9 +595,9 @@ namespace NeneEngine
 
 	bool DiligentDX12SharedDevice::CreateMeshPipeline()
 	{
-		const std::string vertexSource =
+		const eastl::string vertexSource =
 		    ComposeHlsl({kDrawConstantsHlsl, kMeshVertexOutputHlsl, kMeshVertexShaderBody});
-		const std::string pixelSource = ComposeHlsl({kMeshVertexOutputHlsl, kPassThroughPixelShaderHlsl});
+		const eastl::string pixelSource = ComposeHlsl({kMeshVertexOutputHlsl, kPassThroughPixelShaderHlsl});
 		const ShaderPair shaders =
 		    CreateShaderPair(*device, "Mesh VS", vertexSource.c_str(), "Mesh PS", pixelSource.c_str());
 		if (!shaders.IsValid())
@@ -1452,10 +1453,10 @@ namespace NeneEngine
 				    !desc.BlendDesc.AlphaToCoverageEnable && !target.BlendEnable && !target.LogicOperationEnable)
 					continue;
 			}
-			std::sort(first, current, less);
+			eastl::sort(first, current, less);
 			first = current + 1;
 		}
-		std::sort(first, m_preparedDraws.end(), less);
+		eastl::sort(first, m_preparedDraws.end(), less);
 		m_submissionStats.sortingMs =
 		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 	}

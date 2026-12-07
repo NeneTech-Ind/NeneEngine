@@ -13,7 +13,7 @@
 #include "Input/InputDevice.h"
 #include "Input/InputManager.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <exception>
 #include <format>
 
@@ -77,7 +77,7 @@ namespace NeneEngine
 
 			timer.Start();
 			timer.Tick();
-			const float deltaTime = (std::min)(timer.GetDeltaTime(), kMaxFrameDeltaTime);
+			const float deltaTime = (eastl::min)(timer.GetDeltaTime(), kMaxFrameDeltaTime);
 
 			const bool isGameplayRunning = editorLayer.IsGameplayRunning();
 			InputPhase(deltaTime, inputManager, windowRuntimeService, getFocusedInput);

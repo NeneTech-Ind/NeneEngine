@@ -28,7 +28,9 @@
 #include "Scene/Prefab/PrefabLibrary.h"
 #include "Scripting/ScriptEngine.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
+#include <EASTL/string.h>
 #include <charconv>
 #include <cmath>
 #include <cwctype>
@@ -90,7 +92,7 @@ namespace NeneEngine
 				return changed;
 			}
 
-			const std::string widgetId = std::string("##") + label;
+			const eastl::string widgetId = eastl::string("##") + label;
 			ImGui::PushFont(edits.valueFont, 0.0f);
 			const bool changed = drawWidget(widgetId.c_str());
 			ImGui::PopFont();
@@ -180,9 +182,9 @@ namespace NeneEngine
 				{
 					const float width = ImGui::CalcItemWidth();
 					const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-					const float inputWidth = (std::max)(1.0f, (width - spacing) * 0.35f);
+					const float inputWidth = (eastl::max)(1.0f, (width - spacing) * 0.35f);
 					ImGui::PushID(id);
-					ImGui::SetNextItemWidth((std::max)(1.0f, width - spacing - inputWidth));
+					ImGui::SetNextItemWidth((eastl::max)(1.0f, width - spacing - inputWidth));
 					bool changed;
 					if constexpr (std::is_same_v<Number, int>)
 						changed = ImGui::SliderInt("##slider", &value, min, max);
@@ -256,7 +258,7 @@ namespace NeneEngine
 			const char* label = field.name.c_str();
 			if (!field.options.empty())
 			{
-				auto& current = std::get<std::string>(value);
+				auto& current = eastl::get<std::string>(value);
 				bool changed = false;
 				if (ImGui::BeginCombo(label, current.c_str()))
 				{
@@ -270,20 +272,20 @@ namespace NeneEngine
 				}
 				return changed;
 			}
-			return std::visit(
+			return eastl::visit(
 			    [&](auto& current)
 			    {
 				    using Value = std::decay_t<decltype(current)>;
 				    if constexpr (std::is_same_v<Value, bool>)
 					    return Checkbox(label, current, edits);
 				    else if constexpr (std::is_same_v<Value, int>)
-					    return field.minimum ? DrawRangedScriptField(label, current, std::get<int>(*field.minimum),
-					                                                std::get<int>(*field.maximum), edits)
+					    return field.minimum ? DrawRangedScriptField(label, current, eastl::get<int>(*field.minimum),
+					                                                eastl::get<int>(*field.maximum), edits)
 					                         : DrawValueField(label, edits, [&](const char* id)
 					                           { return ImGui::DragInt(id, &current); });
 				    else if constexpr (std::is_same_v<Value, float>)
-					    return field.minimum ? DrawRangedScriptField(label, current, std::get<float>(*field.minimum),
-					                                                std::get<float>(*field.maximum), edits)
+					    return field.minimum ? DrawRangedScriptField(label, current, eastl::get<float>(*field.minimum),
+					                                                eastl::get<float>(*field.maximum), edits)
 					                         : DragFloat(label, current, 0.05f, edits);
 				    else if constexpr (std::is_same_v<Value, std::string>)
 					    return DrawValueField(label, edits,
@@ -332,7 +334,7 @@ namespace NeneEngine
 		{
 			const auto* hierarchy = registry.try_get<ECS::HierarchyComponent>(entity);
 			return hierarchy != nullptr &&
-			       std::any_of(hierarchy->children.begin(), hierarchy->children.end(), [&registry](ECS::Entity child)
+			       eastl::any_of(hierarchy->children.begin(), hierarchy->children.end(), [&registry](ECS::Entity child)
 			                   { return registry.valid(child) && registry.all_of<ECS::MeshRendererComponent>(child); });
 		}
 	} // namespace
@@ -342,7 +344,7 @@ namespace NeneEngine
 		if (listing)
 		{
 			hasSections = true;
-			const std::string itemLabel = std::string(icon) + " " + label;
+			const eastl::string itemLabel = eastl::string(icon) + " " + label;
 			if (ImGui::MenuItem(itemLabel.c_str())) target = label;
 			return false;
 		}
@@ -423,7 +425,7 @@ namespace NeneEngine
 		if (!ImGui::BeginPopupContextItem()) return;
 
 		using Command = ComponentPresenceCommand<Component>;
-		const std::string itemLabel = std::string(NENE_ICON_CLOSE " Remove ") + label;
+		const eastl::string itemLabel = eastl::string(NENE_ICON_CLOSE " Remove ") + label;
 		if (ImGui::MenuItem(itemLabel.c_str(), nullptr, false, context.CanEdit()))
 			m_pendingCommand = eastl::make_unique<Command>(std::string("Remove ") + label, context.selectedEntity,
 			                                               Command::Action::Remove, Component{});
@@ -436,7 +438,7 @@ namespace NeneEngine
 		if (context.world.HasComponent<Component>(context.selectedEntity)) return false;
 
 		using Command = ComponentPresenceCommand<Component>;
-		const std::string itemLabel = std::string(icon) + " " + label;
+		const eastl::string itemLabel = eastl::string(icon) + " " + label;
 		if (ImGui::Selectable(itemLabel.c_str()))
 			m_pendingCommand = eastl::make_unique<Command>(std::string("Add ") + label, context.selectedEntity,
 			                                               Command::Action::Add, Component{});
@@ -449,7 +451,7 @@ namespace NeneEngine
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const float halfWidth = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) * 0.5f;
 		const float widestLabel =
-		    (std::max)(ImGui::CalcTextSize(kAddComponentLabel).x, ImGui::CalcTextSize(kGoToComponentLabel).x);
+		    (eastl::max)(ImGui::CalcTextSize(kAddComponentLabel).x, ImGui::CalcTextSize(kGoToComponentLabel).x);
 		const bool sideBySide = halfWidth >= widestLabel + style.FramePadding.x * 2.0f;
 		const float buttonWidth = sideBySide ? halfWidth : -FLT_MIN;
 
@@ -521,11 +523,11 @@ namespace NeneEngine
 					std::error_code entryError;
 					if (!it->is_regular_file(entryError)) continue;
 					auto extension = path.extension().wstring();
-					std::ranges::transform(extension, extension.begin(), std::towlower);
+					eastl::transform(extension.begin(), extension.end(), extension.begin(), std::towlower);
 					if (extension == L".lua") m_scriptChoices.push_back(GenericPathToUtf8(path.lexically_relative(root)));
 				}
 			}
-			std::sort(m_scriptChoices.begin(), m_scriptChoices.end());
+			eastl::sort(m_scriptChoices.begin(), m_scriptChoices.end());
 		}
 
 		if (m_scriptChoices.empty()) ImGui::TextDisabled("No attachable Lua scripts found in assets/scripts");
@@ -733,7 +735,7 @@ namespace NeneEngine
 			return;
 		}
 		const auto field =
-		    std::find_if(schema->begin(), schema->end(), [&](const auto& item) { return item.name == pending.field; });
+		    eastl::find_if(schema->begin(), schema->end(), [&](const auto& item) { return item.name == pending.field; });
 		if (field == schema->end() || !IsValidScriptFieldValue(*field, pending.value))
 		{
 			if (field == schema->end() || pending.scriptRevision != m_scriptEngine.GetScriptRevision(path))
@@ -953,7 +955,7 @@ namespace NeneEngine
 		ImGui::Text("%u x %u", texture.width, texture.height);
 		if (context.monospaceFont != nullptr) ImGui::PopFont();
 
-		const float width = (std::min)(ImGui::GetContentRegionAvail().x, ScaledSize(kMaterialPreviewMaxWidth));
+		const float width = (eastl::min)(ImGui::GetContentRegionAvail().x, ScaledSize(kMaterialPreviewMaxWidth));
 		ImGui::Image(static_cast<ImTextureID>(context.renderer->GetTextureHandle(texture.textureId)),
 		             ImVec2(width, width * texture.height / texture.width));
 	}

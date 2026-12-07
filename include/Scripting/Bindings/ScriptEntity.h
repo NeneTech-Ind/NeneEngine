@@ -2,9 +2,9 @@
 
 #include "ECS/Entity.h"
 
+#include <EASTL/shared_ptr.h>
 #include <cstdint>
 #include <glm/vec3.hpp>
-#include <memory>
 #include <string>
 
 namespace NeneEngine
@@ -39,8 +39,8 @@ namespace NeneEngine
 	  private:
 		[[nodiscard]] ECS::World* GetLiveWorld() const;
 
-		std::weak_ptr<const ECS::WorldLifetime> m_lifetime;
-		std::weak_ptr<const ScriptEntityLifetime> m_entityLifetime;
+		eastl::weak_ptr<const ECS::WorldLifetime> m_lifetime;
+		eastl::weak_ptr<const ScriptEntityLifetime> m_entityLifetime;
 		ECS::Entity m_entity = ECS::NullEntity;
 		uint64_t m_sceneGeneration = 0;
 	};

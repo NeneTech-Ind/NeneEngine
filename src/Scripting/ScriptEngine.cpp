@@ -18,8 +18,12 @@
 #include "Scripting/ScriptExecutionContext.h"
 #include "Scripting/ScriptReloadJob.h"
 
+#include <EASTL/algorithm.h>
 #include <EASTL/optional.h>
-#include <algorithm>
+#include <EASTL/sort.h>
+#include <EASTL/unordered_map.h>
+#include <EASTL/unordered_set.h>
+#include <EASTL/vector.h>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -27,10 +31,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
-#include <vector>
 
 namespace NeneEngine
 {
@@ -85,7 +86,7 @@ namespace NeneEngine
 				const auto& value = saved != script.fields.end() && IsValidScriptFieldValue(field, saved->second)
 				                        ? saved->second
 				                        : field.defaultValue;
-				std::visit([&](const auto& fieldValue)
+				eastl::visit([&](const auto& fieldValue)
 				{
 					if constexpr (std::is_same_v<std::decay_t<decltype(fieldValue)>, ScriptEntityReference>)
 					{
@@ -104,7 +105,7 @@ namespace NeneEngine
 			destination.forceAll |= source.forceAll;
 			for (auto& path : source.targets)
 			{
-				if (std::ranges::find(destination.targets, path) == destination.targets.end())
+				if (eastl::find(destination.targets.begin(), destination.targets.end(), path) == destination.targets.end())
 					destination.targets.push_back(std::move(path));
 			}
 		}
@@ -192,7 +193,7 @@ namespace NeneEngine
 					const auto name = key.as<std::string>();
 					const auto spec = value.as<sol::table>();
 					const auto type = spec.raw_get<sol::object>("type");
-					auto it = std::find_if(schema.begin(), schema.end(), [&](const auto& f) { return f.name == name; });
+					auto it = eastl::find_if(schema.begin(), schema.end(), [&](const auto& f) { return f.name == name; });
 					if (type.get_type() == sol::type::string && type.as<std::string>() == "entity")
 					{
 						if (it != schema.end() || name == "entity" || spec.raw_get<sol::object>("min") != sol::nil ||
@@ -213,7 +214,7 @@ namespace NeneEngine
 					const char* expected[] = {"bool", "int", "float", "string", "vec3"};
 					if (type.get_type() != sol::type::string ||
 					    (type.as<std::string>() != expected[it->defaultValue.index()] &&
-					     !(type.as<std::string>() == "enum" && std::holds_alternative<std::string>(it->defaultValue))))
+					     !(type.as<std::string>() == "enum" && eastl::holds_alternative<std::string>(it->defaultValue))))
 					{
 						NENE_LOG_ERROR("Script '{}': invalid type for field '{}'", fileName, name);
 						return eastl::nullopt;
@@ -225,15 +226,15 @@ namespace NeneEngine
 						if (min == sol::nil || max == sol::nil || min.get_type() != sol::type::number ||
 						    max.get_type() != sol::type::number)
 							return eastl::nullopt;
-						if (std::holds_alternative<int>(it->defaultValue))
+						if (eastl::holds_alternative<int>(it->defaultValue))
 						{
 							auto low = ReadFieldValue(min), high = ReadFieldValue(max);
-							if (!low || !high || !std::holds_alternative<int>(*low) || !std::holds_alternative<int>(*high) ||
-							    std::get<int>(*low) >= std::get<int>(*high)) return eastl::nullopt;
+							if (!low || !high || !eastl::holds_alternative<int>(*low) || !eastl::holds_alternative<int>(*high) ||
+							    eastl::get<int>(*low) >= eastl::get<int>(*high)) return eastl::nullopt;
 							it->minimum = *low;
 							it->maximum = *high;
 						}
-						else if (std::holds_alternative<float>(it->defaultValue))
+						else if (eastl::holds_alternative<float>(it->defaultValue))
 						{
 							const double low = min.as<double>(), high = max.as<double>();
 							if (!std::isfinite(low) || !std::isfinite(high) || low >= high ||
@@ -257,7 +258,7 @@ namespace NeneEngine
 							const auto option = list.raw_get<sol::object>(i);
 							if (option.get_type() != sol::type::string) return eastl::nullopt;
 							auto text = option.as<std::string>();
-							if (std::find(it->options.begin(), it->options.end(), text) != it->options.end()) return eastl::nullopt;
+							if (eastl::find(it->options.begin(), it->options.end(), text) != it->options.end()) return eastl::nullopt;
 							it->options.push_back(std::move(text));
 						}
 						size_t actual = 0;
@@ -269,20 +270,20 @@ namespace NeneEngine
 				}
 			}
 
-			std::ranges::sort(schema, {}, &ScriptFieldDefinition::name);
+			eastl::sort(schema.begin(), schema.end(), [](const auto& left, const auto& right) { return left.name < right.name; });
 			return schema;
 		}
 	}
 
-	struct ScriptEngine::Impl : std::enable_shared_from_this<Impl>
+	struct ScriptEngine::Impl : eastl::enable_shared_from_this<Impl>
 	{
-		using ModuleChunks = std::unordered_map<std::string, std::shared_ptr<const PreparedScriptChunk>>;
+		using ModuleChunks = eastl::unordered_map<std::string, eastl::shared_ptr<const PreparedScriptChunk>>;
 		struct ModuleDependencies
 		{
 			ModuleChunks chunks;
 			ModuleChunks workingChunks;
 			ModuleChunks previousChunks;
-			std::shared_ptr<LuaReloadStatus> reloadStatus = std::make_shared<LuaReloadStatus>();
+			eastl::shared_ptr<LuaReloadStatus> reloadStatus = eastl::make_shared<LuaReloadStatus>();
 		};
 
 		struct ScriptAsset
@@ -290,7 +291,7 @@ namespace NeneEngine
 			PreparedScriptChunk chunk;
 			ScriptFieldSchema fieldSchema;
 			std::uint64_t revision;
-			std::shared_ptr<ModuleDependencies> modules;
+			eastl::shared_ptr<ModuleDependencies> modules;
 		};
 
 		struct TrackedScript
@@ -298,14 +299,14 @@ namespace NeneEngine
 			eastl::optional<ScriptAsset> loaded;
 			ScriptWriteTime lastAttemptedWriteTime;
 			bool loadFailed = false;
-			std::vector<std::string> failedModules;
+			eastl::vector<std::string> failedModules;
 			int validationInstructionLimit = kScriptLoadInstructionLimit;
 		};
 
 		struct ActiveReload
 		{
 			ModuleChunks prepared;
-			std::vector<std::string> missingModules;
+			eastl::vector<std::string> missingModules;
 		};
 
 		explicit Impl(ResourceLoadQueue& loads) : resourceLoads(loads) {}
@@ -317,13 +318,13 @@ namespace NeneEngine
 		sol::protected_function populateEnvironment;
 		sol::protected_function executeConsoleCommand;
 		sol::protected_function requireConsoleModule;
-		std::weak_ptr<const ECS::WorldLifetime> worldLifetime;
+		eastl::weak_ptr<const ECS::WorldLifetime> worldLifetime;
 		std::filesystem::path scriptsRoot;
 		std::string moduleSearchPath;
-		std::unordered_map<std::filesystem::path, TrackedScript> scripts;
-		std::unordered_map<std::string, TrackedScriptModule> modules;
+		eastl::unordered_map<std::filesystem::path, TrackedScript, std::hash<std::filesystem::path>> scripts;
+		eastl::unordered_map<std::string, TrackedScriptModule> modules;
 		ModuleChunks moduleChunks;
-		std::unordered_set<std::string> consoleModules;
+		eastl::unordered_set<std::string> consoleModules;
 		eastl::optional<ScriptReloadOptions> queuedReload;
 		ActiveReload* activeReload = nullptr;
 		std::uint64_t scriptCacheGeneration = 0;
@@ -331,10 +332,10 @@ namespace NeneEngine
 		unsigned int moduleDiscoveryPasses = 0;
 		bool reloadInFlight = false;
 		eastl::optional<LuaScriptInstance> EvaluateScript(const PreparedScriptChunk& prepared,
-		                                                 const std::shared_ptr<ModuleDependencies>& dependencies,
+		                                                 const eastl::shared_ptr<ModuleDependencies>& dependencies,
 		                                                 int budget, ECS::Entity entity = ECS::NullEntity);
 		void ApplyScript(const std::filesystem::path& path, TrackedScript& script, PreparedScriptChunk chunk,
-		                 ScriptFieldSchema schema, std::shared_ptr<ModuleDependencies> dependencies, bool isReload);
+		                 ScriptFieldSchema schema, eastl::shared_ptr<ModuleDependencies> dependencies, bool isReload);
 		void RecordFailedScript(TrackedScript& script, const ModuleDependencies& dependencies);
 		const ScriptAsset* EnsureScriptLoaded(const std::filesystem::path& path, int budget,
 		                                      ECS::Entity entity = ECS::NullEntity);
@@ -356,7 +357,7 @@ namespace NeneEngine
 	{
 		if (m_impl) return;
 
-		auto impl = std::make_shared<Impl>(loads);
+		auto impl = eastl::make_shared<Impl>(loads);
 		impl->worldLifetime = world.GetLifetime();
 		const std::filesystem::path relativeRoot{"assets/scripts"};
 		impl->scriptsRoot = ResolveFromExecutionRoots(relativeRoot, true);
@@ -730,7 +731,7 @@ namespace NeneEngine
 		auto [it, inserted] = scripts.try_emplace(scriptPath);
 		auto& script = it->second;
 		const bool allowRetry = budget > script.validationInstructionLimit && script.loadFailed;
-		script.validationInstructionLimit = (std::max)(script.validationInstructionLimit, budget);
+		script.validationInstructionLimit = (eastl::max)(script.validationInstructionLimit, budget);
 		if (inserted || (allowRetry && !script.loaded))
 		{
 			if (IsValidScriptPath(scriptPath))
@@ -738,7 +739,7 @@ namespace NeneEngine
 				++sourceGeneration;
 				auto chunk = PrepareScriptChunk(scriptsRoot / scriptPath);
 				script.lastAttemptedWriteTime = chunk.writeTime;
-				auto dependencies = std::make_shared<ModuleDependencies>();
+				auto dependencies = eastl::make_shared<ModuleDependencies>();
 				auto evaluated = EvaluateScript(chunk, dependencies, script.validationInstructionLimit, entity);
 				if (evaluated)
 					ApplyScript(scriptPath, script, std::move(chunk), std::move(evaluated->fieldSchema),
@@ -767,7 +768,7 @@ namespace NeneEngine
 		if (dependency == chunks.end())
 		{
 			if (useWorking) return {nil, "No previous version of Lua module '" + name + "'"};
-			std::shared_ptr<const PreparedScriptChunk> chunk;
+			eastl::shared_ptr<const PreparedScriptChunk> chunk;
 			if (activeReload)
 			{
 				const auto candidate = activeReload->prepared.find(name);
@@ -791,7 +792,7 @@ namespace NeneEngine
 				                    ? PreparedScriptChunk{path, {}, {}, "Lua module '" + name + "' could not be found"}
 				                    : PrepareScriptChunk(path);
 				modules.insert_or_assign(name, TrackedScriptModule{prepared.path, prepared.writeTime});
-				chunk = std::make_shared<PreparedScriptChunk>(std::move(prepared));
+				chunk = eastl::make_shared<PreparedScriptChunk>(std::move(prepared));
 				moduleChunks.insert_or_assign(name, chunk);
 			}
 			dependency = chunks.emplace(name, std::move(chunk)).first;
@@ -894,7 +895,7 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Lua Reload Apply");
 		ActiveReload loading;
 		for (auto& [name, chunk] : result.modules)
-			loading.prepared.emplace(name, std::make_shared<PreparedScriptChunk>(std::move(chunk)));
+			loading.prepared.emplace(name, eastl::make_shared<PreparedScriptChunk>(std::move(chunk)));
 
 		struct ReloadScope
 		{
@@ -907,15 +908,15 @@ namespace NeneEngine
 		{
 			const std::filesystem::path& path;
 			PreparedScriptChunk& chunk;
-			std::shared_ptr<ModuleDependencies> dependencies;
+			eastl::shared_ptr<ModuleDependencies> dependencies;
 			eastl::optional<LuaScriptInstance> evaluated;
 		};
-		std::vector<StagedScript> staged;
+		eastl::vector<StagedScript> staged;
 		staged.reserve(result.scripts.size());
 		for (auto& [path, chunk] : result.scripts)
 		{
 			const auto& script = scripts.at(path);
-			auto dependencies = std::make_shared<ModuleDependencies>();
+			auto dependencies = eastl::make_shared<ModuleDependencies>();
 			if (script.loaded && script.loaded->chunk.bytecode == chunk.bytecode)
 			{
 				const auto& previous = *script.loaded->modules;
@@ -977,10 +978,12 @@ namespace NeneEngine
 
 	void ScriptEngine::Impl::ReloadConsoleModules(const ModuleChunks& prepared)
 	{
-		if (std::ranges::none_of(consoleModules, [&](const auto& name) { return prepared.contains(name); })) return;
+		if (eastl::none_of(consoleModules.begin(), consoleModules.end(),
+		                   [&](const auto& name) { return prepared.contains(name); }))
+			return;
 
 		auto cache = lua.registry().raw_get<sol::table>(LUA_LOADED_TABLE);
-		std::unordered_map<std::string, sol::object> previous;
+		eastl::unordered_map<std::string, sol::object> previous;
 		for (const auto& name : consoleModules)
 		{
 			auto value = cache.raw_get<sol::object>(name);
@@ -1007,7 +1010,7 @@ namespace NeneEngine
 
 	void ScriptEngine::Impl::ApplyScript(const std::filesystem::path& path, TrackedScript& script,
 	                                     PreparedScriptChunk chunk, ScriptFieldSchema schema,
-	                                     std::shared_ptr<ModuleDependencies> dependencies, bool isReload)
+	                                     eastl::shared_ptr<ModuleDependencies> dependencies, bool isReload)
 	{
 		const auto revision = script.loaded ? script.loaded->revision + 1 : 1;
 		script.loaded = ScriptAsset{std::move(chunk), std::move(schema), revision, std::move(dependencies)};
@@ -1026,7 +1029,7 @@ namespace NeneEngine
 	}
 
 	eastl::optional<LuaScriptInstance> ScriptEngine::Impl::EvaluateScript(
-	    const PreparedScriptChunk& prepared, const std::shared_ptr<ModuleDependencies>& dependencies,
+	    const PreparedScriptChunk& prepared, const eastl::shared_ptr<ModuleDependencies>& dependencies,
 	    int budget, ECS::Entity entity)
 	{
 		NENE_PROFILE_SCOPE("Lua Script Load");
@@ -1049,7 +1052,7 @@ namespace NeneEngine
 
 		const ScriptExecutionContext::LoadScope loading(execution);
 		sol::environment environment(lua, sol::create);
-		auto moduleLoads = std::make_shared<LuaModuleLoads>();
+		auto moduleLoads = eastl::make_shared<LuaModuleLoads>();
 		const auto populated = populateEnvironment(
 		    environment,
 		    sol::protect([this, dependencies](const std::string& name, const sol::environment& caller, bool usePrevious)

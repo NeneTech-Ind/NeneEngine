@@ -2,7 +2,7 @@
 
 #include "Scripting/ScriptFieldSchema.h"
 
-#include <map>
+#include <EASTL/map.h>
 #include <optional>
 #include <string>
 
@@ -14,7 +14,7 @@ namespace NeneEngine::ECS
 	struct ScriptComponent
 	{
 		std::string scriptPath;
-		std::map<std::string, ScriptFieldValue> fields;
+		eastl::map<std::string, ScriptFieldValue> fields;
 		std::optional<int> instructionLimit;
 	};
 

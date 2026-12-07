@@ -6,6 +6,9 @@
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
+#include <EASTL/algorithm.h>
+#include <EASTL/array.h>
+#include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
@@ -80,6 +83,51 @@ namespace
 		}
 	}
 } // namespace
+
+void TestConcurrentResourceLoads()
+{
+	using namespace NeneEngine;
+	using namespace std::chrono_literals;
+	struct TestResource {};
+	static std::atomic<unsigned> loadCount{0};
+	auto& resources = ResourceManager::GetInstance();
+	resources.RegisterLoader<TestResource>([](const std::string&)
+	{
+		++loadCount;
+		std::this_thread::sleep_for(10ms);
+		return TestResource{};
+	});
+
+	eastl::array<ResourceManager::ResourcePtr<TestResource>, 8> loaded{};
+	eastl::array<JobHandle, loaded.size()> jobsToLoad;
+	std::atomic<size_t> completed{0};
+	size_t completedBeforeVerify = 0;
+	JobSystem jobs;
+	jobs.Initialize(1);
+	const auto verify = jobs.CreateParallelFor("Verify cached resource", 1, 1, [&](uint32_t, uint32_t)
+	{
+		completedBeforeVerify = completed.load();
+	});
+	for (size_t index = 0; index < loaded.size(); ++index)
+	{
+		jobsToLoad[index] = jobs.CreateParallelFor("Load shared resource", 1, 1, [&, index](uint32_t, uint32_t)
+		{
+			loaded[index] = resources.Load<TestResource>("duplicate-load-fixture");
+			++completed;
+		});
+		Check(jobs.AddDependency(verify, jobsToLoad[index]), "Could not register a resource load dependency");
+	}
+	for (const auto& job : jobsToLoad)
+		Check(jobs.Submit(job), "Could not submit a resource load job");
+	for (const auto& job : jobsToLoad)
+		jobs.Wait(job);
+	jobs.Wait(verify);
+	Check(completedBeforeVerify == loaded.size(), "The dependent job must run after every resource request");
+	Check(loadCount == 1, "Parallel requests must call the loader once");
+	Check(loaded.front() && eastl::all_of(loaded.begin(), loaded.end(),
+	                                      [&](const auto& result) { return result == loaded.front(); }),
+	      "Parallel requests must receive the same cached resource");
+}
 
 void TestAsyncMeshGeometry()
 {
