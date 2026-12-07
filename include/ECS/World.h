@@ -7,13 +7,14 @@
 #include "Systems/ISystem.h"
 #include "VisibilityRegistry.h"
 
+#include <EASTL/array.h>
 #include <EASTL/deque.h>
+#include <EASTL/optional.h>
 #include <EASTL/span.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
-#include <array>
 #include <cstdint>
 #include <entt/entt.hpp>
 #include <memory>
@@ -108,7 +109,7 @@ namespace NeneEngine::ECS
 		void RefreshVisibilityParent(Entity entity);
 		void CollectVisibilityTransformChanges();
 		void SyncEntityVisibility(Entity entity, VisibilityMatrices& matrices);
-		void UpdateVisibilityBounds(Entity entity, const std::optional<LocalAabb>& localBounds,
+		void UpdateVisibilityBounds(Entity entity, const eastl::optional<LocalAabb>& localBounds,
 		                            VisibilityMatrices& matrices);
 
 		EventBus m_eventBus;
@@ -119,7 +120,7 @@ namespace NeneEngine::ECS
 		EntitySet m_visibilityTransformChanges;
 		eastl::unordered_map<Entity, Entity, std::hash<Entity>> m_visibilityParents;
 		eastl::unordered_map<Entity, EntitySet, std::hash<Entity>> m_visibilityChildren;
-		std::array<entt::scoped_connection, 9> m_visibilityObservers;
+		eastl::array<entt::scoped_connection, 9> m_visibilityObservers;
 		bool m_rebuildVisibility = false;
 		eastl::vector<eastl::unique_ptr<ISystem>> m_systems;
 		eastl::deque<Entity> m_pendingDestruction;

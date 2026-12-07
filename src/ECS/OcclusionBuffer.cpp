@@ -3,12 +3,13 @@
 #include "ECS/VisibilityRegistry.h"
 #include "Graphics/Runtime/GeometryBounds.h"
 
+#include <EASTL/optional.h>
+#include <EASTL/sort.h>
 #include <algorithm>
 #include <cmath>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <limits>
-#include <optional>
 
 namespace NeneEngine::ECS
 {
@@ -20,14 +21,14 @@ namespace NeneEngine::ECS
 
 		struct ProjectedBox
 		{
-			std::array<glm::dvec2, 8> corners;
+			eastl::array<glm::dvec2, 8> corners;
 			glm::dvec2 min{kUncovered};
 			glm::dvec2 max{-kUncovered};
 			double nearest = kUncovered;
 			double farthest = 0.0;
 		};
 
-		std::optional<ProjectedBox> ProjectBox(const glm::mat4& matrix, const glm::vec3& min, const glm::vec3& max,
+		eastl::optional<ProjectedBox> ProjectBox(const glm::mat4& matrix, const glm::vec3& min, const glm::vec3& max,
 		                                       int tileCount)
 		{
 			ProjectedBox box;
@@ -41,10 +42,10 @@ namespace NeneEngine::ECS
 				const double margin = kDepthMargin * (std::max)(1.0, std::abs(clip.w));
 				if (!std::isfinite(clip.w) || !std::isfinite(clip.z) || clip.w <= margin ||
 				    clip.z <= margin || clip.z >= clip.w - margin)
-					return std::nullopt;
+					return eastl::nullopt;
 
 				const glm::dvec2 screen = (glm::dvec2(clip) / clip.w * 0.5 + 0.5) * static_cast<double>(tileCount);
-				if (!std::isfinite(screen.x) || !std::isfinite(screen.y)) return std::nullopt;
+				if (!std::isfinite(screen.x) || !std::isfinite(screen.y)) return eastl::nullopt;
 				box.corners[index] = screen;
 				box.min = glm::min(box.min, screen);
 				box.max = glm::max(box.max, screen);
@@ -61,7 +62,7 @@ namespace NeneEngine::ECS
 
 		struct Silhouette
 		{
-			std::array<glm::dvec2, 16> vertices;
+			eastl::array<glm::dvec2, 16> vertices;
 			size_t count = 0;
 
 			[[nodiscard]] bool CoversTile(int x, int y) const
@@ -78,9 +79,9 @@ namespace NeneEngine::ECS
 			}
 		};
 
-		Silhouette BuildSilhouette(std::array<glm::dvec2, 8> points)
+		Silhouette BuildSilhouette(eastl::array<glm::dvec2, 8> points)
 		{
-			std::sort(points.begin(), points.end(), [](const auto& left, const auto& right)
+			eastl::sort(points.begin(), points.end(), [](const auto& left, const auto& right)
 			{ return left.x < right.x || (left.x == right.x && left.y < right.y); });
 			Silhouette hull;
 			const auto append = [&](const glm::dvec2& point, size_t lowerLimit)

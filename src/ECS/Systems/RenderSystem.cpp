@@ -21,7 +21,6 @@
 #include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
-#include <optional>
 #include <string_view>
 
 namespace NeneEngine::ECS
@@ -95,7 +94,7 @@ namespace NeneEngine::ECS
 		}
 	} // namespace
 
-	void RenderSystem::Render(World& world, std::optional<eastl::span<const Entity>> candidates)
+	void RenderSystem::Render(World& world, eastl::optional<eastl::span<const Entity>> candidates)
 	{
 		NENE_PROFILE_SCOPE("RenderSystem");
 		const auto startTime = std::chrono::steady_clock::now();
@@ -176,8 +175,8 @@ namespace NeneEngine::ECS
 				const VisibilityCamera visibilityCamera{viewProjectionMatrix, cameraPosition, cameraForward,
 				                                        activeCamera->farPlane};
 				const auto maxDrawDistance = settings != nullptr && settings->distanceCullingEnabled
-				                                 ? std::optional{settings->maxDrawDistance}
-				                                 : std::nullopt;
+				                                 ? eastl::optional{settings->maxDrawDistance}
+				                                 : eastl::nullopt;
 				const auto& visibility = world.GetVisibilityRegistry();
 				if (m_useJobs)
 					visibility.QueryVisible(visibilityCamera, m_candidates, *m_jobs, maxDrawDistance);

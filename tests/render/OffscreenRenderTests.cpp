@@ -4,7 +4,9 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/OcclusionBuffer.h"
 #include "ECS/Systems/RenderSystem.h"
+#include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 #include "Graphics/Loaders/ResourceLoaderRegistration.h"
@@ -23,6 +25,8 @@
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -41,6 +45,22 @@ namespace
 	void Require(bool condition, const std::string& message)
 	{
 		if (!condition) throw std::runtime_error(message);
+	}
+
+	void CheckOcclusion()
+	{
+		const auto projection = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
+		const auto occluder = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f));
+		const ECS::WorldAabb behind{{-0.1f, -0.1f, -6.0f}, {0.1f, 0.1f, -5.0f}};
+		const ECS::WorldAabb inFront{{-0.1f, -0.1f, -2.0f}, {0.1f, 0.1f, -1.5f}};
+		const ECS::WorldAabb beside{{1.8f, -0.1f, -6.0f}, {2.0f, 0.1f, -5.0f}};
+		ECS::OcclusionBuffer buffer;
+		buffer.Clear();
+		buffer.AddOccluder(projection * occluder);
+		Require(buffer.BuildHierarchy(), "Projected cube must cover occlusion tiles");
+		Require(buffer.IsOccluded(projection, behind), "Bounds behind the cube must be occluded");
+		Require(!buffer.IsOccluded(projection, inFront), "Bounds in front of the cube must remain visible");
+		Require(!buffer.IsOccluded(projection, beside), "Bounds beside the cube must remain visible");
 	}
 
 	struct Options
@@ -373,6 +393,7 @@ int main(int argc, char** argv)
 	try
 	{
 		options = ParseOptions(argc, argv);
+		if (!options.comparatorChecks) CheckOcclusion();
 		return Run(options);
 	}
 	catch (const std::exception& error)

@@ -32,10 +32,10 @@ namespace NeneEngine::ECS
 	  public:
 		explicit VisibilityMatrices(const entt::registry& registry) : m_registry(registry) {}
 
-		std::optional<glm::mat4> Get(Entity entity)
+		eastl::optional<glm::mat4> Get(Entity entity)
 		{
 			m_path.clear();
-			std::optional<glm::mat4> worldMatrix{glm::mat4(1.0f)};
+			eastl::optional<glm::mat4> worldMatrix{glm::mat4(1.0f)};
 			while (m_registry.all_of<TransformComponent>(entity))
 			{
 				const auto [entry, inserted] = m_matrices.try_emplace(entity);
@@ -58,7 +58,7 @@ namespace NeneEngine::ECS
 
 	  private:
 		const entt::registry& m_registry;
-		eastl::unordered_map<Entity, std::optional<glm::mat4>, std::hash<Entity>> m_matrices;
+		eastl::unordered_map<Entity, eastl::optional<glm::mat4>, std::hash<Entity>> m_matrices;
 		eastl::vector<Entity> m_path;
 	};
 
@@ -97,7 +97,7 @@ namespace NeneEngine::ECS
 			m_bindings.clear();
 		}
 
-		std::optional<LocalAabb> Track(Entity entity, const std::string& path, int part)
+		eastl::optional<LocalAabb> Track(Entity entity, const std::string& path, int part)
 		{
 			if (const auto existing = m_entities.find(entity); existing != m_entities.end())
 			{
@@ -139,7 +139,7 @@ namespace NeneEngine::ECS
 				bool loading = false;
 				bool failed = false;
 				bool allBoundsKnown = true;
-				std::optional<LocalAabb> bounds;
+				eastl::optional<LocalAabb> bounds;
 				for (auto* renderer : m_renderers)
 				{
 					const auto geometry = assets.ResolveGeometry(path, part, PrimitiveType::Triangle, *renderer);
@@ -169,7 +169,7 @@ namespace NeneEngine::ECS
 		struct Entry
 		{
 			EntitySet entities;
-			std::optional<LocalAabb> bounds;
+			eastl::optional<LocalAabb> bounds;
 		};
 		using Bindings = eastl::map<Key, Entry>;
 		using Binding = Bindings::value_type;
@@ -352,22 +352,22 @@ namespace NeneEngine::ECS
 		{
 			const auto bounds = m_visibilityGeometry
 			                        ? m_visibilityGeometry->Track(entity, mesh->meshPath, mesh->meshPart)
-			                        : std::nullopt;
+			                        : eastl::nullopt;
 			UpdateVisibilityBounds(entity, bounds, matrices);
 		}
 	}
 
-	void World::UpdateVisibilityBounds(Entity entity, const std::optional<LocalAabb>& localBounds,
+	void World::UpdateVisibilityBounds(Entity entity, const eastl::optional<LocalAabb>& localBounds,
 	                                   VisibilityMatrices& matrices)
 	{
-		const auto worldMatrix = localBounds ? matrices.Get(entity) : std::nullopt;
+		const auto worldMatrix = localBounds ? matrices.Get(entity) : eastl::nullopt;
 		if (worldMatrix)
 		{
 			(void)m_visibilityRegistry.UpdateGeometryBounds(entity, localBounds, *worldMatrix);
 		}
 		else
 		{
-			(void)m_visibilityRegistry.UpdateBounds(entity, std::nullopt);
+			(void)m_visibilityRegistry.UpdateBounds(entity, eastl::nullopt);
 		}
 	}
 

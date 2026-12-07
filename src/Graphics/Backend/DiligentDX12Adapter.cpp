@@ -11,6 +11,7 @@
 #include "Core/Profiler.h"
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
+#include <EASTL/sort.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1452,10 +1453,10 @@ namespace NeneEngine
 				    !desc.BlendDesc.AlphaToCoverageEnable && !target.BlendEnable && !target.LogicOperationEnable)
 					continue;
 			}
-			std::sort(first, current, less);
+			eastl::sort(first, current, less);
 			first = current + 1;
 		}
-		std::sort(first, m_preparedDraws.end(), less);
+		eastl::sort(first, m_preparedDraws.end(), less);
 		m_submissionStats.sortingMs =
 		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 	}
