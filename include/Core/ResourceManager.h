@@ -5,6 +5,7 @@
 #include "Core/CachedResource.h"
 #include "Core/EASTLStdHash.h"
 #include "Core/NeneLogger.h"
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
 #include <EASTL/any.h>
@@ -39,7 +40,7 @@ namespace NeneEngine
 		{
 			NENE_PROFILE_SCOPE("Resource Load");
 			NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-			const auto key = std::filesystem::absolute(path).lexically_normal().generic_string();
+			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
 
 			LoaderFn<T> loader;
 			eastl::shared_ptr<std::mutex> resourceMutex;
@@ -89,8 +90,9 @@ namespace NeneEngine
 
 		template <typename T> void Invalidate(const std::string& path)
 		{
+			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
 			std::scoped_lock lock(m_mutex);
-			GetOrCreateCache<T>().erase(std::filesystem::absolute(path).lexically_normal().generic_string());
+			GetOrCreateCache<T>().erase(key);
 		}
 
 	  private:

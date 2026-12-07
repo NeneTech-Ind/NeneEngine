@@ -31,7 +31,7 @@ namespace NeneEngine
 
 			try
 			{
-				auto meshResource = ResourceManager::GetInstance().Load<Mesh>(modelPath.string());
+				auto meshResource = ResourceManager::GetInstance().Load<Mesh>(GenericPathToUtf8(modelPath));
 				if (meshResource == nullptr)
 				{
 					NENE_LOG_ERROR("Assimp check failed for '{}': resource manager returned null", modelPath.string());

@@ -2,12 +2,14 @@
 
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
+#include "../external/DiligentEngine/DiligentCore/Common/interface/DataBlobImpl.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Shader.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 #include "../external/DiligentEngine/DiligentTools/TextureLoader/interface/TextureLoader.h"
 
 #include "Core/NeneLogger.h"
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
@@ -18,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -939,7 +942,14 @@ namespace NeneEngine
 		TextureLoadInfo loadInfo{};
 		loadInfo.IsSRGB = texture.isSrgb;
 		auto prepared = eastl::make_shared<DiligentTextureUploadData>();
-		CreateTextureLoaderFromFile(texture.path.c_str(), IMAGE_FILE_FORMAT_UNKNOWN, loadInfo, &prepared->loader);
+		std::ifstream file(PathFromUtf8(texture.path), std::ios::binary | std::ios::ate);
+		const auto size = static_cast<std::streamsize>(file.tellg());
+		if (size <= 0) throw std::runtime_error("Could not read texture: " + texture.path);
+		auto bytes = DataBlobImpl::Create(static_cast<size_t>(size));
+		file.seekg(0);
+		if (!file.read(bytes->GetDataPtr<char>(), size))
+			throw std::runtime_error("Could not read texture: " + texture.path);
+		CreateTextureLoaderFromDataBlob(bytes.RawPtr(), loadInfo, &prepared->loader);
 		if (!prepared->loader) throw std::runtime_error("Could not decode texture: " + texture.path);
 		if (!m_shared->UsesTransferQueue()) return prepared;
 

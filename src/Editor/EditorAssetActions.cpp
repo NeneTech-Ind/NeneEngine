@@ -98,9 +98,10 @@ namespace NeneEngine
 	bool CreateSceneAsset(EditorContext& context, const std::string& path, bool isTexture, const glm::vec3& position)
 	{
 		if (!context.CanEdit() || !context.renderer || !context.resourceLoads) return false;
-		const auto root = context.world.CreateEntity(std::filesystem::path(path).stem().string());
+		const auto name = GenericPathToUtf8(PathFromUtf8(path).stem());
+		const auto root = context.world.CreateEntity(name);
 		auto created = eastl::make_shared<eastl::vector<CreatedEntity>>();
-		CreatedEntity rootEntry{root, ECS::TagComponent(std::filesystem::path(path).stem().string()), {}, {}, {}, true};
+		CreatedEntity rootEntry{root, ECS::TagComponent(name), {}, {}, {}, true};
 		rootEntry.transform.position = position;
 		rootEntry.mesh.meshPath = isTexture ? "@quad" : "@cube";
 		if (isTexture)
@@ -133,7 +134,7 @@ namespace NeneEngine
 		    {
 			    const auto resolved = ResolveAssetPath(path);
 			    const auto resource = ResourceManager::GetInstance().Load<ImportedModel>(
-			        resolved.lexically_normal().generic_string());
+			        GenericPathToUtf8(resolved.lexically_normal()));
 			    if (!resource) throw std::runtime_error("Could not load model: " + path);
 			    const auto config = LoadModelInstanceConfig(resolved.parent_path() / "model.instance.json");
 			    return [&context, generation, root, created, path, resolved, resource, config]()
@@ -183,7 +184,8 @@ namespace NeneEngine
 						    context.world.GetRegistry().patch<ECS::TransformComponent>(
 						        root, [&transform](ECS::TransformComponent& current) { current = transform; });
 						    *context.world.GetComponent<ECS::TagComponent>(root) = tag;
-						    context.SetStatus(EditorStatusKind::Success, "Created: " + resolved.filename().string());
+							    context.SetStatus(EditorStatusKind::Success,
+							                      "Created: " + GenericPathToUtf8(resolved.filename()));
 					    }
 					    else
 						    CreateAssetCommand(created).Undo(context.world);
