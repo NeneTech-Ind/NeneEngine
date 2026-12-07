@@ -317,10 +317,19 @@ add_custom_command(TARGET NeneRenderTests POST_BUILD
         "$<TARGET_FILE:unofficial::lua::lua>" "$<TARGET_FILE_DIR:NeneRenderTests>"
     VERBATIM
 )
+add_test(NAME ecs.visibility COMMAND NeneVisibilityTests)
+add_test(NAME scripting.lua-sandbox COMMAND NeneScriptingTests)
 add_test(NAME render.offscreen COMMAND NeneRenderTests)
 add_test(NAME render.comparator COMMAND NeneRenderTests --check-comparator)
-set_tests_properties(render.offscreen render.comparator PROPERTIES
+set_tests_properties(ecs.visibility scripting.lua-sandbox render.offscreen render.comparator PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 90
+)
+add_custom_target(check-tests
+    COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
+        -R "^(ecs|scripting|render)[.]" --output-on-failure --no-tests=error
+    DEPENDS NeneVisibilityTests NeneScriptingTests NeneRenderTests
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    USES_TERMINAL VERBATIM
 )
 add_custom_target(check-render
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
