@@ -1,5 +1,6 @@
 #include "Scripting/ScriptReloadJob.h"
 
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
 #include <algorithm>
@@ -32,7 +33,8 @@ namespace NeneEngine
 						candidate += character;
 				}
 				std::error_code error;
-				if (std::filesystem::is_regular_file(candidate, error)) return candidate;
+				auto path = PathFromUtf8(candidate);
+				if (std::filesystem::is_regular_file(path, error)) return path;
 			}
 			if (separator == std::string_view::npos) break;
 			searchPath.remove_prefix(separator + 1);
@@ -59,7 +61,7 @@ namespace NeneEngine
 
 		void CompileScript(lua_State* compiler, PreparedScriptChunk& chunk)
 		{
-			const auto fileName = chunk.path.string();
+			const auto fileName = GenericPathToUtf8(chunk.path);
 			NENE_PROFILE_SCOPE("Lua Script Compile");
 			NENE_PROFILE_ZONE_TEXT(fileName.data(), fileName.size());
 			std::ifstream file(chunk.path, std::ios::binary);

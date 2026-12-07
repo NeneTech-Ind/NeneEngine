@@ -62,7 +62,7 @@ namespace
 
 		void Write(std::string_view name, std::string_view source)
 		{
-			const auto path = m_path / name;
+			const auto path = m_path / PathFromUtf8(name);
 			std::ofstream file(path, std::ios::binary | std::ios::trunc);
 			file << source;
 			file.close();
@@ -535,6 +535,41 @@ namespace
 		      "Module recovery did not reach all instances");
 	}
 
+	void TestUnicodeScriptPaths()
+	{
+		ScriptTest test;
+		const auto folder = GenericPathToUtf8(fs::path{u8"\u65E5"});
+		const auto actorFile = folder + "/actor_" + folder + ".lua";
+		const auto moduleFile = folder + "/module_" + folder + ".lua";
+		const auto moduleName = test.assets.Module(folder + ".module_" + folder);
+		fs::create_directory(test.assets.Path() / PathFromUtf8(folder));
+		test.assets.Write(moduleFile, "return 10");
+		test.assets.Write(actorFile, "local offset = require('" + moduleName + R"lua(')
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_update()
+				self.entity:set_position(nene.vec3(offset, 0, 0))
+			end
+			return Actor
+		)lua");
+		(void)test.Actor("Unicode script", actorFile);
+
+		TestAssets scenes("assets/scenes");
+		const auto scenePath = scenes.Path() / "unicode_script.json";
+		SceneSerializer::SaveToFile(test.world, scenePath);
+		SceneSerializer::LoadFromFile(scenePath, test.world);
+		const auto scripts = test.world.GetRegistry().view<ECS::ScriptComponent>();
+		Check(scripts.size() == 1, "The scene must restore its script component");
+		const auto actor = *scripts.begin();
+		Check(scripts.get<ECS::ScriptComponent>(actor).scriptPath == test.assets.Script(actorFile),
+		      "The saved scene must preserve the UTF-8 script path");
+		test.Tick();
+		Check(test.Position(actor).x == 10, "A script and module under a Unicode path must load");
+
+		test.assets.Write(moduleFile, "return 20");
+		test.Reload();
+		Check(test.Position(actor).x == 20, "Changes to a module under a Unicode path must reload");
+	}
+
 	void TestInstructionLimits()
 	{
 		ScriptTest test;
@@ -804,6 +839,7 @@ int main()
 		TestRuntimeLevelLoading();
 		TestLuaLevelLoad();
 		TestModules();
+		TestUnicodeScriptPaths();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();
 		TestReloadWithoutModulesKeepsLatestRevision();
