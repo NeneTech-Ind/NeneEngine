@@ -10,6 +10,7 @@
 #include <EASTL/array.h>
 #include <EASTL/deque.h>
 #include <EASTL/optional.h>
+#include <EASTL/shared_ptr.h>
 #include <EASTL/span.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/unordered_map.h>
@@ -17,7 +18,6 @@
 #include <EASTL/vector.h>
 #include <cstdint>
 #include <entt/entt.hpp>
-#include <memory>
 #include <string>
 #include <utility>
 
@@ -93,7 +93,7 @@ namespace NeneEngine::ECS
 		const entt::registry& GetRegistry() const { return m_registry; }
 		[[nodiscard]] VisibilityRegistry& GetVisibilityRegistry() { return m_visibilityRegistry; }
 		[[nodiscard]] const VisibilityRegistry& GetVisibilityRegistry() const { return m_visibilityRegistry; }
-		[[nodiscard]] std::weak_ptr<const WorldLifetime> GetLifetime() const { return m_lifetime; }
+		[[nodiscard]] eastl::weak_ptr<const WorldLifetime> GetLifetime() const { return m_lifetime; }
 
 	  private:
 		using EntitySet = eastl::unordered_set<Entity, std::hash<Entity>>;
@@ -124,7 +124,7 @@ namespace NeneEngine::ECS
 		bool m_rebuildVisibility = false;
 		eastl::vector<eastl::unique_ptr<ISystem>> m_systems;
 		eastl::deque<Entity> m_pendingDestruction;
-		std::shared_ptr<WorldLifetime> m_lifetime;
+		eastl::shared_ptr<WorldLifetime> m_lifetime;
 		bool m_playStopRequested = false;
 	};
 

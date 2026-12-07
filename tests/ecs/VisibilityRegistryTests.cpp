@@ -41,6 +41,7 @@
 
 void TestAsyncMeshGeometry();
 void TestAsyncVisibilityBounds();
+void TestConcurrentResourceLoads();
 
 namespace
 {
@@ -982,6 +983,7 @@ int main()
 	TestImportedModelBounds();
 	TestAsyncMeshGeometry();
 	TestAsyncVisibilityBounds();
+	TestConcurrentResourceLoads();
 	TestCameraQueries();
 	TestDistanceVisibilityQueries();
 	TestParallelVisibilityQueries();

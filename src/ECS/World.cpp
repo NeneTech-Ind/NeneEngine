@@ -183,7 +183,7 @@ namespace NeneEngine::ECS
 		uint64_t m_retryRevision = 0;
 	};
 
-	World::World() : m_lifetime(std::make_shared<WorldLifetime>())
+	World::World() : m_lifetime(eastl::make_shared<WorldLifetime>())
 	{
 		m_lifetime->world = this;
 		ConnectVisibilityObservers();

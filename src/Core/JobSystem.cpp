@@ -6,6 +6,7 @@
 #include "Core/Profiler.h"
 
 #include <EASTL/algorithm.h>
+#include <EASTL/deque.h>
 #include <EASTL/vector.h>
 #include <TaskScheduler.h>
 #include <algorithm>
@@ -14,7 +15,6 @@
 #include <exception>
 #include <mutex>
 #include <string>
-#include <vector>
 
 namespace NeneEngine
 {
@@ -76,7 +76,8 @@ namespace NeneEngine
 
 		void DependOn(const eastl::shared_ptr<JobTaskSet>& dependency, const eastl::shared_ptr<JobTaskSet>& self)
 		{
-			m_dependencies.emplace_back(dependency.get(), this);
+			// Add the entry to the deque before linking it.
+			m_dependencies.emplace_back().SetDependency(dependency.get(), this);
 			dependency->m_dependents.push_back(self);
 		}
 
@@ -100,7 +101,8 @@ namespace NeneEngine
 	  private:
 		std::string m_name;
 		JobSystem::RangeFunction m_function;
-		std::vector<enki::Dependency> m_dependencies;
+		// enkiTS keeps pointers to these entries, so their addresses must stay fixed.
+		eastl::deque<enki::Dependency> m_dependencies;
 		eastl::vector<eastl::shared_ptr<JobTaskSet>> m_dependents;
 		std::atomic<bool> m_submitted{false};
 		std::atomic<bool> m_failed{false};

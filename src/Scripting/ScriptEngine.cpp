@@ -318,7 +318,7 @@ namespace NeneEngine
 		sol::protected_function populateEnvironment;
 		sol::protected_function executeConsoleCommand;
 		sol::protected_function requireConsoleModule;
-		std::weak_ptr<const ECS::WorldLifetime> worldLifetime;
+		eastl::weak_ptr<const ECS::WorldLifetime> worldLifetime;
 		std::filesystem::path scriptsRoot;
 		std::string moduleSearchPath;
 		eastl::unordered_map<std::filesystem::path, TrackedScript, std::hash<std::filesystem::path>> scripts;
