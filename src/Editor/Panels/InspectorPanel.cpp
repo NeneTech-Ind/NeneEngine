@@ -522,7 +522,7 @@ namespace NeneEngine
 					if (!it->is_regular_file(entryError)) continue;
 					auto extension = path.extension().wstring();
 					std::ranges::transform(extension, extension.begin(), std::towlower);
-					if (extension == L".lua") m_scriptChoices.push_back(path.lexically_relative(root).generic_string());
+					if (extension == L".lua") m_scriptChoices.push_back(GenericPathToUtf8(path.lexically_relative(root)));
 				}
 			}
 			std::sort(m_scriptChoices.begin(), m_scriptChoices.end());
@@ -585,7 +585,7 @@ namespace NeneEngine
 		}
 
 		ImGui::TextWrapped("Path: %s", script->scriptPath.c_str());
-		const std::filesystem::path path(script->scriptPath);
+		const auto path = PathFromUtf8(script->scriptPath);
 		const auto* schema = m_scriptEngine.LoadFieldSchema(path, script->instructionLimit);
 
 		if (schema == nullptr)
@@ -725,7 +725,8 @@ namespace NeneEngine
 			return;
 		}
 
-		const auto* schema = m_scriptEngine.GetFieldSchema(pending.path);
+		const auto path = PathFromUtf8(pending.path);
+		const auto* schema = m_scriptEngine.GetFieldSchema(path);
 		if (schema == nullptr)
 		{
 			m_scriptFieldEdit.reset();
@@ -735,7 +736,7 @@ namespace NeneEngine
 		    std::find_if(schema->begin(), schema->end(), [&](const auto& item) { return item.name == pending.field; });
 		if (field == schema->end() || !IsValidScriptFieldValue(*field, pending.value))
 		{
-			if (field == schema->end() || pending.scriptRevision != m_scriptEngine.GetScriptRevision(pending.path))
+			if (field == schema->end() || pending.scriptRevision != m_scriptEngine.GetScriptRevision(path))
 				m_scriptFieldEdit.reset();
 			return;
 		}

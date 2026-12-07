@@ -1,5 +1,6 @@
 #include "ECS/Systems/ScriptSystem.h"
 
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Events/CollisionEvent.h"
@@ -10,7 +11,6 @@
 
 #include <EASTL/unordered_map.h>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <sol/sol.hpp>
 #include <string>
@@ -64,7 +64,7 @@ namespace NeneEngine::ECS
 
 		void ReloadBehaviourIfChanged(Entity entity, const ScriptComponent& component, RuntimeBehaviour& runtime)
 		{
-			const std::filesystem::path scriptPath{component.scriptPath};
+			const auto scriptPath = PathFromUtf8(component.scriptPath);
 			const auto revision = scriptEngine.GetScriptRevision(scriptPath);
 			if (runtime.attemptedRevision == revision && runtime.attemptedLimit == component.instructionLimit) return;
 			runtime.attemptedRevision = revision;
@@ -114,7 +114,7 @@ namespace NeneEngine::ECS
 					                       failed->second.instructionLimit == component.instructionLimit;
 					if (wasFailed && !scriptsChanged) continue;
 
-					const std::filesystem::path scriptPath{component.scriptPath};
+					const auto scriptPath = PathFromUtf8(component.scriptPath);
 					if (wasFailed && failed->second.revision == scriptEngine.GetScriptRevision(scriptPath)) continue;
 					LuaScriptInstance instance;
 					if (!scriptEngine.InstantiateScript(scriptPath, instance, component.instructionLimit, entity))

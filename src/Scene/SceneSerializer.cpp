@@ -140,25 +140,31 @@ namespace NeneEngine
 				throw std::runtime_error("Could not preserve application camera");
 			prepared.cameras.push_back(camera.entity);
 		}
-		for (const auto entity : source.view<ECS::CameraComponent>())
+		const auto sceneCameras = source.view<ECS::CameraComponent>();
+		for (const auto entity : sceneCameras)
 		{
 			const auto* tag = source.try_get<ECS::TagComponent>(entity);
-			const bool isPrimary = source.get<ECS::CameraComponent>(entity).isPrimary;
-			ECS::Entity match = ECS::NullEntity;
+			if (!tag) continue;
+			const bool isPrimary = sceneCameras.get<ECS::CameraComponent>(entity).isPrimary;
 			for (const auto& camera : cameras)
 			{
 				if (usedCameras.contains(camera.entity) || camera.isPrimary != isPrimary) continue;
-				if (match == ECS::NullEntity) match = camera.entity;
-				if (tag && camera.name && tag->name == *camera.name)
-				{
-					match = camera.entity;
-					break;
-				}
+				if (!camera.name || tag->name != *camera.name) continue;
+				remap.emplace(entity, camera.entity);
+				usedCameras.insert(camera.entity);
+				break;
 			}
-			if (match != ECS::NullEntity)
+		}
+		for (const auto entity : sceneCameras)
+		{
+			if (remap.contains(entity)) continue;
+			const bool isPrimary = sceneCameras.get<ECS::CameraComponent>(entity).isPrimary;
+			for (const auto& camera : cameras)
 			{
-				remap.emplace(entity, match);
-				usedCameras.insert(match);
+				if (usedCameras.contains(camera.entity) || camera.isPrimary != isPrimary) continue;
+				remap.emplace(entity, camera.entity);
+				usedCameras.insert(camera.entity);
+				break;
 			}
 		}
 		for (const auto entity : source.view<entt::entity>())

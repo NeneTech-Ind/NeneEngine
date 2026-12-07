@@ -367,10 +367,10 @@ namespace NeneEngine
 		sol::protected_function::set_default_handler(sol::object(lua.lua_state(), sol::in_place, &TraceLuaError));
 		sol::table package = lua["package"];
 		const auto modulesRoot = impl->scriptsRoot / "modules";
-		impl->moduleSearchPath = (impl->scriptsRoot / "?.lua").generic_string() + ";" +
-		                         (impl->scriptsRoot / "?" / "init.lua").generic_string() + ";" +
-		                         (modulesRoot / "?.lua").generic_string() + ";" +
-		                         (modulesRoot / "?" / "init.lua").generic_string();
+		impl->moduleSearchPath = GenericPathToUtf8(impl->scriptsRoot / "?.lua") + ";" +
+		                         GenericPathToUtf8(impl->scriptsRoot / "?" / "init.lua") + ";" +
+		                         GenericPathToUtf8(modulesRoot / "?.lua") + ";" +
+		                         GenericPathToUtf8(modulesRoot / "?" / "init.lua");
 		package["path"] = impl->moduleSearchPath;
 		// Keep require available for Lua modules and exclude native library loading
 		package["loadlib"] = sol::nil;
@@ -411,7 +411,7 @@ namespace NeneEngine
 		                          if (!entity.IsValid()) return sol::make_object(lua, sol::nil);
 		                          auto& world = entity.GetWorld();
 		                          const auto* script = world.GetComponent<ECS::ScriptComponent>(entity.GetId());
-		                          const auto* schema = script ? GetFieldSchema(script->scriptPath) : nullptr;
+		                          const auto* schema = script ? GetFieldSchema(PathFromUtf8(script->scriptPath)) : nullptr;
 		                          if (!schema) return sol::make_object(lua, sol::nil);
 		                          return CopyScriptFields(lua, &world, *script, *schema);
 		                          }));
@@ -606,7 +606,7 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Lua Console Command");
 		auto& lua = m_impl->lua;
 		sol::object selectedFields = sol::make_object(lua, sol::nil);
-		const auto* schema = selectedScript ? GetFieldSchema(selectedScript->scriptPath) : nullptr;
+		const auto* schema = selectedScript ? GetFieldSchema(PathFromUtf8(selectedScript->scriptPath)) : nullptr;
 		if (schema != nullptr)
 		{
 			const auto lifetime = m_impl->worldLifetime.lock();
@@ -630,14 +630,14 @@ namespace NeneEngine
 	{
 		if (!m_impl)
 		{
-			NENE_LOG_ERROR("Cannot load script '{}': script engine is not initialized", path.string());
+			NENE_LOG_ERROR("Cannot load script '{}': script engine is not initialized", GenericPathToUtf8(path));
 			return false;
 		}
 		const int budget = instructionLimit.value_or(kScriptLoadInstructionLimit);
 		if (budget <= 0)
 		{
 			NENE_LOG_ERROR("Script '{}', entity {}: initialization requires a positive instruction limit",
-			               path.string(), entt::to_integral(entity));
+			               GenericPathToUtf8(path), entt::to_integral(entity));
 			return false;
 		}
 		const auto* loaded = m_impl->EnsureScriptLoaded(path, budget, entity);
@@ -747,7 +747,7 @@ namespace NeneEngine
 					RecordFailedScript(script, *dependencies);
 			}
 			else
-				NENE_LOG_ERROR("Invalid script path '{}': expected a path relative to assets/scripts", path.string());
+				NENE_LOG_ERROR("Invalid script path '{}': expected a path relative to assets/scripts", GenericPathToUtf8(path));
 		}
 		else if (allowRetry)
 			RequestReload({false, {scriptPath}});
@@ -800,7 +800,7 @@ namespace NeneEngine
 
 		const auto& chunk = *dependency->second;
 		if (!chunk.error.empty()) return {nil, chunk.error};
-		const auto fileName = chunk.path.string();
+		const auto fileName = GenericPathToUtf8(chunk.path);
 		const auto loader = lua.load_buffer(chunk.bytecode.data(), chunk.bytecode.size(), "@" + fileName,
 		                                    sol::load_mode::binary);
 		if (!loader.valid())
@@ -970,7 +970,7 @@ namespace NeneEngine
 					script.failedModules.insert(script.failedModules.end(), loading.missingModules.begin(),
 					                            loading.missingModules.end());
 				if (script.loaded)
-					NENE_LOG_WARN("Keeping the last working version of Lua script '{}'", entry.path.string());
+					NENE_LOG_WARN("Keeping the last working version of Lua script '{}'", GenericPathToUtf8(entry.path));
 			}
 		}
 	}
@@ -1014,7 +1014,7 @@ namespace NeneEngine
 		script.loadFailed = false;
 		script.failedModules.clear();
 		++scriptCacheGeneration;
-		if (isReload) NENE_LOG_INFO("Reloaded Lua script '{}'", path.string());
+		if (isReload) NENE_LOG_INFO("Reloaded Lua script '{}'", GenericPathToUtf8(path));
 	}
 
 	void ScriptEngine::Impl::RecordFailedScript(TrackedScript& script, const ModuleDependencies& dependencies)
@@ -1030,7 +1030,7 @@ namespace NeneEngine
 	    int budget, ECS::Entity entity)
 	{
 		NENE_PROFILE_SCOPE("Lua Script Load");
-		const auto fileName = prepared.path.string();
+		const auto fileName = GenericPathToUtf8(prepared.path);
 		NENE_PROFILE_ZONE_TEXT(fileName.data(), fileName.size());
 		if (!prepared.error.empty())
 		{

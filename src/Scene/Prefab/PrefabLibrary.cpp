@@ -344,7 +344,7 @@ namespace NeneEngine
 		const auto path = ResolvePath(key);
 		auto definition = ReadDefinition(path);
 		const auto saved = SerializeScriptComponent(script);
-		const auto scriptPath = std::filesystem::path(script.scriptPath).lexically_normal();
+		const auto scriptPath = PathFromUtf8(script.scriptPath).lexically_normal();
 
 		nlohmann::json* target = nullptr;
 		const auto findTarget = [&](nlohmann::json& entity)
@@ -352,7 +352,7 @@ namespace NeneEngine
 			auto& components = entity.at("components");
 			const auto candidate = components.find("ScriptComponent");
 			if (candidate == components.end()) return;
-			const auto candidatePath = std::filesystem::path(candidate->at("scriptPath").get<std::string>());
+			const auto candidatePath = PathFromUtf8(candidate->at("scriptPath").get<std::string>());
 			if (candidatePath.lexically_normal() != scriptPath) return;
 			if (target != nullptr) throw std::runtime_error("The prefab has multiple entities with this script");
 			target = &*candidate;
