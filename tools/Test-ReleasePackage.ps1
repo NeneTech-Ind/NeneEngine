@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Checks a Windows NeneEngine release ZIP, optionally checks its symbols ZIP, and runs the smoke test.
+Checks a Windows NeneEngine release ZIP and its optional symbols ZIP, then runs the smoke and crash tests.
 
 .EXAMPLE
 .\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-1.2.1-win64.zip -ExpectedVersion 1.2.1
@@ -23,10 +23,77 @@ param(
     [string]$ExpectedVersion,
 
     [ValidateNotNullOrEmpty()]
-    [string]$SymbolsPackagePath
+    [string]$SymbolsPackagePath,
+
+    [ValidatePattern('\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z')]
+    [string]$ExpectedSha
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Read-ZipBuildInfo($Zip, [string]$ArchiveName, [string]$RootFile) {
+    $entries = @($Zip.Entries | Where-Object Name -EQ 'build-info.json')
+    $rootEntries = @($Zip.Entries | Where-Object Name -EQ $RootFile)
+    if ($entries.Count -ne 1 -or $rootEntries.Count -ne 1) {
+        throw "Expected one build-info.json and one $RootFile in '$ArchiveName'."
+    }
+
+    $rootEntry = $rootEntries[0]
+    $rootPath = $rootEntry.FullName.Substring(0, $rootEntry.FullName.Length - $rootEntry.Name.Length)
+    if ($entries[0].FullName -cne "${rootPath}build-info.json") {
+        throw "Expected build-info.json next to $RootFile in '$ArchiveName'."
+    }
+
+    $stream = $entries[0].Open()
+    $buffer = [System.IO.MemoryStream]::new()
+    try {
+        $stream.CopyTo($buffer)
+        $bytes = $buffer.ToArray()
+        $json = [System.Text.Encoding]::UTF8.GetString($bytes)
+        [pscustomobject]@{
+            Metadata = ConvertFrom-Json -InputObject $json -ErrorAction Stop
+            Base64 = [Convert]::ToBase64String($bytes)
+        }
+    }
+    catch {
+        throw "Could not read build-info.json in '${ArchiveName}': $($_.Exception.Message)"
+    }
+    finally {
+        $buffer.Dispose()
+        $stream.Dispose()
+    }
+}
+
+function Invoke-EngineTest([System.IO.FileInfo]$Executable, [string]$Arguments, [string]$LocalAppData, [int]$ExpectedExitCode) {
+    $null = New-Item -ItemType Directory -Path $LocalAppData
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $Executable.FullName
+    $startInfo.WorkingDirectory = $Executable.DirectoryName
+    $startInfo.Arguments = $Arguments
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.WindowStyle = 'Hidden'
+    $startInfo.RedirectStandardError = $true
+    $startInfo.EnvironmentVariables['LOCALAPPDATA'] = $LocalAppData
+    $engine = [System.Diagnostics.Process]::Start($startInfo)
+    try {
+        $stderr = $engine.StandardError.ReadToEndAsync()
+        if (-not $engine.WaitForExit($TimeoutSeconds * 1000)) {
+            if (-not $engine.HasExited) {
+                $engine.Kill()
+                $engine.WaitForExit()
+            }
+            throw "NeneEngine $Arguments timed out after $TimeoutSeconds seconds."
+        }
+        if ($engine.ExitCode -ne $ExpectedExitCode) {
+            $details = $stderr.GetAwaiter().GetResult().Trim()
+            throw "NeneEngine $Arguments exited with $($engine.ExitCode), expected $ExpectedExitCode.`n$details"
+        }
+    }
+    finally {
+        $engine.Dispose()
+    }
+}
 
 $archive = Get-Item -LiteralPath $PackagePath
 if ($archive -isnot [System.IO.FileInfo] -or $archive.Extension -ne '.zip') {
@@ -40,6 +107,28 @@ if ($ExpectedVersion -and $archiveVersion -ne $ExpectedVersion) {
     throw "ZIP version '$archiveVersion' does not match expected release version '$ExpectedVersion'."
 }
 
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$runtimeZip = [System.IO.Compression.ZipFile]::OpenRead($archive.FullName)
+try {
+    $runtimeBuildInfo = Read-ZipBuildInfo $runtimeZip $archive.Name 'NeneEngine.exe'
+}
+finally {
+    $runtimeZip.Dispose()
+}
+
+$metadata = $runtimeBuildInfo.Metadata
+if ($metadata.sha -isnot [string] -or $metadata.sha -cnotmatch '\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z') {
+    throw "build-info.json in '$($archive.Name)' must contain a full Git SHA."
+}
+if ($ExpectedSha -and $metadata.sha -ne $ExpectedSha) {
+    throw "Package SHA '$($metadata.sha)' does not match expected Git SHA '$ExpectedSha'."
+}
+$versionPattern = [regex]::Escape($archiveVersion)
+$shortSha = $metadata.sha.Substring(0, 12)
+if ($metadata.buildId -isnot [string] -or $metadata.buildId -cnotmatch "\A${versionPattern}-[^\r\n]+-${shortSha}\z") {
+    throw "build-info.json in '$($archive.Name)' must contain a buildId with the ZIP version, configuration, and short SHA."
+}
+
 if ($SymbolsPackagePath) {
     $symbolsArchive = Get-Item -LiteralPath $SymbolsPackagePath
     $expectedSymbolsName = "NeneEngine-$archiveVersion-win64-symbols.zip"
@@ -47,7 +136,6 @@ if ($SymbolsPackagePath) {
         throw "Expected a symbols archive named '$expectedSymbolsName' for '$($archive.Name)', found '$($symbolsArchive.Name)'."
     }
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $symbolsZip = [System.IO.Compression.ZipFile]::OpenRead($symbolsArchive.FullName)
     try {
         $requiredSymbols = @('NeneEngine.pdb', 'GraphicsEngineD3D12_64r.pdb')
@@ -56,6 +144,10 @@ if ($SymbolsPackagePath) {
             if ($entries.Count -ne 1 -or $entries[0].Length -eq 0) {
                 throw "Expected one non-empty '$symbol' in '$($symbolsArchive.Name)'."
             }
+        }
+        $symbolsBuildInfo = Read-ZipBuildInfo $symbolsZip $symbolsArchive.Name 'NeneEngine.pdb'
+        if ($symbolsBuildInfo.Base64 -cne $runtimeBuildInfo.Base64) {
+            throw "build-info.json differs between '$($archive.Name)' and '$($symbolsArchive.Name)'."
         }
     }
     finally {
@@ -67,7 +159,6 @@ if ($SymbolsPackagePath) {
 $tempRoot = (Resolve-Path -LiteralPath ([System.IO.Path]::GetTempPath())).ProviderPath
 $tempDirectory = Join-Path $tempRoot ('ne-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
 $null = New-Item -ItemType Directory -Path $tempDirectory
-$engine = $null
 try {
     Expand-Archive -LiteralPath $archive.FullName -DestinationPath $tempDirectory
 
@@ -102,39 +193,27 @@ try {
         throw "Package is missing required files: $($missingFiles -join ', ')."
     }
 
-    $localAppData = Join-Path $tempDirectory 'profile'
-    $null = New-Item -ItemType Directory -Path $localAppData
-    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-    $startInfo.FileName = $executable.FullName
-    $startInfo.WorkingDirectory = $packageRoot
-    $startInfo.Arguments = '--smoke-test'
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    $startInfo.WindowStyle = 'Hidden'
-    $startInfo.RedirectStandardError = $true
-    $startInfo.EnvironmentVariables['LOCALAPPDATA'] = $localAppData
-    $engine = [System.Diagnostics.Process]::Start($startInfo)
-    $stderr = $engine.StandardError.ReadToEndAsync()
-
-    if (-not $engine.WaitForExit($TimeoutSeconds * 1000)) {
-        if (-not $engine.HasExited) {
-            $engine.Kill()
-            $engine.WaitForExit()
-        }
-        throw "NeneEngine smoke test timed out after $TimeoutSeconds seconds."
-    }
-    if ($engine.ExitCode -ne 0) {
-        $details = $stderr.GetAwaiter().GetResult().Trim()
-        throw "NeneEngine smoke test failed with exit code $($engine.ExitCode).`n$details"
-    }
-
+    Invoke-EngineTest $executable '--smoke-test' (Join-Path $tempDirectory 'profile') 0
     Write-Output "Package smoke test passed: $($archive.Name)"
+
+    $crashProfile = Join-Path $tempDirectory 'crash-profile'
+    Invoke-EngineTest $executable '--crash-test' $crashProfile -1
+    $reportDirectory = Join-Path $crashProfile 'NeneEngine/crash-reports'
+    if (-not (Test-Path -LiteralPath $reportDirectory -PathType Container)) {
+        throw "NeneEngine --crash-test did not create a crash report."
+    }
+    $reports = @(Get-ChildItem -LiteralPath $reportDirectory -Filter '*.json' -File)
+    if ($reports.Count -ne 1) {
+        throw "Expected one crash report from NeneEngine --crash-test, found $($reports.Count)."
+    }
+    $report = Get-Content -LiteralPath $reports[0].FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($report.buildId -isnot [string] -or $report.buildId -cne $metadata.buildId -or
+        $report.sha -isnot [string] -or $report.sha -cne $metadata.sha) {
+        throw "Crash report buildId or SHA does not match build-info.json in '$($archive.Name)'."
+    }
+    Write-Output "Package crash test passed: $($archive.Name) (buildId $($metadata.buildId), SHA $($metadata.sha))"
 }
 finally {
-    if ($null -ne $engine) {
-        $engine.Dispose()
-    }
-
     $cleanupPath = (Resolve-Path -LiteralPath $tempDirectory).ProviderPath
     if ($cleanupPath -eq [System.IO.Path]::GetFullPath($tempDirectory)) {
         Remove-Item -LiteralPath $cleanupPath -Recurse -Force

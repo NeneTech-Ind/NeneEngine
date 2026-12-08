@@ -5,10 +5,39 @@ file(STRINGS "${CMAKE_SOURCE_DIR}/LICENSE.txt" NENEENGINE_COPYRIGHT LIMIT_COUNT 
 
 configure_file(NeneEngineVersion.rc.in NeneEngineVersion.rc @ONLY)
 
+find_package(Git REQUIRED)
+set(build_info_header "${CMAKE_CURRENT_BINARY_DIR}/generated/BuildInfo.h")
+set(build_info_json "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>/build-info.json")
+set(build_configuration "$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,Unspecified>")
+
+# HEAD can change between builds without a CMake reconfigure.
+add_custom_target(NeneEngineBuildInfo
+    COMMAND "${CMAKE_COMMAND}"
+        "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+        "-DNENEENGINE_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DPROJECT_VERSION=${PROJECT_VERSION}"
+        "-DNENEENGINE_BUILD_CONFIGURATION=${build_configuration}"
+        "-DNENEENGINE_BUILD_INFO_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/BuildInfo.h.in"
+        "-DNENEENGINE_BUILD_INFO_HEADER=${build_info_header}"
+        "-DNENEENGINE_BUILD_INFO_JSON_TEMPLATE=${PROJECT_SOURCE_DIR}/packaging/build-info.json.in"
+        "-DNENEENGINE_BUILD_INFO_JSON=${build_info_json}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake"
+    BYPRODUCTS "${build_info_header}"
+    VERBATIM
+)
+
 add_executable(NeneEngine WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc"
     "${CMAKE_CURRENT_BINARY_DIR}/NeneEngineVersion.rc"
+)
+add_dependencies(NeneEngine NeneEngineBuildInfo)
+
+# Recompile the BuildInfo consumers when the generator changes HEAD metadata.
+set_property(SOURCE
+    "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/App/AppBootstrapService.cpp"
+    APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}"
 )
 
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc" PROPERTIES
@@ -33,6 +62,7 @@ add_subdirectory(GameStates)
 target_include_directories(NeneEngine
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 
 set(NENEENGINE_IMGUIZMO_DIR "${CMAKE_SOURCE_DIR}/external/imguizmo/src")
@@ -70,7 +100,10 @@ find_package(sol2           CONFIG REQUIRED)
 
 target_compile_definitions(EnTT::EnTT INTERFACE ENTT_USE_ATOMIC)
 
-target_compile_definitions(NeneEngine PRIVATE NENEENGINE_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(NeneEngine PRIVATE
+    NENEENGINE_VERSION="${PROJECT_VERSION}"
+    NENEENGINE_BUILD_CONFIGURATION="${build_configuration}"
+)
 
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
@@ -168,10 +201,13 @@ install(TARGETS
     COMPONENT Runtime
 )
 
+install(FILES "${build_info_json}" DESTINATION . COMPONENT Runtime)
+
 if(WIN32 AND MSVC)
     install(FILES
         "$<TARGET_PDB_FILE:NeneEngine>"
         "$<TARGET_PDB_FILE:Diligent-GraphicsEngineD3D12-shared>"
+        "${build_info_json}"
         DESTINATION .
         CONFIGURATIONS RelWithDebInfo
         COMPONENT Symbols
