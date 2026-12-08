@@ -1,9 +1,11 @@
-name: Windows build
+name: Windows build and release
 
 on:
   push:
     branches:
       - 'release/**'
+    tags:
+      - 'v*.*.*'
 
 permissions:
   contents: read
@@ -12,6 +14,9 @@ jobs:
   build:
     name: Windows x64 RelWithDebInfo
     runs-on: windows-2022
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      commit: ${{ steps.packages.outputs.commit }}
     defaults:
       run:
         shell: pwsh
@@ -71,6 +76,18 @@ jobs:
             throw 'The NeneEngine project version was not found in CMakeCache.txt.'
           }
           $version = $versionEntry.Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag '$env:GITHUB_REF_NAME' does not match CMake version '$version'."
+          }
+
+          $expectedSha = git rev-parse --verify "${env:GITHUB_SHA}^{commit}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $checkoutSha = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($checkoutSha -cne $expectedSha) {
+            throw "Checkout SHA '$checkoutSha' does not match event commit '$expectedSha'."
+          }
+
           $packageDirectory = Join-Path $env:RUNNER_TEMP 'neneengine-packages'
 
           cpack --config "$buildDirectory/CPackConfig.cmake" -C RelWithDebInfo -B "$packageDirectory"
@@ -82,14 +99,16 @@ jobs:
             PackagePath = $runtimePackage
             SymbolsPackagePath = $symbolsPackage
             ExpectedVersion = $version
-            ExpectedSha = $env:GITHUB_SHA
+            ExpectedSha = $expectedSha
           }
           ./tools/Test-ReleasePackage.ps1 @packageCheck
 
           "runtime-path=$runtimePackage" >> $env:GITHUB_OUTPUT
           "symbols-path=$symbolsPackage" >> $env:GITHUB_OUTPUT
+          "commit=$expectedSha" >> $env:GITHUB_OUTPUT
 
       - name: Upload the verified archives
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: neneengine-windows-x64-${{ github.run_attempt }}
@@ -98,3 +117,119 @@ jobs:
             ${{ steps.packages.outputs.symbols-path }}
           if-no-files-found: error
           compression-level: 0
+
+  publish:
+    name: Publish the Windows release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Download the verified archives
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: packages
+
+      - name: Publish both archives for the tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ needs.build.outputs.commit }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:GITHUB_REF_NAME
+          $sha = $env:BUILD_SHA
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $sha -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Expected a version tag and the full SHA of its build.'
+          }
+
+          $repo = $env:GITHUB_REPOSITORY
+          $tagRef = gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
+          if ($tagRef.object.type -cne 'tag') {
+            throw "Expected an annotated tag at '$tag'."
+          }
+          $tagCommit = gh api "repos/$repo/git/tags/$($tagRef.object.sha)" | ConvertFrom-Json
+          if ($tagCommit.object.type -cne 'commit' -or $tagCommit.object.sha -cne $sha) {
+            throw "Tag '$tag' does not point to the verified build commit '$sha'."
+          }
+
+          $version = $tag.Substring(1)
+          $buildId = "$version-RelWithDebInfo-$($sha.Substring(0, 12))"
+          $runtimeName = "NeneEngine-$version-win64.zip"
+          $archiveNames = @($runtimeName, "NeneEngine-$version-win64-symbols.zip")
+          $digests = @{}
+          foreach ($name in $archiveNames) {
+            $path = "packages/$name"
+            $metadata = (unzip -p $path '*/build-info.json') | ConvertFrom-Json
+            if ($metadata.sha -cne $sha -or $metadata.buildId -cne $buildId) {
+              throw "Build metadata in '$name' does not match '$tag' and '$sha'."
+            }
+            $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            $digests[$name] = "sha256:$digest"
+          }
+
+          $title = "NeneEngine $tag"
+          $runUrl = "$env:GITHUB_SERVER_URL/$repo/actions/runs/$env:GITHUB_RUN_ID"
+          $notes = @(
+            "Download $runtimeName from Assets, extract it, and run NeneEngine.exe."
+            'Requires 64-bit Windows 10 or 11 and DirectX 12.'
+            ''
+            "- Build ID: $buildId"
+            "- Commit: $sha"
+            "- [GitHub Actions run]($runUrl)"
+          ) -join "`n"
+
+          function Get-MissingReleaseAssets($release) {
+            foreach ($asset in $release.assets) {
+              if ($asset.name -cnotin $archiveNames -or $asset.state -cne 'uploaded' -or
+                  $asset.digest -cne $digests[$asset.name]) {
+                throw "Release asset '$($asset.name)' does not match the verified archives."
+              }
+            }
+            foreach ($name in $archiveNames) {
+              if ($name -cnotin $release.assets.name) { $name }
+            }
+          }
+
+          $pages = gh api --paginate --slurp "repos/$repo/releases?per_page=100" | ConvertFrom-Json -NoEnumerate
+          $matchingReleases = @($pages | ForEach-Object { $_ } | Where-Object tag_name -CEQ $tag)
+          if ($matchingReleases.Count -gt 1) {
+            throw "Multiple releases already exist for '$tag'."
+          }
+          if ($matchingReleases.Count -eq 1) {
+            $release = $matchingReleases[0]
+            if ($release.name -cne $title -or ([string]$release.body).Trim() -cne $notes -or $release.prerelease) {
+              throw "The existing release for '$tag' does not match this workflow run."
+            }
+          } else {
+            $release = gh api --method POST "repos/$repo/releases" -f "tag_name=$tag" -f "name=$title" -f "body=$notes" -F draft=true | ConvertFrom-Json
+          }
+
+          $missingAssets = @(Get-MissingReleaseAssets $release)
+          if (-not $release.draft) {
+            if ($missingAssets.Count -ne 0) { throw "The published release for '$tag' is incomplete." }
+            Write-Output "Release already published: $($release.html_url)"
+            return
+          }
+
+          foreach ($name in $missingAssets) {
+            gh release upload $tag "packages/$name" --repo $repo
+          }
+          $releaseApi = "repos/$repo/releases/$($release.id)"
+          $draft = gh api $releaseApi | ConvertFrom-Json
+          if (-not $draft.draft -or @(Get-MissingReleaseAssets $draft).Count -ne 0) {
+            throw "Expected a draft with both verified archives for '$tag'."
+          }
+
+          gh release edit $tag --repo $repo --verify-tag --draft=false
+          $published = gh api $releaseApi | ConvertFrom-Json
+          if ($published.draft -or @(Get-MissingReleaseAssets $published).Count -ne 0) {
+            throw "Publication did not produce both verified archives for '$tag'."
+          }
+          Write-Output "Published $($published.html_url)"
