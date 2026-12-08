@@ -1,10 +1,14 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Checks a Windows NeneEngine release ZIP and runs its smoke test.
+Checks a Windows NeneEngine release ZIP, optionally checks its symbols ZIP, and runs the smoke test.
 
 .EXAMPLE
 .\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-1.2.1-win64.zip -ExpectedVersion 1.2.1
+
+.EXAMPLE
+.\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-1.2.1-win64.zip `
+    -SymbolsPackagePath .\out\package\NeneEngine-1.2.1-win64-symbols.zip -ExpectedVersion 1.2.1
 #>
 [CmdletBinding()]
 param(
@@ -16,7 +20,10 @@ param(
     [int]$TimeoutSeconds = 60,
 
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
-    [string]$ExpectedVersion
+    [string]$ExpectedVersion,
+
+    [ValidateNotNullOrEmpty()]
+    [string]$SymbolsPackagePath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +38,30 @@ if ($archive.Name -notmatch '^NeneEngine-([0-9]+\.[0-9]+\.[0-9]+)-win64\.zip$') 
 $archiveVersion = $Matches[1]
 if ($ExpectedVersion -and $archiveVersion -ne $ExpectedVersion) {
     throw "ZIP version '$archiveVersion' does not match expected release version '$ExpectedVersion'."
+}
+
+if ($SymbolsPackagePath) {
+    $symbolsArchive = Get-Item -LiteralPath $SymbolsPackagePath
+    $expectedSymbolsName = "NeneEngine-$archiveVersion-win64-symbols.zip"
+    if ($symbolsArchive -isnot [System.IO.FileInfo] -or $symbolsArchive.Name -ne $expectedSymbolsName) {
+        throw "Expected a symbols archive named '$expectedSymbolsName' for '$($archive.Name)', found '$($symbolsArchive.Name)'."
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $symbolsZip = [System.IO.Compression.ZipFile]::OpenRead($symbolsArchive.FullName)
+    try {
+        $requiredSymbols = @('NeneEngine.pdb', 'GraphicsEngineD3D12_64r.pdb')
+        foreach ($symbol in $requiredSymbols) {
+            $entries = @($symbolsZip.Entries | Where-Object Name -EQ $symbol)
+            if ($entries.Count -ne 1 -or $entries[0].Length -eq 0) {
+                throw "Expected one non-empty '$symbol' in '$($symbolsArchive.Name)'."
+            }
+        }
+    }
+    finally {
+        $symbolsZip.Dispose()
+    }
+    Write-Output "Symbols package check passed: $($symbolsArchive.Name)"
 }
 
 $tempRoot = (Resolve-Path -LiteralPath ([System.IO.Path]::GetTempPath())).ProviderPath
