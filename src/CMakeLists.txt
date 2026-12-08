@@ -33,6 +33,13 @@ add_executable(NeneEngine WIN32
 )
 add_dependencies(NeneEngine NeneEngineBuildInfo)
 
+# Recompile the BuildInfo consumers when the generator changes HEAD metadata.
+set_property(SOURCE
+    "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/App/AppBootstrapService.cpp"
+    APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}"
+)
+
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc" PROPERTIES
     OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/assets/icons/app.ico"
 )
