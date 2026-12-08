@@ -7,6 +7,7 @@ The list below reflects the dependencies that are currently integrated into the
 project through:
 - the vendored external/DiligentEngine subtree
 - the vendored external/imgui and external/imguizmo sources
+- the vendored external/ozz-animation sources
 - the vcpkg.json manifest
 - the current CMake configuration in CMakeLists.txt and src/CMakeLists.txt
 
@@ -204,6 +205,17 @@ INCLUDED COMPONENTS
    licenses/WinPixEventRuntime/ThirdPartyNotices.txt
 
 
+22. ozz-animation
+   Purpose:
+   Skeletal animation runtime and asset conversion libraries
+   License:
+   MIT
+   Local license file:
+   external/ozz-animation/LICENSE.md
+   Packaged license file:
+   licenses/ozz-animation/LICENSE.md
+
+
 NOTES
 =====
 
@@ -238,6 +250,7 @@ THIRD-PARTY SOURCE LOCATIONS
   external/DiligentEngine
   external/imgui
   external/imguizmo
+  external/ozz-animation
 
 - Manifest-managed dependencies:
   vcpkg.json

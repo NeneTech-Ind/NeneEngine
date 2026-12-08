@@ -119,6 +119,7 @@ target_link_libraries(NeneEngine
         enkiTS::enkiTS
         glm::glm
         Jolt::Jolt
+        ozz_animation_offline
         unofficial::lua::lua
         sol2::sol2
         Diligent-Win32Platform

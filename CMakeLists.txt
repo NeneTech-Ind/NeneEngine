@@ -1,6 +1,6 @@
 ﻿# NeneEngine/CMakeList.txt : Top-level CMake project file, do global configuration
 
-cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.30)
 
 # The vcpkg toolchain resolves manifest features during project().
 option(NENEENGINE_ENABLE_TRACY "Enable Tracy CPU profiling" ON)
@@ -69,6 +69,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
 endif()
 
 include(cmake/Diligent.cmake)
+include(cmake/OzzAnimation.cmake)
 
 set(NENEENGINE_VENDOR "NeneTech Ind")
 enable_testing()
