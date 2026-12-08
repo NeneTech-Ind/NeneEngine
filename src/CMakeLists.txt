@@ -168,6 +168,16 @@ install(TARGETS
     COMPONENT Runtime
 )
 
+if(WIN32 AND MSVC)
+    install(FILES
+        "$<TARGET_PDB_FILE:NeneEngine>"
+        "$<TARGET_PDB_FILE:Diligent-GraphicsEngineD3D12-shared>"
+        DESTINATION .
+        CONFIGURATIONS RelWithDebInfo
+        COMPONENT Symbols
+    )
+endif()
+
 if(NENEENGINE_VCPKG_DEBUG_DLLS)
     install(FILES ${NENEENGINE_VCPKG_DEBUG_DLLS}
         CONFIGURATIONS Debug
