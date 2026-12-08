@@ -61,3 +61,40 @@ jobs:
               throw "Expected a non-empty build output at '$path'."
             }
           }
+
+      - name: Package and verify both Windows archives
+        id: packages
+        run: |
+          $buildDirectory = 'out/build/x64-relwithdebinfo'
+          $versionEntry = Select-String -LiteralPath "$buildDirectory/CMakeCache.txt" -Pattern '^CMAKE_PROJECT_VERSION:STATIC=([0-9]+\.[0-9]+\.[0-9]+)$'
+          if (-not $versionEntry) {
+            throw 'The NeneEngine project version was not found in CMakeCache.txt.'
+          }
+          $version = $versionEntry.Matches[0].Groups[1].Value
+          $packageDirectory = Join-Path $env:RUNNER_TEMP 'neneengine-packages'
+
+          cpack --config "$buildDirectory/CPackConfig.cmake" -C RelWithDebInfo -B "$packageDirectory"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $runtimePackage = Join-Path $packageDirectory "NeneEngine-$version-win64.zip"
+          $symbolsPackage = Join-Path $packageDirectory "NeneEngine-$version-win64-symbols.zip"
+          $packageCheck = @{
+            PackagePath = $runtimePackage
+            SymbolsPackagePath = $symbolsPackage
+            ExpectedVersion = $version
+            ExpectedSha = $env:GITHUB_SHA
+          }
+          ./tools/Test-ReleasePackage.ps1 @packageCheck
+
+          "runtime-path=$runtimePackage" >> $env:GITHUB_OUTPUT
+          "symbols-path=$symbolsPackage" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the verified archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: neneengine-windows-x64-${{ github.run_attempt }}
+          path: |
+            ${{ steps.packages.outputs.runtime-path }}
+            ${{ steps.packages.outputs.symbols-path }}
+          if-no-files-found: error
+          compression-level: 0
