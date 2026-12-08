@@ -25,6 +25,22 @@ namespace NeneEngine
 			return error ? std::filesystem::path{} : directory;
 		}
 
+		std::filesystem::path GetTimestampedDataPath(std::string_view folder, std::string_view extension)
+		{
+			SYSTEMTIME now{};
+			GetSystemTime(&now);
+			FILETIME fileTime{};
+			SystemTimeToFileTime(&now, &fileTime);
+			const auto ticks = (static_cast<unsigned long long>(fileTime.dwHighDateTime) << 32) | fileTime.dwLowDateTime;
+			const auto filename = std::format("nene_engine-{:04}{:02}{:02}-{:02}{:02}{:02}-{}-{}.{}", now.wYear,
+			                                  now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, ticks,
+			                                  GetCurrentProcessId(), extension);
+			auto root = GetEditorDataDirectory();
+			if (root.empty()) root = GetExecutableDirectory();
+			if (root.empty()) root = std::filesystem::current_path();
+			return root / folder / filename;
+		}
+
 		std::filesystem::path MigrateEditorSetting(const std::filesystem::path& directory,
 		                                           const std::filesystem::path& filename,
 		                                           const std::filesystem::path& legacyPath)
@@ -85,22 +101,13 @@ namespace NeneEngine
 
 	std::filesystem::path GetEditorLogPath()
 	{
-		static const std::filesystem::path logPath = []
-		{
-			SYSTEMTIME now{};
-			GetSystemTime(&now);
-			FILETIME fileTime{};
-			SystemTimeToFileTime(&now, &fileTime);
-			const auto ticks = (static_cast<unsigned long long>(fileTime.dwHighDateTime) << 32) | fileTime.dwLowDateTime;
-			const auto filename = std::format("nene_engine-{:04}{:02}{:02}-{:02}{:02}{:02}-{}-{}.log", now.wYear,
-			                                  now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, ticks,
-			                                  GetCurrentProcessId());
-			auto root = GetEditorDataDirectory();
-			if (root.empty()) root = GetExecutableDirectory();
-			if (root.empty()) root = std::filesystem::current_path();
-			return root / "logs" / filename;
-		}();
+		static const auto logPath = GetTimestampedDataPath("logs", "log");
 		return logPath;
+	}
+
+	std::filesystem::path GetCrashReportPath()
+	{
+		return GetTimestampedDataPath("crash-reports", "json");
 	}
 
 	std::filesystem::path GetEditorLayoutPath()
