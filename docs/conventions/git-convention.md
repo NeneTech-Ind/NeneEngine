@@ -379,7 +379,7 @@ git fetch --prune
 
 ## Releases
 
-The release maintainer runs every step in this section. Follow the [release convention](release-convention.md) to build and test the package from the local tag and publish it on GitHub.
+The release maintainer builds and tests both packages from the local tag, then checks the release after GitHub Actions publishes it. Follow the [release convention](release-convention.md).
 
 ### Starting a Release
 
@@ -422,7 +422,7 @@ Choose the version by the rules in [Tags](#tags). The branch name is a plan: if 
 
    The body of the release merge is a short release note: one to three lines on what the release delivers as a whole.
 
-4. Build and test the ZIP from the local tag. Once it passes, push `main` and the tag, then publish the GitHub release.
+4. Build and test both ZIPs from the local tag. If both pass, push `main` and the tag. GitHub Actions publishes the release.
 
    ```shell
    git push origin main v1.1.0
@@ -448,7 +448,9 @@ git pull --ff-only
 git switch -c fix/crash-on-empty-scene
 ```
 
-The fix branch ends with its own bump commit that raises `PATCH`: `chore(release): bump version to 1.1.1`. The release maintainer merges it into `main` with `--no-ff` and tags the merge `v1.1.1`. Build and test the ZIP from that tag, push `main` and the tag, and publish the GitHub release. Merge `main` into the open release branch to carry the fix forward:
+Raise `PATCH` in the final commit on the fix branch (`chore(release): bump version to 1.1.1`). The release maintainer merges the branch into `main` with `--no-ff` and tags the merge `v1.1.1`.
+
+Build and test both ZIPs from that tag, then push `main` and the tag so GitHub Actions can publish the release. Merge `main` into the open release branch to carry the fix forward:
 
 ```shell
 git switch release/1.2.0

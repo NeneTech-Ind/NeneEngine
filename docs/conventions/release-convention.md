@@ -1,6 +1,6 @@
 # Release Convention
 
-The release maintainer builds and checks the Windows x64 runtime and symbols packages before publishing both on GitHub.
+As release maintainer, build and test the Windows x64 runtime and symbols packages from the local tag. When you push the tag, the [Windows build and release workflow](../../.github/workflows/windows-release.yml) builds a fresh pair and publishes both ZIPs after they pass its checks.
 
 ## Prepare the release
 
@@ -8,7 +8,7 @@ Follow the [Git conventions for releases](git-convention.md#releases) to check t
 
 Build and test both packages from the local tag before pushing `main` and the tag. Use the same version in CMake (`X.Y.Z`), in the tag (`vX.Y.Z`), and in both ZIP names.
 
-## Build and test the packages
+## Check the packages locally
 
 Use an x64 Developer PowerShell for Visual Studio with MSVC, CMake, Ninja, and `VCPKG_ROOT` set. Run the commands from the repository root. Substitute the release version for `X.Y.Z` and choose an unused worktree path.
 
@@ -21,8 +21,10 @@ cmake --preset x64-relwithdebinfo
 cmake --build out/build/x64-relwithdebinfo --config RelWithDebInfo
 cpack --config out/build/x64-relwithdebinfo/CPackConfig.cmake -C RelWithDebInfo
 
+$expectedSha = git rev-parse --verify 'vX.Y.Z^{commit}'
 .\tools\Test-ReleasePackage.ps1 -PackagePath .\out\package\NeneEngine-X.Y.Z-win64.zip `
-    -SymbolsPackagePath .\out\package\NeneEngine-X.Y.Z-win64-symbols.zip -ExpectedVersion X.Y.Z
+    -SymbolsPackagePath .\out\package\NeneEngine-X.Y.Z-win64-symbols.zip `
+    -ExpectedVersion X.Y.Z -ExpectedSha $expectedSha
 ```
 
 Run the commands in order and stop at the first failure. CPack writes two ZIPs from the same build to `out/package/`.
@@ -30,17 +32,35 @@ Run the commands in order and stop at the first failure. CPack writes two ZIPs f
 - `NeneEngine-X.Y.Z-win64.zip` contains the executable, runtime DLLs, and demo scene configuration and assets.
 - `NeneEngine-X.Y.Z-win64-symbols.zip` contains the linker PDBs for `NeneEngine.exe` and the bundled Diligent Direct3D 12 DLL.
 
-The [package check](../../tools/Test-ReleasePackage.ps1) compares the versions in the ZIP names and looks for both PDBs in the symbols ZIP. It unpacks the runtime ZIP to a temporary directory and verifies the required files and executable version before running `NeneEngine.exe --smoke-test` with a fresh profile.
+The [package check](../../tools/Test-ReleasePackage.ps1) looks for the required files, including both PDBs, and checks the archive names and executable version. The two copies of `build-info.json` must match, and the SHA must agree with the local tag. The script runs `--smoke-test` and `--crash-test` from the extracted runtime with fresh profiles, then compares the crash report's `buildId` and SHA with the archive metadata.
 
-Repeat the package check on a clean Windows x64 system with DirectX 12 support and without the Microsoft Visual C++ Redistributable. On that system, unpack the same runtime ZIP into an empty folder and run `NeneEngine.exe` from that folder. Check that the editor opens the demo scene, then try the main change in the release. If both checks pass, keep the ZIPs together for upload and push `main` and the tag from the original checkout.
+Repeat the package check on a clean Windows x64 system with DirectX 12 support and without the Microsoft Visual C++ Redistributable. On the same machine, unpack the runtime ZIP into an empty folder and run `NeneEngine.exe`. Check the demo scene as described in the packaged `README.txt`.
 
-## Draft the GitHub release
+## Publish from the tag
 
-Once the tag is on GitHub, open **Releases → Draft a new release**. Select the existing `vX.Y.Z` tag and enter `NeneEngine vX.Y.Z` as the title. Upload both tested ZIPs to **Assets**.
+After the local checks pass, push `main` and the named tag from the original checkout.
 
-Write the description in English. Open with the main user-visible change, then list the features and fixes that readers will notice. Use the Git history between tags to check what shipped. If users need to take action before upgrading, add **Upgrade notes** after **What's changed**. Include **Known issues** when readers need to know when a problem occurs and how to work around it, if a workaround is available.
+```powershell
+git push origin main vX.Y.Z
+```
 
-In **Download and run**, name the Windows ZIP from **Assets** so readers can find it alongside GitHub's source archives. Take the system requirements from the [packaged README](../../packaging/README.txt.in). End with a link comparing the previous release tag to the current one when a previous tag exists.
+Open the **Windows build and release** run for the tag under **Actions**. The workflow checks out the tagged commit and its submodules, then builds `x64-relwithdebinfo` and checks both ZIPs. Pushes to `release/**` run those same checks.
+
+The tag run creates a draft titled `NeneEngine vX.Y.Z` and uploads both ZIPs to **Assets**. It checks their SHA-256 digests before publishing. The description includes the `buildId`, full commit SHA, and a link to the run.
+
+If publication fails after the build passes, check the error and inspect the draft. While the verified artifact is still available, rerun the failed job in the same run. It picks up a matching draft and uploads any missing ZIP. A mismatch in the release details or assets stops the job. If a pushed tag needs a code or package fix, follow the [hotfix process](git-convention.md#hotfixes) and publish a new patch version.
+
+## Verify the published release
+
+1. On the release page, check the tag, title, and both ZIP names. For the newest stable release, check the **Latest** label.
+2. Download both ZIPs from **Assets**. Compare the `buildId` and full SHA in both copies of `build-info.json` with the release description. Open the Actions link and confirm that the tag run succeeded.
+3. Extract the downloaded runtime ZIP into an empty folder on the test machine. Run `NeneEngine.exe` and follow the [packaged README](../../packaging/README.txt.in) to check the demo scene and input. Record the result along with the release link.
+
+## Release notes
+
+Once you've verified the release, use the Git history between tags to see what shipped. Write the notes in English. Lead with the change users will notice first, then list the other features and fixes. If users need to do something before upgrading, put **Upgrade notes** after **What's changed**. Under **Known issues**, describe when a problem occurs and give a workaround if there is one.
+
+Keep the download instructions, system requirements, and build details from the workflow. End with a link comparing the previous release tag to the current one when a previous tag exists.
 
 In this example for `NeneEngine vX.Y.Z`, `vA.B.C` is the previous release tag.
 
@@ -60,11 +80,9 @@ from the Inspector.
 Download `NeneEngine-X.Y.Z-win64.zip` from Assets, extract it, and run
 `NeneEngine.exe`. Requires 64-bit Windows 10 or 11 and a DirectX 12 GPU.
 
+- Build ID: X.Y.Z-RelWithDebInfo-<short SHA>
+- Commit: <full SHA>
+- [GitHub Actions run](https://github.com/NeneTech-Ind/NeneEngine/actions/runs/RUN_ID)
+
 [Full changelog](https://github.com/NeneTech-Ind/NeneEngine/compare/vA.B.C...vX.Y.Z)
 ```
-
-## Publish the release
-
-Before choosing **Publish release**, check that the tag, title, and both uploaded ZIPs show the same version. Review the description and open its links. For the newest stable version, check that GitHub will mark it as **Latest**. [GitHub release settings](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
-
-After publishing, verify both uploads by downloading the ZIPs from the release page. If a shipped build needs a code or package fix, follow the [hotfix process](git-convention.md#hotfixes) and publish a new patch version.
