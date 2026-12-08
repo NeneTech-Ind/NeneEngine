@@ -7,6 +7,7 @@
 #include "App/DemoBootstrapRunner.h"
 #include "App/NeneEngineApp.h"
 #include "App/StartupLibraryCheck.h"
+#include "BuildInfo.h"
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
 #include "Core/ResourceManager.h"
@@ -68,6 +69,7 @@ namespace NeneEngine
 	{
 		if (!NeneLogger::GetInstance().Initialize(logFilePath, spdlog::level::info, true)) return false;
 		NENE_LOG_INFO("===== NeneEngine v{} starting =====", NENEENGINE_VERSION);
+		NENE_LOG_INFO("Build ID: {} (commit {})", BuildInfo::kBuildId, BuildInfo::kGitSha);
 		app.GetScriptEngine().Initialize(app.GetInputManager(), world, app.GetPrefabLibrary(), app.GetResourceLoads(),
 		                                 [&app](std::string_view path) { return app.RequestLevelLoad(path); });
 		jobSystem.Initialize();

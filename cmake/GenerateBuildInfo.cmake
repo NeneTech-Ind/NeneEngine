@@ -1,0 +1,15 @@
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" rev-parse --verify "HEAD^{commit}"
+    WORKING_DIRECTORY "${NENEENGINE_SOURCE_DIR}"
+    RESULT_VARIABLE git_result
+    OUTPUT_VARIABLE NENEENGINE_GIT_SHA
+    ERROR_VARIABLE git_error
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_STRIP_TRAILING_WHITESPACE
+)
+if(NOT git_result STREQUAL "0")
+    message(FATAL_ERROR "Cannot resolve the NeneEngine build commit: ${git_error}")
+endif()
+
+string(SUBSTRING "${NENEENGINE_GIT_SHA}" 0 12 NENEENGINE_GIT_SHORT_SHA)
+configure_file("${NENEENGINE_BUILD_INFO_TEMPLATE}" "${NENEENGINE_BUILD_INFO_HEADER}" @ONLY)
