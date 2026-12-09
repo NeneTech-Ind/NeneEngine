@@ -5,6 +5,7 @@
 #include "Core/ResourceManager.h"
 #include "Graphics/Loaders/MeshLoader.h"
 #include "Graphics/Loaders/ShaderLoader.h"
+#include "Graphics/Loaders/SkeletonLoader.h"
 #include "Graphics/Loaders/TextureLoader.h"
 
 namespace NeneEngine
@@ -15,6 +16,7 @@ namespace NeneEngine
 		resourceManager.RegisterLoader<Mesh>([](const std::string& path) { return LoadMeshFromFile(path); });
 		resourceManager.RegisterLoader<ImportedModel>([](const std::string& path)
 		                                              { return LoadMeshPartsFromFile(path); });
+		resourceManager.RegisterLoader<ImportedSkeleton>(LoadSkeletonFromFile);
 		resourceManager.RegisterLoader<TextureResource>([](const std::string& path)
 		                                                { return LoadTextureResourceFromFile(path); });
 		resourceManager.RegisterLoader<ShaderProgramResource>([](const std::string& path)
