@@ -277,6 +277,33 @@ set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
 
+add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/animation/SkeletonImportTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/LogHistorySink.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/NeneLogger.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/ResourceManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/MeshLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ShaderLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/GeometryBounds.cpp"
+)
+target_include_directories(NeneAnimationTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_definitions(NeneAnimationTests PRIVATE NENE_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_link_libraries(NeneAnimationTests PRIVATE
+    EASTL glm::glm assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline spdlog::spdlog
+)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneAnimationTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneAnimationTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
+
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
@@ -284,6 +311,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ShaderLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
@@ -294,7 +322,7 @@ target_compile_definitions(NeneRenderTests PRIVATE
     NENE_RENDER_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/render-artifacts"
 )
 target_link_libraries(NeneRenderTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES}
-    Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared Diligent-TextureLoader
+    Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared Diligent-TextureLoader ozz_animation_offline
 )
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneRenderTests PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
