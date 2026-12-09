@@ -1,4 +1,8 @@
 target_sources(NeneEngine PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/AnimatedModelLoader.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/AnimationClipLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SkeletalImport.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/MeshLoader.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/ResourceLoaderRegistration.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/ShaderLoader.h"

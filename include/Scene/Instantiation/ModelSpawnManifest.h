@@ -13,6 +13,7 @@ namespace NeneEngine
 		std::filesystem::path meshPath;
 		std::filesystem::path instanceConfigPath;
 		bool splitByMeshParts = false;
+		bool loadAnimations = false;
 	};
 
 	struct ModelSpawnManifestConfig
