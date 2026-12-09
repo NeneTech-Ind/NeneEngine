@@ -1,5 +1,8 @@
 // ClipPlaybackTests.cpp
 
+#include "ECS/Components/AnimationPlaybackComponent.h"
+#include "ECS/Systems/AnimationPlaybackSystem.h"
+#include "ECS/World.h"
 #include "Graphics/Runtime/ClipPlayer.h"
 
 #include <cstdlib>
@@ -90,6 +93,48 @@ namespace
 		Expect(player.GetTimeSeconds() == clipDurationSeconds, "A finished one-shot should hold its final time");
 	}
 
+	void CheckWorldPlayback()
+	{
+		using namespace NeneEngine::ECS;
+
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		world.NotifyPlayStarted();
+		const Entity first = world.CreateEntity("First player");
+		const Entity second = world.CreateEntity("Second player");
+		world.AddComponent<AnimationPlaybackComponent>(first);
+		auto& secondPlayer = world.AddComponent<AnimationPlaybackComponent>(second).player;
+		auto& firstPlayer = world.GetComponent<AnimationPlaybackComponent>(first)->player;
+		constexpr double clipDurationSeconds = 2.0;
+		Expect(firstPlayer.Play(clipDurationSeconds, Mode::Loop) && secondPlayer.Play(clipDurationSeconds, Mode::Loop),
+		       "Expected both animation components to start playback");
+
+		world.Update(0.5f);
+		Expect(firstPlayer.GetTimeSeconds() == 0.5 && secondPlayer.GetTimeSeconds() == 0.5,
+		       "World updates should advance both players");
+		Expect(firstPlayer.SetSpeed(2.0), "Expected to change only the first player's speed");
+		world.Update(0.5f);
+		Expect(firstPlayer.GetTimeSeconds() == 1.5 && secondPlayer.GetTimeSeconds() == 1.0,
+		       "Changing one player's speed must not affect the other");
+
+		firstPlayer.Stop();
+		world.Update(0.25f);
+		Expect(firstPlayer.GetState() == State::Stopped && firstPlayer.GetTimeSeconds() == 0.0 &&
+		           secondPlayer.GetTimeSeconds() == 1.25,
+		       "Stopping one player must not affect the other");
+		world.DestroyEntity(first);
+		world.Update(0.25f);
+		Expect(!world.HasComponent<AnimationPlaybackComponent>(first) &&
+		           world.GetComponent<AnimationPlaybackComponent>(second)->player.GetTimeSeconds() == 1.5,
+		       "The remaining player should advance after the first entity is destroyed");
+
+		world.NotifyPlayStopping();
+		world.Update(0.5f);
+		const auto& remainingPlayer = world.GetComponent<AnimationPlaybackComponent>(second)->player;
+		Expect(remainingPlayer.GetState() == State::Stopped && remainingPlayer.GetTimeSeconds() == 0.0,
+		       "Leaving Play should stop and reset the remaining player");
+	}
+
 	void CheckInvalidInputs()
 	{
 		ClipPlayer player;
@@ -114,5 +159,6 @@ int main()
 {
 	CheckPlaybackControls();
 	CheckPlaybackModes();
+	CheckWorldPlayback();
 	CheckInvalidInputs();
 }
