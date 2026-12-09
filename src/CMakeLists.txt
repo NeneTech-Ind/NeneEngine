@@ -304,6 +304,13 @@ if(NENEENGINE_VCPKG_RUNTIME_DLLS)
 endif()
 add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
 
+add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/animation/ClipPlaybackTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/ClipPlayer.cpp"
+)
+target_include_directories(NeneClipPlaybackTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
+
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
