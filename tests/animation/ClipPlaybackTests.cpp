@@ -11,6 +11,7 @@ namespace
 {
 
 	using NeneEngine::ClipPlayer;
+	using Mode = ClipPlayer::Mode;
 	using State = ClipPlayer::State;
 
 	void Expect(bool condition, const char* message)
@@ -57,6 +58,38 @@ namespace
 		       "Reaching the exact end should finish playback");
 	}
 
+	void CheckPlaybackModes()
+	{
+		ClipPlayer player;
+		constexpr double clipDurationSeconds = 2.0;
+		Expect(player.Play(clipDurationSeconds, Mode::Loop), "Expected looping playback to start");
+
+		player.Update(2.0);
+		Expect(player.GetState() == State::Playing && player.GetTimeSeconds() == 0.0,
+		       "A loop should wrap to zero at the exact end");
+		player.Update(4.5);
+		Expect(player.GetState() == State::Playing && player.GetTimeSeconds() == 0.5,
+		       "A loop should retain the remainder after crossing multiple ends");
+
+		Expect(player.SetSpeed(2.0), "Expected to accept 2x loop speed");
+		player.Update(1.0);
+		Expect(player.GetState() == State::Playing && player.GetTimeSeconds() == 0.5,
+		       "A full loop at 2x should return to the same position");
+		player.Update(0.875);
+		Expect(player.GetTimeSeconds() == 0.25, "Expected to retain the remainder after wrapping from a nonzero time");
+		player.Update(std::numeric_limits<double>::max());
+		Expect(player.GetState() == State::Playing && player.GetTimeSeconds() == 0.25,
+		       "An unrepresentable loop advance must preserve the current position");
+
+		Expect(player.SetSpeed(1.0), "Expected to restore normal speed");
+		Expect(player.Play(clipDurationSeconds, Mode::OneShot), "Expected to restart in one-shot mode");
+		player.Update(2.0);
+		Expect(player.GetState() == State::Finished && player.GetTimeSeconds() == clipDurationSeconds,
+		       "One-shot playback should finish at the exact end");
+		player.Update(4.5);
+		Expect(player.GetTimeSeconds() == clipDurationSeconds, "A finished one-shot should hold its final time");
+	}
+
 	void CheckInvalidInputs()
 	{
 		ClipPlayer player;
@@ -80,5 +113,6 @@ namespace
 int main()
 {
 	CheckPlaybackControls();
+	CheckPlaybackModes();
 	CheckInvalidInputs();
 }
