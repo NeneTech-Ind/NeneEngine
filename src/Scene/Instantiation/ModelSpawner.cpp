@@ -11,6 +11,7 @@
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/World.h"
+#include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Loaders/MeshLoader.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 #include "Scene/Instantiation/ModelInstanceConfig.h"
@@ -112,7 +113,19 @@ namespace NeneEngine
 			if (path.empty()) throw std::runtime_error("Model mesh was not found: " + model.meshPath.string());
 			const auto config =
 			    LoadModelInstanceConfig(ResolveOptionalAssetPath(manifestPath, model.instanceConfigPath));
-			const auto resource = ResourceManager::GetInstance().Load<ImportedModel>(path.generic_string());
+			auto& resources = ResourceManager::GetInstance();
+			if (model.loadAnimations)
+			{
+				const auto animated = resources.Load<ImportedAnimatedModel>(path.generic_string());
+				if (!animated) throw std::runtime_error("Could not load animations: " + path.string());
+				const auto& data = animated->GetData();
+				NENE_LOG_INFO("Animation model '{}' | joints={} clips={}", path.string(),
+				              data.GetSkeleton().GetSkeleton().num_joints(), data.GetClips().size());
+				for (const auto& clip : data.GetClips())
+					NENE_LOG_INFO("Clip '{}' | duration={:.3f}s tracks={}", clip.GetName(), clip.GetDurationSeconds(),
+					              clip.GetAnimation().num_tracks());
+			}
+			const auto resource = resources.Load<ImportedModel>(path.generic_string());
 			if (!resource) throw std::runtime_error("Could not read model: " + path.string());
 
 			PreparedModel prepared;
@@ -131,8 +144,9 @@ namespace NeneEngine
 				entity.renderer.meshPath = PortableAssetPath(path);
 				entity.renderer.meshPart = model.splitByMeshParts ? static_cast<int>(index) : -1;
 				entity.renderer.shaderPath = PortableAssetPath(shaderPath);
-				auto texturePath =
-				    model.splitByMeshParts ? parts[index].diffuseTexturePath : FindDiffuseTextureFromObjMaterial(path);
+				auto texturePath = parts[index].diffuseTexturePath;
+				if (!model.splitByMeshParts && (path.extension() == ".obj" || path.extension() == ".OBJ"))
+					texturePath = FindDiffuseTextureFromObjMaterial(path);
 				if (model.splitByMeshParts)
 				{
 					if (const auto* part = FindPartOverride(config, parts[index].name))

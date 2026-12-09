@@ -3,6 +3,7 @@
 #include "Graphics/Loaders/SkeletonLoader.h"
 
 #include "Core/Profiler.h"
+#include "SkeletalImport.h"
 
 #include <EASTL/string_view.h>
 #include <EASTL/unordered_map.h>
@@ -51,7 +52,7 @@ namespace NeneEngine
 			return nlohmann::json::parse(json);
 		}
 
-		void ValidateGltfInverseBinds(const std::string& path)
+		void ValidateGltf(const std::string& path, bool loadAnimations)
 		{
 			std::string extension = std::filesystem::path(path).extension().string();
 			for (char& character : extension)
@@ -61,6 +62,19 @@ namespace NeneEngine
 			std::ifstream input(path, std::ios::binary);
 			if (!input) throw MakeSkeletonImportError(path, "could not open the file");
 			const auto document = extension == ".glb" ? ReadGlbDocument(input, path) : nlohmann::json::parse(input);
+			// Assimp may synthesize names and discard the original sampler interpolation.
+			if (loadAnimations && document.contains("animations"))
+			{
+				for (const auto& clip : document.at("animations"))
+				{
+					const auto name = clip.value("name", "");
+					if (name.empty()) throw std::runtime_error("Unnamed glTF animation in '" + path + "'");
+					for (const auto& sampler : clip.at("samplers"))
+						if (sampler.value("interpolation", "LINEAR") != "LINEAR")
+							throw std::runtime_error("Animation '" + name + "' in '" + path +
+							                         "' requires baked LINEAR keys");
+				}
+			}
 			const auto skins = document.find("skins");
 			if (skins == document.end() || !skins->is_array()) return;
 
@@ -224,32 +238,40 @@ namespace NeneEngine
 		}
 	} // namespace
 
-	ImportedSkeleton LoadSkeletonFromFile(const std::string& path)
+	const aiScene& SkeletalImport::ReadScene(Assimp::Importer& importer, const std::string& path, bool loadAnimations)
 	{
-		NENE_PROFILE_SCOPE("Skeleton Load");
-		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-
 		if (!std::filesystem::exists(path)) throw MakeSkeletonImportError(path, "file does not exist");
-		ValidateGltfInverseBinds(path);
+		ValidateGltf(path, loadAnimations);
 
-		Assimp::Importer importer;
 		// Keep the hierarchy and source mesh bone tables intact for the skin bindings.
 		const aiScene* scene = importer.ReadFile(path, aiProcess_ValidateDataStructure);
 		if (scene == nullptr || scene->mRootNode == nullptr)
 			throw MakeSkeletonImportError(path, importer.GetErrorString());
+		return *scene;
+	}
 
-		const SkeletonNodes skeletonNodes = CollectSkeletonNodes(*scene, path);
+	ImportedSkeleton SkeletalImport::BuildSkeleton(const aiScene& scene, const std::string& path)
+	{
+		const SkeletonNodes skeletonNodes = CollectSkeletonNodes(scene, path);
 		if (skeletonNodes.empty()) throw MakeSkeletonImportError(path, "no skinned meshes");
 		if (skeletonNodes.size() > ozz::animation::Skeleton::kMaxJoints)
 			throw MakeSkeletonImportError(path, "joint count exceeds the ozz-animation limit");
 
 		ozz::animation::offline::RawSkeleton rawSkeleton;
-		rawSkeleton.roots.push_back(BuildJoint(*scene->mRootNode, skeletonNodes, path));
+		rawSkeleton.roots.push_back(BuildJoint(*scene.mRootNode, skeletonNodes, path));
 		auto skeleton = ozz::animation::offline::SkeletonBuilder{}(rawSkeleton);
 		if (!skeleton) throw MakeSkeletonImportError(path, "ozz-animation could not build the skeleton");
 
-		auto meshSkins = ReadMeshSkins(*scene, *skeleton, path);
+		auto meshSkins = ReadMeshSkins(scene, *skeleton, path);
 		return ImportedSkeleton(std::move(*skeleton), std::move(meshSkins));
+	}
+
+	ImportedSkeleton LoadSkeletonFromFile(const std::string& path)
+	{
+		NENE_PROFILE_SCOPE("Skeleton Load");
+		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
+		Assimp::Importer importer;
+		return SkeletalImport::BuildSkeleton(SkeletalImport::ReadScene(importer, path, false), path);
 	}
 
 } // namespace NeneEngine

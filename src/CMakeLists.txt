@@ -279,6 +279,8 @@ set_target_properties(NeneScriptingTests PROPERTIES
 
 add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/tests/animation/SkeletonImportTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/LogHistorySink.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/NeneLogger.cpp"
@@ -315,6 +317,8 @@ target_link_libraries(NeneClipPlaybackTests PRIVATE ${NENEENGINE_HEADLESS_TEST_L
 add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
 
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
     "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"

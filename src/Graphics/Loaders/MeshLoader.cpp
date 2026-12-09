@@ -69,7 +69,9 @@ namespace NeneEngine
 			if (material == nullptr) return {};
 
 			aiString texturePath;
-			if (material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) != AI_SUCCESS) return {};
+			if (material->GetTexture(aiTextureType_BASE_COLOR, 0, &texturePath) != AI_SUCCESS &&
+			    material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) != AI_SUCCESS)
+				return {};
 			if (texturePath.length == 0) return {};
 
 			return modelPath.parent_path() / std::filesystem::path{texturePath.C_Str()};
