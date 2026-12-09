@@ -16,8 +16,18 @@ namespace NeneEngine::ECS
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)
 	{
+		ResetPlayback(world);
+	}
+
+	void AnimationPlaybackSystem::OnSceneRestored(World& world)
+	{
+		ResetPlayback(world);
+	}
+
+	void AnimationPlaybackSystem::ResetPlayback(World& world)
+	{
 		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([](AnimationPlaybackComponent& playback) { playback.player.Stop(); });
+		view.each([](AnimationPlaybackComponent& playback) { playback.player = ClipPlayer{}; });
 	}
 
 } // namespace NeneEngine::ECS

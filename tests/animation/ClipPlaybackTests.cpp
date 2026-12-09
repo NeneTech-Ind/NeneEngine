@@ -128,11 +128,31 @@ namespace
 		           world.GetComponent<AnimationPlaybackComponent>(second)->player.GetTimeSeconds() == 1.5,
 		       "The remaining player should advance after the first entity is destroyed");
 
+		Expect(world.GetComponent<AnimationPlaybackComponent>(second)->player.SetSpeed(2.0),
+		       "Expected to change the speed during Play");
 		world.NotifyPlayStopping();
-		world.Update(0.5f);
-		const auto& remainingPlayer = world.GetComponent<AnimationPlaybackComponent>(second)->player;
-		Expect(remainingPlayer.GetState() == State::Stopped && remainingPlayer.GetTimeSeconds() == 0.0,
+		world.NotifyPlayStarted();
+		auto& remainingPlayer = world.GetComponent<AnimationPlaybackComponent>(second)->player;
+		Expect(remainingPlayer.GetState() == State::Stopped && remainingPlayer.GetTimeSeconds() == 0.0 &&
+		           remainingPlayer.GetSpeed() == 1.0,
 		       "Leaving Play should stop and reset the remaining player");
+		Expect(remainingPlayer.Play(clipDurationSeconds, Mode::Loop), "Expected to restart playback after reentering Play");
+		world.Update(0.5f);
+		Expect(remainingPlayer.GetTimeSeconds() == 0.5, "A new Play session should use the initial speed");
+
+		World preparedScene;
+		const Entity replacement = preparedScene.CreateEntity("Replacement player");
+		auto& preparedPlayer = preparedScene.AddComponent<AnimationPlaybackComponent>(replacement).player;
+		Expect(preparedPlayer.Play(clipDurationSeconds, Mode::Loop) && preparedPlayer.SetSpeed(2.0),
+		       "Expected to prepare a player with transient state");
+		preparedPlayer.Update(0.5);
+		world.SwapSceneRegistry(preparedScene);
+		Expect(!world.HasComponent<AnimationPlaybackComponent>(second),
+		       "The previous scene's animation component should leave the active world");
+		const auto& replacementPlayer = world.GetComponent<AnimationPlaybackComponent>(replacement)->player;
+		Expect(replacementPlayer.GetState() == State::Stopped && replacementPlayer.GetTimeSeconds() == 0.0 &&
+		           replacementPlayer.GetSpeed() == 1.0,
+		       "A replacement scene should start with fresh playback state");
 	}
 
 	void CheckInvalidInputs()
