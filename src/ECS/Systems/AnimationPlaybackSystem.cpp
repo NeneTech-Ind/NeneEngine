@@ -11,7 +11,11 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
 		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([deltaTime](AnimationPlaybackComponent& playback) { playback.player.Update(deltaTime); });
+		view.each([deltaTime](AnimationPlaybackComponent& playback)
+		{
+			playback.player.Update(deltaTime);
+			playback.SamplePose();
+		});
 	}
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)
@@ -27,7 +31,7 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackSystem::ResetPlayback(World& world)
 	{
 		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([](AnimationPlaybackComponent& playback) { playback.player = ClipPlayer{}; });
+		view.each([](AnimationPlaybackComponent& playback) { playback.Reset(); });
 	}
 
 } // namespace NeneEngine::ECS

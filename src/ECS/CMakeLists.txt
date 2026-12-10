@@ -37,6 +37,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/VisibilityRegistry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/World.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Components/AnimationPlaybackComponent.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/AnimationPlaybackSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/CameraControllerSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/DebugDrawControlSystem.cpp"
