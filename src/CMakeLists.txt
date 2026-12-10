@@ -37,6 +37,7 @@ add_dependencies(NeneEngine NeneEngineBuildInfo)
 set_property(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/App/AppBootstrapService.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorAboutWindow.cpp"
     APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}"
 )
 
