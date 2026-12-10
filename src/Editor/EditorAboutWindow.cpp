@@ -2,6 +2,7 @@
 
 #include "Editor/EditorAboutWindow.h"
 
+#include "BuildInfo.h"
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
 #include "Editor/EditorContext.h"
@@ -121,6 +122,7 @@ namespace NeneEngine
 			ImGui::PushStyleColor(ImGuiCol_Text, context.themeColors->accent);
 			ImGui::Text("%s %s", kProductName, kVersion);
 			ImGui::PopStyleColor();
+			ImGui::Text("Build ID: %s", BuildInfo::kBuildId);
 
 			ImGui::SeparatorText("Authors");
 			for (const char* author : kAuthors) ImGui::BulletText("%s", author);
