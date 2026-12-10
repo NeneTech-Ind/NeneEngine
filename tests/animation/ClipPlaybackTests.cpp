@@ -3,6 +3,7 @@
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/World.h"
+#include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Runtime/ClipPlayer.h"
 
 #include <EASTL/shared_ptr.h>
@@ -217,6 +218,83 @@ namespace
 		expectPose(replacementPlayback, 2.0f);
 	}
 
+	void CheckAnimationStateTransitions()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+		using AnimationState = AnimationPlaybackComponent::State;
+
+		const auto model = eastl::make_shared<ImportedAnimatedModel>(
+		    LoadAnimatedModelFromFile(NENE_TEST_ASSET_DIR "/models/momosuzu_nene_posed/momosuzu_nene.gltf"));
+		const auto findClip = [&model](std::string_view name)
+		{
+			const auto* clip = model->FindClip(name);
+			Expect(clip != nullptr, "Expected a named clip in the model");
+			return eastl::shared_ptr<const AnimationClip>(model, clip);
+		};
+		const auto idle = findClip("Idle");
+		const auto move = findClip("Move");
+		const auto action = findClip("Action");
+		const float actionDuration = action->GetDurationSeconds();
+
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const auto entity = world.CreateEntity("Character with animation transitions");
+		auto& playback = world.AddComponent<AnimationPlaybackComponent>(entity);
+		Expect(playback.ConfigureStateClips({idle, move, action}), "Expected to configure the imported clips");
+		world.NotifyPlayStarted();
+		Expect(playback.GetState() == AnimationState::Idle && !playback.GetLocalPose().empty(),
+		       "Expected to start with an imported Idle pose");
+
+		playback.SetMoving(true);
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Move, "Expected to enter Move");
+		const float moveStep = move->GetDurationSeconds() / 4.0f;
+		world.Update(moveStep);
+		world.Update(moveStep);
+		Expect(playback.player.GetTimeSeconds() == 2.0 * moveStep, "Move should advance without restarting");
+		playback.SetMoving(false);
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Idle, "Expected to return to Idle when movement stops");
+
+		playback.SetMoving(true);
+		world.Update(0.0f);
+		playback.RequestAction();
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Action, "Expected Action to start from Move");
+		playback.RequestAction();
+		world.Update(actionDuration);
+		Expect(playback.GetState() == AnimationState::Move, "Expected Move after Action with movement still active");
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Move, "Requests during Action must not queue another Action");
+
+		playback.RequestAction();
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Action, "Expected another Action to start from Move");
+		playback.SetMoving(false);
+		world.Update(actionDuration / 2.0f);
+		Expect(playback.GetState() == AnimationState::Action && playback.player.GetTimeSeconds() > 0.0,
+		       "Action should keep playing when movement stops");
+		world.Update(actionDuration / 2.0f);
+		Expect(playback.GetState() == AnimationState::Idle, "Expected Idle after Action when movement has stopped");
+
+		playback.SetMoving(true);
+		world.Update(0.0f);
+		playback.RequestAction();
+		world.NotifyPlayStopping();
+		world.NotifyPlayStarted();
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Idle, "Expected Idle after restarting Play");
+		playback.SetMoving(true);
+		world.Update(0.0f);
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Move, "A request from the previous Play session must be cleared");
+		playback.SetMoving(false);
+		playback.RequestAction();
+		world.Update(0.0f);
+		Expect(playback.GetState() == AnimationState::Action, "Action should take priority over stopping in Move");
+	}
+
 	void CheckInvalidInputs()
 	{
 		ClipPlayer player;
@@ -243,5 +321,6 @@ int main()
 	CheckPlaybackModes();
 	CheckWorldPlayback();
 	CheckWorldPoseSampling();
+	CheckAnimationStateTransitions();
 	CheckInvalidInputs();
 }

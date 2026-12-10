@@ -11,11 +11,7 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
 		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([deltaTime](AnimationPlaybackComponent& playback)
-		{
-			playback.player.Update(deltaTime);
-			playback.SamplePose();
-		});
+		view.each([deltaTime](AnimationPlaybackComponent& playback) { playback.Update(deltaTime); });
 	}
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)
