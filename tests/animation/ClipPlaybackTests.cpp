@@ -5,6 +5,11 @@
 #include "ECS/World.h"
 #include "Graphics/Runtime/ClipPlayer.h"
 
+#include <EASTL/shared_ptr.h>
+#include <ozz/animation/offline/animation_builder.h>
+#include <ozz/animation/offline/raw_animation.h>
+
+#include <cmath>
 #include <cstdlib>
 #include <initializer_list>
 #include <iostream>
@@ -128,11 +133,88 @@ namespace
 		           world.GetComponent<AnimationPlaybackComponent>(second)->player.GetTimeSeconds() == 1.5,
 		       "The remaining player should advance after the first entity is destroyed");
 
+		Expect(world.GetComponent<AnimationPlaybackComponent>(second)->player.SetSpeed(2.0),
+		       "Expected to change the speed during Play");
 		world.NotifyPlayStopping();
-		world.Update(0.5f);
-		const auto& remainingPlayer = world.GetComponent<AnimationPlaybackComponent>(second)->player;
-		Expect(remainingPlayer.GetState() == State::Stopped && remainingPlayer.GetTimeSeconds() == 0.0,
+		world.NotifyPlayStarted();
+		auto& remainingPlayer = world.GetComponent<AnimationPlaybackComponent>(second)->player;
+		Expect(remainingPlayer.GetState() == State::Stopped && remainingPlayer.GetTimeSeconds() == 0.0 &&
+		           remainingPlayer.GetSpeed() == 1.0,
 		       "Leaving Play should stop and reset the remaining player");
+		Expect(remainingPlayer.Play(clipDurationSeconds, Mode::Loop), "Expected to restart playback after reentering Play");
+		world.Update(0.5f);
+		Expect(remainingPlayer.GetTimeSeconds() == 0.5, "A new Play session should use the initial speed");
+
+		World preparedScene;
+		const Entity replacement = preparedScene.CreateEntity("Replacement player");
+		auto& preparedPlayer = preparedScene.AddComponent<AnimationPlaybackComponent>(replacement).player;
+		Expect(preparedPlayer.Play(clipDurationSeconds, Mode::Loop) && preparedPlayer.SetSpeed(2.0),
+		       "Expected to prepare a player with transient state");
+		preparedPlayer.Update(0.5);
+		world.SwapSceneRegistry(preparedScene);
+		Expect(!world.HasComponent<AnimationPlaybackComponent>(second),
+		       "The previous scene's animation component should leave the active world");
+		const auto& replacementPlayer = world.GetComponent<AnimationPlaybackComponent>(replacement)->player;
+		Expect(replacementPlayer.GetState() == State::Stopped && replacementPlayer.GetTimeSeconds() == 0.0 &&
+		           replacementPlayer.GetSpeed() == 1.0,
+		       "A replacement scene should start with fresh playback state");
+	}
+
+	void CheckWorldPoseSampling()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+
+		ozz::animation::offline::RawAnimation rawClip;
+		rawClip.duration = 2.0f;
+		rawClip.tracks.resize(1);
+		rawClip.tracks[0].translations = {{0.0f, {2.0f, 0.0f, 0.0f}}, {2.0f, {6.0f, 0.0f, 0.0f}}};
+		auto animation = ozz::animation::offline::AnimationBuilder{}(rawClip);
+		Expect(static_cast<bool>(animation), "Expected to build the fixture clip");
+		auto clip = eastl::make_shared<AnimationClip>(std::move(*animation));
+
+		const auto expectPose = [](const AnimationPlaybackComponent& playback, float expected)
+		{
+			const auto pose = playback.GetLocalPose();
+			Expect(pose.size() == 1, "Expected one block of local joint transforms");
+			Expect(std::abs(ozz::math::GetX(pose[0].translation.x) - expected) < 0.01f,
+			       "The sampled joint translation should match the playback time");
+		};
+
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		world.NotifyPlayStarted();
+		const Entity entity = world.CreateEntity("Animated entity");
+		auto& playback = world.AddComponent<AnimationPlaybackComponent>(entity);
+		Expect(playback.Play(clip), "Expected to start the fixture clip");
+		expectPose(playback, 2.0f);
+		world.Update(1.0f);
+		expectPose(playback, 4.0f);
+		world.Update(1.5f);
+		Expect(playback.player.GetState() == State::Finished, "Expected the one-shot clip to finish");
+		expectPose(playback, 6.0f);
+		world.Update(0.5f);
+		expectPose(playback, 6.0f);
+
+		Expect(playback.Play(clip, Mode::Loop), "Expected to restart in loop mode");
+		world.Update(2.5f);
+		expectPose(playback, 3.0f);
+		world.NotifyPlayStopping();
+		expectPose(playback, 2.0f);
+		world.DestroyEntity(entity);
+		Expect(!world.HasComponent<AnimationPlaybackComponent>(entity), "Expected to remove the animated instance");
+
+		World preparedScene;
+		preparedScene.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const Entity replacement = preparedScene.CreateEntity("Replacement animated entity");
+		auto& preparedPlayback = preparedScene.AddComponent<AnimationPlaybackComponent>(replacement);
+		Expect(preparedPlayback.Play(clip), "Expected to bind the clip in the replacement scene");
+		preparedScene.Update(1.0f);
+		expectPose(preparedPlayback, 4.0f);
+		world.SwapSceneRegistry(preparedScene);
+		const auto& replacementPlayback = *world.GetComponent<AnimationPlaybackComponent>(replacement);
+		Expect(replacementPlayback.player.GetTimeSeconds() == 0.0, "Expected a new scene to start at zero");
+		expectPose(replacementPlayback, 2.0f);
 	}
 
 	void CheckInvalidInputs()
@@ -160,5 +242,6 @@ int main()
 	CheckPlaybackControls();
 	CheckPlaybackModes();
 	CheckWorldPlayback();
+	CheckWorldPoseSampling();
 	CheckInvalidInputs();
 }
