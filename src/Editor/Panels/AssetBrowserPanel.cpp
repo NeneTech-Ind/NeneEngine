@@ -10,7 +10,6 @@
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Scene/Prefab/PrefabLibrary.h"
 
-#include <algorithm>
 
 namespace NeneEngine
 {
@@ -104,7 +103,7 @@ namespace NeneEngine
 		const ImVec2 available = ImGui::GetContentRegionAvail();
 		const bool sideBySide = available.x >= ScaledSize(kSideBySideMinWidth);
 		const ImVec2 listSize = sideBySide ? ImVec2(available.x * kListWidthRatio, 0.0f)
-		                                  : ImVec2(0.0f, (std::max)(1.0f, available.y * kListHeightRatio));
+		                                  : ImVec2(0.0f, (eastl::max)(1.0f, available.y * kListHeightRatio));
 		if (ImGui::BeginChild("##AssetList", listSize)) DrawList(context);
 		ImGui::EndChild();
 		if (sideBySide) ImGui::SameLine();
@@ -158,7 +157,7 @@ namespace NeneEngine
 					const ImGuiStyle& style = ImGui::GetStyle();
 					const float availableWidth = ImGui::GetWindowViewport()->WorkSize.x -
 					                             2.0f * (style.WindowPadding.x + style.DisplaySafeAreaPadding.x);
-					const float wrapWidth = (std::max)(1.0f, (std::min)(ScaledSize(kPathTooltipWidth), availableWidth));
+					const float wrapWidth = (eastl::max)(1.0f, (eastl::min)(ScaledSize(kPathTooltipWidth), availableWidth));
 					DrawPath(context, entry.path, wrapWidth);
 					ImGui::EndTooltip();
 				}
@@ -176,7 +175,7 @@ namespace NeneEngine
 	void AssetBrowserPanel::DrawPreview(EditorContext& context)
 	{
 		const auto& entries = context.assets.Entries();
-		const auto selected = std::find_if(entries.begin(), entries.end(),
+		const auto selected = eastl::find_if(entries.begin(), entries.end(),
 		                                   [this](const AssetEntry& entry) { return entry.path == m_selectedPath; });
 		if (selected == entries.end())
 		{
@@ -212,10 +211,10 @@ namespace NeneEngine
 		}
 
 		const ImVec2 available = ImGui::GetContentRegionAvail();
-		const float side = (std::min)(available.x, available.y);
+		const float side = (eastl::min)(available.x, available.y);
 		if (side <= 0.0f) return;
 
-		const float scale = side / static_cast<float>((std::max)(texture.width, texture.height));
+		const float scale = side / static_cast<float>((eastl::max)(texture.width, texture.height));
 		ImGui::Image(static_cast<ImTextureID>(context.renderer->GetTextureHandle(texture.textureId)),
 		             ImVec2(texture.width * scale, texture.height * scale));
 	}

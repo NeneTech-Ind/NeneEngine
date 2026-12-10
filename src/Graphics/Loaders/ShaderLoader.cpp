@@ -2,6 +2,7 @@
 
 #include "Graphics/Loaders/ShaderLoader.h"
 
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
 #include <filesystem>
@@ -17,7 +18,7 @@ namespace NeneEngine
 		std::string ReadTextFile(const std::filesystem::path& path)
 		{
 			std::ifstream file(path, std::ios::binary);
-			if (!file) throw std::runtime_error("Shader file does not exist: " + path.string());
+			if (!file) throw std::runtime_error("Shader file does not exist: " + GenericPathToUtf8(path));
 
 			std::ostringstream stream;
 			stream << file.rdbuf();
@@ -26,7 +27,7 @@ namespace NeneEngine
 
 		std::filesystem::path ResolveRelativeTo(const std::filesystem::path& ownerPath, const std::string& path)
 		{
-			const std::filesystem::path value{path};
+			const auto value = PathFromUtf8(path);
 			if (value.is_absolute()) return value;
 
 			return ownerPath.parent_path() / value;
@@ -38,7 +39,7 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Shader Source Load");
 		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
 
-		const std::filesystem::path programPath{path};
+		const auto programPath = PathFromUtf8(path);
 		if (!std::filesystem::exists(programPath))
 			throw std::runtime_error("Shader program file does not exist: " + path);
 
@@ -50,8 +51,8 @@ namespace NeneEngine
 		    ResolveRelativeTo(programPath, description.at("pixel").get<std::string>());
 
 		ShaderProgramResource resource{};
-		resource.vertexPath = vertexPath.string();
-		resource.pixelPath = pixelPath.string();
+		resource.vertexPath = GenericPathToUtf8(vertexPath);
+		resource.pixelPath = GenericPathToUtf8(pixelPath);
 		resource.vertexSource = ReadTextFile(vertexPath);
 		resource.pixelSource = ReadTextFile(pixelPath);
 		return resource;

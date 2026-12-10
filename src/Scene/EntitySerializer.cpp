@@ -193,7 +193,11 @@ namespace NeneEngine
 		nlohmann::json SerializeTag(const ECS::TagComponent& tag)
 		{
 			nlohmann::json value{{"name", tag.name}};
-			if (!tag.tags.empty()) value["tags"] = tag.tags;
+			if (!tag.tags.empty())
+			{
+				auto& tags = value["tags"] = nlohmann::json::array();
+				for (const auto& name : tag.tags) tags.push_back(name);
+			}
 			return value;
 		}
 
@@ -311,7 +315,11 @@ namespace NeneEngine
 		void DeserializeTag(const nlohmann::json& value, ECS::World& world, ECS::Entity entity)
 		{
 			ECS::TagComponent parsed(value.at("name").get<std::string>());
-			if (value.contains("tags")) parsed.tags = value.at("tags").get<std::set<std::string>>();
+			if (const auto tags = value.find("tags"); tags != value.end())
+			{
+				for (const auto& name : tags->get_ref<const nlohmann::json::array_t&>())
+					parsed.tags.insert(name.get<std::string>());
+			}
 			auto& tag = world.HasComponent<ECS::TagComponent>(entity) ? *world.GetComponent<ECS::TagComponent>(entity)
 			                                                          : world.AddComponent<ECS::TagComponent>(entity);
 			tag = std::move(parsed);
@@ -459,8 +467,8 @@ namespace NeneEngine
 		for (const auto& [name, value] : script.fields)
 		{
 			// Updating prefab defaults has no mapping from the live world to the prefab's local IDs.
-			if (entityIds == nullptr && std::holds_alternative<ScriptEntityReference>(value)) continue;
-			fields[name] = std::visit(
+			if (entityIds == nullptr && eastl::holds_alternative<ScriptEntityReference>(value)) continue;
+			fields[name] = eastl::visit(
 			    [entityIds](const auto& field) -> nlohmann::json
 			    {
 				    using T = std::decay_t<decltype(field)>;

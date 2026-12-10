@@ -8,7 +8,7 @@
 #include "Input/InputActions.h"
 #include "Input/IInputHandler.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -47,7 +47,7 @@ namespace NeneEngine::ECS
 				controller.yawRadians -= mouseDelta.x * controller.lookSensitivity;
 				controller.pitchRadians -= mouseDelta.y * controller.lookSensitivity;
 				controller.pitchRadians =
-				    std::clamp(controller.pitchRadians, -controller.maxPitchRadians, controller.maxPitchRadians);
+				    eastl::clamp(controller.pitchRadians, -controller.maxPitchRadians, controller.maxPitchRadians);
 
 				transform.rotation =
 				    glm::normalize(glm::angleAxis(controller.yawRadians, glm::vec3{0.0f, 1.0f, 0.0f}) *

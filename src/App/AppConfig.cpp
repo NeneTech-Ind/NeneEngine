@@ -5,7 +5,7 @@
 #include "Input/InputActions.h"
 #include "Input/KeyCodeStrings.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <fstream>
 #include <glm/gtc/color_space.hpp>
 #include <nlohmann/json.hpp>
@@ -249,7 +249,7 @@ namespace NeneEngine
 						const std::string keyName = bindingValue.get<std::string>();
 						if (const auto keyCode = TryParseKeyCode(keyName); keyCode.has_value())
 						{
-							if (std::find(bindings.begin(), bindings.end(), *keyCode) == bindings.end())
+							if (eastl::find(bindings.begin(), bindings.end(), *keyCode) == bindings.end())
 								bindings.push_back(*keyCode);
 						}
 						else

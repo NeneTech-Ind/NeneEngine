@@ -4,8 +4,9 @@
 
 #include "Core/LogHistorySink.h"
 
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
 #include <EASTL/vector.h>
-#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -39,7 +40,7 @@ namespace NeneEngine
 			}
 			if (error) return;
 
-			std::sort(logs.begin(), logs.end(), std::greater<>());
+			eastl::sort(logs.begin(), logs.end(), eastl::greater<>());
 			for (size_t index = kLogFileLimit; index < logs.size(); ++index)
 			{
 				if (logs[index] == logPath) continue;
@@ -97,7 +98,7 @@ namespace NeneEngine
 			m_logger = std::make_shared<spdlog::logger>("game", sinks.begin(), sinks.end());
 
 			m_logger->set_level(logLevel);
-			m_logger->flush_on((std::max)(logLevel, spdlog::level::warn));
+			m_logger->flush_on((eastl::max)(logLevel, spdlog::level::warn));
 
 			spdlog::set_default_logger(m_logger);
 			spdlog::flush_every(std::chrono::seconds(1));

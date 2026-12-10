@@ -16,18 +16,31 @@
 #include "Scene/Instantiation/ModelInstanceConfig.h"
 #include "Scene/Instantiation/ModelSpawnManifest.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <atomic>
 #include <fstream>
 #include <glm/gtc/quaternion.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 
 namespace NeneEngine
 {
 	namespace
 	{
 		constexpr size_t kSpawnBatchSize = 256;
+
+		std::filesystem::path PathFromObjReference(const std::string& reference)
+		{
+			try
+			{
+				return PathFromUtf8(reference);
+			}
+			catch (const std::system_error&)
+			{
+				return std::filesystem::path(reference);
+			}
+		}
 
 		std::filesystem::path FindDiffuseTextureFromObjMaterial(const std::filesystem::path& objPath)
 		{
@@ -47,7 +60,7 @@ namespace NeneEngine
 				std::getline(stream >> std::ws, materialFile);
 				if (!materialFile.empty())
 				{
-					materialPath = objPath.parent_path() / materialFile;
+					materialPath = objPath.parent_path() / PathFromObjReference(materialFile);
 					break;
 				}
 			}
@@ -66,7 +79,7 @@ namespace NeneEngine
 
 				std::string textureFile;
 				std::getline(stream >> std::ws, textureFile);
-				if (!textureFile.empty()) return materialPath.parent_path() / textureFile;
+				if (!textureFile.empty()) return materialPath.parent_path() / PathFromObjReference(textureFile);
 			}
 
 			return {};
@@ -112,7 +125,7 @@ namespace NeneEngine
 			if (path.empty()) throw std::runtime_error("Model mesh was not found: " + model.meshPath.string());
 			const auto config =
 			    LoadModelInstanceConfig(ResolveOptionalAssetPath(manifestPath, model.instanceConfigPath));
-			const auto resource = ResourceManager::GetInstance().Load<ImportedModel>(path.generic_string());
+			const auto resource = ResourceManager::GetInstance().Load<ImportedModel>(GenericPathToUtf8(path));
 			if (!resource) throw std::runtime_error("Could not read model: " + path.string());
 
 			PreparedModel prepared;
@@ -177,7 +190,7 @@ namespace NeneEngine
 					        {
 						        if (*cancelled) return true;
 						        if (root != ECS::NullEntity && !world.GetRegistry().valid(root)) return true;
-						        const size_t end = (std::min)(next + kSpawnBatchSize, prepared->parts.size());
+						        const size_t end = (eastl::min)(next + kSpawnBatchSize, prepared->parts.size());
 						        for (; next < end; ++next)
 						        {
 							        const auto& source = prepared->parts[next];

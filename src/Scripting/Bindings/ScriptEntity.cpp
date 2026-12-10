@@ -18,7 +18,7 @@ namespace NeneEngine
 	{
 		struct ScriptEntityIdentity
 		{
-			std::shared_ptr<const ScriptEntityLifetime> lifetime = std::make_shared<ScriptEntityLifetime>();
+			eastl::shared_ptr<const ScriptEntityLifetime> lifetime = eastl::make_shared<ScriptEntityLifetime>();
 		};
 
 		ECS::TransformComponent& RequireTransform(ECS::World& world, ECS::Entity entity)

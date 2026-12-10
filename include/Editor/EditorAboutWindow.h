@@ -4,8 +4,8 @@
 
 #include "Graphics/Backend/IImGuiBackend.h"
 
+#include <EASTL/string.h>
 #include <EASTL/vector.h>
-#include <string>
 
 namespace NeneEngine
 {
@@ -23,8 +23,8 @@ namespace NeneEngine
 	  private:
 		struct NoticeEntry
 		{
-			std::string name;
-			std::string license;
+			eastl::string name;
+			eastl::string license;
 		};
 
 		void DrawBanner() const;
