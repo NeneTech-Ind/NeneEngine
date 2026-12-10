@@ -106,13 +106,6 @@ namespace NeneEngine
 			}
 		}
 
-		glm::mat4 ToGlm(const aiMatrix4x4& matrix)
-		{
-			return glm::mat4({matrix.a1, matrix.b1, matrix.c1, matrix.d1}, {matrix.a2, matrix.b2, matrix.c2, matrix.d2},
-			                 {matrix.a3, matrix.b3, matrix.c3, matrix.d3},
-			                 {matrix.a4, matrix.b4, matrix.c4, matrix.d4});
-		}
-
 		bool IsFinite(const glm::mat4& matrix)
 		{
 			for (glm::length_t column = 0; column < matrix.length(); ++column)
@@ -164,7 +157,7 @@ namespace NeneEngine
 			const glm::vec3 localScale(scale.x, scale.y, scale.z);
 			const glm::vec3 localTranslation(translation.x, translation.y, translation.z);
 			const glm::quat localRotation = glm::normalize(glm::quat(rotation.w, rotation.x, rotation.y, rotation.z));
-			const glm::mat4 source = ToGlm(node.mTransformation);
+			const glm::mat4 source = SkeletalImport::ToGlm(node.mTransformation);
 			const glm::mat4 rest = glm::translate(glm::mat4(1.0f), localTranslation) * glm::mat4_cast(localRotation) *
 			                       glm::scale(glm::mat4(1.0f), localScale);
 			const char* name = node.mName.C_Str();
@@ -227,7 +220,7 @@ namespace NeneEngine
 					if (joint == jointIndices.end())
 						throw MakeSkeletonImportError(path,
 						                              std::string{"missing skeleton joint for bone '"} + name + "'");
-					const glm::mat4 inverseBind = ToGlm(bone.mOffsetMatrix);
+					const glm::mat4 inverseBind = SkeletalImport::ToGlm(bone.mOffsetMatrix);
 					if (!IsFinite(inverseBind) || glm::determinant(glm::dmat4(inverseBind)) == 0.0)
 						throw MakeSkeletonImportError(path, std::string{"invalid inverse bind matrix for bone '"} +
 						                                        name + "'");
@@ -238,13 +231,22 @@ namespace NeneEngine
 		}
 	} // namespace
 
-	const aiScene& SkeletalImport::ReadScene(Assimp::Importer& importer, const std::string& path, bool loadAnimations)
+	glm::mat4 SkeletalImport::ToGlm(const aiMatrix4x4& matrix)
+	{
+		return glm::mat4({matrix.a1, matrix.b1, matrix.c1, matrix.d1}, {matrix.a2, matrix.b2, matrix.c2, matrix.d2},
+		                 {matrix.a3, matrix.b3, matrix.c3, matrix.d3}, {matrix.a4, matrix.b4, matrix.c4, matrix.d4});
+	}
+
+	const aiScene& SkeletalImport::ReadScene(Assimp::Importer& importer, const std::string& path, SceneContent content)
 	{
 		if (!std::filesystem::exists(path)) throw MakeSkeletonImportError(path, "file does not exist");
-		ValidateGltf(path, loadAnimations);
+		ValidateGltf(path, content == SceneContent::AnimatedModel);
 
-		// Keep the hierarchy and source mesh bone tables intact for the skin bindings.
-		const aiScene* scene = importer.ReadFile(path, aiProcess_ValidateDataStructure);
+		// Prepare renderable geometry while retaining node transforms and mesh skin bindings.
+		unsigned flags = aiProcess_ValidateDataStructure;
+		if (content != SceneContent::Skeleton)
+			flags |= aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs;
+		const aiScene* scene = importer.ReadFile(path, flags);
 		if (scene == nullptr || scene->mRootNode == nullptr)
 			throw MakeSkeletonImportError(path, importer.GetErrorString());
 		return *scene;
@@ -271,7 +273,8 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Skeleton Load");
 		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
 		Assimp::Importer importer;
-		return SkeletalImport::BuildSkeleton(SkeletalImport::ReadScene(importer, path, false), path);
+		return SkeletalImport::BuildSkeleton(
+		    SkeletalImport::ReadScene(importer, path, SkeletalImport::SceneContent::Skeleton), path);
 	}
 
 } // namespace NeneEngine
