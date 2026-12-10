@@ -4,6 +4,7 @@
 
 #include "Core/Profiler.h"
 #include "Graphics/Runtime/GeometryBounds.h"
+#include "MeshImport.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
@@ -84,6 +85,17 @@ namespace NeneEngine
 		}
 	} // namespace
 
+	MeshPart MeshImport::ReadMeshPart(const aiScene& scene, const aiMesh& mesh, unsigned meshIndex,
+	                                  const std::filesystem::path& modelPath)
+	{
+		MeshPart part;
+		part.name = ReadMeshPartName(mesh, meshIndex);
+		part.diffuseTexturePath = ReadDiffuseTexturePath(scene, mesh, modelPath);
+		AppendAssimpMesh(mesh, part.data);
+		if (!part.data.vertices.empty() && !part.data.indices.empty()) part.localBounds = ComputeLocalBounds(part.data);
+		return part;
+	}
+
 	MeshData LoadMeshDataFromFile(const std::string& path)
 	{
 		NENE_PROFILE_SCOPE("Mesh Load");
@@ -146,13 +158,8 @@ namespace NeneEngine
 			const aiMesh* mesh = scene->mMeshes[meshIndex];
 			if (mesh == nullptr) continue;
 
-			MeshPart meshPart{};
-			meshPart.name = ReadMeshPartName(*mesh, meshIndex);
-			meshPart.diffuseTexturePath = ReadDiffuseTexturePath(*scene, *mesh, modelPath);
-			AppendAssimpMesh(*mesh, meshPart.data);
-
+			auto meshPart = MeshImport::ReadMeshPart(*scene, *mesh, meshIndex, modelPath);
 			if (meshPart.data.vertices.empty() || meshPart.data.indices.empty()) continue;
-			meshPart.localBounds = ComputeLocalBounds(meshPart.data);
 			model.parts.push_back(std::move(meshPart));
 		}
 

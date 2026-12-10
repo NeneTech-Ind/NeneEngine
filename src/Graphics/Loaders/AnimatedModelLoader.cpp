@@ -27,9 +27,10 @@ namespace NeneEngine
 		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
 
 		Assimp::Importer importer;
-		const auto& scene = SkeletalImport::ReadScene(importer, path, true);
-		auto skeleton = SkeletalImport::BuildSkeleton(scene, path);
+		const auto& scene = SkeletalImport::ReadScene(importer, path, SkeletalImport::SceneContent::AnimatedModel);
 		if (!scene.HasAnimations()) throw std::runtime_error("No animation clips in '" + path + "'");
+		auto model = SkeletalImport::BuildSkinnedModel(scene, path);
+		const auto& skeleton = model.GetSkeleton().GetSkeleton();
 
 		eastl::unordered_set<eastl::string_view> names;
 		eastl::vector<AnimationClip> clips;
@@ -40,13 +41,13 @@ namespace NeneEngine
 			if (!names.insert(source.mName.C_Str()).second)
 				throw std::runtime_error("Duplicate animation '" + std::string(source.mName.C_Str()) + "' in '" + path +
 				                         "'");
-			const auto raw = SkeletalImport::ReadClip(source, skeleton.GetSkeleton(), path);
+			const auto raw = SkeletalImport::ReadClip(source, skeleton, path);
 			auto animation = ozz::animation::offline::AnimationBuilder{}(raw);
 			if (!animation)
 				throw std::runtime_error("Cannot build animation '" + std::string(source.mName.C_Str()) + "' in '" +
 				                         path + "'");
 			clips.emplace_back(std::move(*animation));
 		}
-		return ImportedAnimatedModel(std::move(skeleton), std::move(clips));
+		return ImportedAnimatedModel(std::move(model), std::move(clips));
 	}
 } // namespace NeneEngine
