@@ -314,11 +314,16 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/tests/animation/ClipPlaybackTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Components/AnimationPlaybackComponent.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/AnimationPlaybackSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/AnimationClip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/ClipPlayer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneClipPlaybackTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_definitions(NeneClipPlaybackTests PRIVATE NENE_TEST_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
 target_link_libraries(NeneClipPlaybackTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
 add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
 
