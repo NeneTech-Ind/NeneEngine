@@ -182,28 +182,58 @@ namespace
 			       "The sampled joint translation should match the playback time");
 		};
 
+		const auto expectActiveCount = [](World& world, std::uint32_t expected, const char* message)
+		{
+			const auto* stats = world.GetRegistry().ctx().find<AnimationPlaybackStats>();
+			Expect(stats != nullptr && stats->activeInstanceCount == expected, message);
+		};
+
 		World world;
 		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
 		world.NotifyPlayStarted();
+		const Entity empty = world.CreateEntity("Unconfigured animated entity");
+		world.AddComponent<AnimationPlaybackComponent>(empty);
+		world.Update(0.0f);
+		expectActiveCount(world, 0, "An instance without a clip must not be counted");
+
 		const Entity entity = world.CreateEntity("Animated entity");
 		auto& playback = world.AddComponent<AnimationPlaybackComponent>(entity);
 		Expect(playback.Play(clip), "Expected to start the fixture clip");
 		expectPose(playback, 2.0f);
 		world.Update(1.0f);
 		expectPose(playback, 4.0f);
+		expectActiveCount(world, 1, "Expected one active animation instance");
 		world.Update(1.5f);
 		Expect(playback.player.GetState() == State::Finished, "Expected the one-shot clip to finish");
 		expectPose(playback, 6.0f);
 		world.Update(0.5f);
 		expectPose(playback, 6.0f);
+		expectActiveCount(world, 1, "A finished clip still samples its final pose");
 
 		Expect(playback.Play(clip, Mode::Loop), "Expected to restart in loop mode");
 		world.Update(2.5f);
 		expectPose(playback, 3.0f);
+
+		const Entity second = world.CreateEntity("Second animated entity");
+		Expect(world.AddComponent<AnimationPlaybackComponent>(second).Play(clip), "Expected to reuse the fixture clip");
+		world.Update(0.0f);
+		expectActiveCount(world, 2, "Two instances sharing a clip must be counted separately");
+		world.DeferDestroyEntity(second);
+		world.Update(0.0f);
+		Expect(!world.HasComponent<AnimationPlaybackComponent>(second), "Expected deferred destruction to finish");
+		expectActiveCount(world, 2, "The snapshot must describe the pass before deferred destruction");
+		world.Update(0.0f);
+		expectActiveCount(world, 1, "The next pass must reflect deferred destruction");
+
 		world.NotifyPlayStopping();
+		Expect(world.GetRegistry().ctx().find<AnimationPlaybackStats>() == nullptr,
+		       "Stopping Play must clear the published animation stats");
 		expectPose(playback, 2.0f);
 		world.DestroyEntity(entity);
 		Expect(!world.HasComponent<AnimationPlaybackComponent>(entity), "Expected to remove the animated instance");
+		world.NotifyPlayStarted();
+		world.Update(0.0f);
+		expectActiveCount(world, 0, "Expected no active instances after the last clip was removed");
 
 		World preparedScene;
 		preparedScene.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
@@ -212,10 +242,15 @@ namespace
 		Expect(preparedPlayback.Play(clip), "Expected to bind the clip in the replacement scene");
 		preparedScene.Update(1.0f);
 		expectPose(preparedPlayback, 4.0f);
+		expectActiveCount(preparedScene, 1, "Expected the prepared scene to have its own stats");
 		world.SwapSceneRegistry(preparedScene);
+		Expect(world.GetRegistry().ctx().find<AnimationPlaybackStats>() == nullptr,
+		       "Restoring a scene must discard stats carried by the replacement registry");
 		const auto& replacementPlayback = *world.GetComponent<AnimationPlaybackComponent>(replacement);
 		Expect(replacementPlayback.player.GetTimeSeconds() == 0.0, "Expected a new scene to start at zero");
 		expectPose(replacementPlayback, 2.0f);
+		world.Update(0.0f);
+		expectActiveCount(world, 1, "The next pass must count the restored scene's instances");
 	}
 
 	void CheckAnimationStateTransitions()

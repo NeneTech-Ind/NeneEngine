@@ -10,8 +10,16 @@ namespace NeneEngine::ECS
 
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
-		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([deltaTime](AnimationPlaybackComponent& playback) { playback.Update(deltaTime); });
+		auto& registry = world.GetRegistry();
+		std::uint32_t activeInstanceCount = 0;
+		auto view = registry.view<AnimationPlaybackComponent>();
+		view.each(
+		    [deltaTime, &activeInstanceCount](AnimationPlaybackComponent& playback)
+		    {
+			    playback.Update(deltaTime);
+			    if (playback.m_clip) ++activeInstanceCount;
+		    });
+		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount});
 	}
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)
@@ -26,7 +34,9 @@ namespace NeneEngine::ECS
 
 	void AnimationPlaybackSystem::ResetPlayback(World& world)
 	{
-		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
+		auto& registry = world.GetRegistry();
+		registry.ctx().erase<AnimationPlaybackStats>();
+		auto view = registry.view<AnimationPlaybackComponent>();
 		view.each([](AnimationPlaybackComponent& playback) { playback.Reset(); });
 	}
 

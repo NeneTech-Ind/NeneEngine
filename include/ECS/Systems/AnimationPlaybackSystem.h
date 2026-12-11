@@ -4,8 +4,15 @@
 
 #include "ECS/Systems/ISystem.h"
 
+#include <cstdint>
+
 namespace NeneEngine::ECS
 {
+
+	struct AnimationPlaybackStats
+	{
+		std::uint32_t activeInstanceCount = 0;
+	};
 
 	class AnimationPlaybackSystem final : public ISystem
 	{
