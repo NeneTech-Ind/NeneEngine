@@ -5,6 +5,8 @@
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/World.h"
 
+#include <chrono>
+
 namespace NeneEngine::ECS
 {
 
@@ -13,13 +15,16 @@ namespace NeneEngine::ECS
 		auto& registry = world.GetRegistry();
 		std::uint32_t activeInstanceCount = 0;
 		auto view = registry.view<AnimationPlaybackComponent>();
+		const auto startedAt = std::chrono::steady_clock::now();
 		view.each(
 		    [deltaTime, &activeInstanceCount](AnimationPlaybackComponent& playback)
 		    {
 			    playback.Update(deltaTime);
 			    if (playback.m_clip) ++activeInstanceCount;
 		    });
-		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount});
+		const auto elapsed = std::chrono::steady_clock::now() - startedAt;
+		const float updateMs = std::chrono::duration<float, std::milli>(elapsed).count();
+		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount, updateMs});
 	}
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)

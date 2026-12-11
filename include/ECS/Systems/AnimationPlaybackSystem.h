@@ -12,6 +12,7 @@ namespace NeneEngine::ECS
 	struct AnimationPlaybackStats
 	{
 		std::uint32_t activeInstanceCount = 0;
+		float updateMs = 0.0f;
 	};
 
 	class AnimationPlaybackSystem final : public ISystem

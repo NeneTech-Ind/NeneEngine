@@ -185,7 +185,10 @@ namespace
 		const auto expectActiveCount = [](World& world, std::uint32_t expected, const char* message)
 		{
 			const auto* stats = world.GetRegistry().ctx().find<AnimationPlaybackStats>();
-			Expect(stats != nullptr && stats->activeInstanceCount == expected, message);
+			Expect(stats != nullptr, "Expected animation stats after an update");
+			Expect(stats->activeInstanceCount == expected, message);
+			Expect(std::isfinite(stats->updateMs) && stats->updateMs >= 0.0f,
+			       "Expected a finite non-negative animation update time");
 		};
 
 		World world;
