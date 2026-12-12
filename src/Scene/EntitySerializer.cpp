@@ -1,5 +1,6 @@
 #include "Scene/EntitySerializer.h"
 
+#include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/CameraControllerComponent.h"
 #include "ECS/Components/ColliderComponent.h"
@@ -551,6 +552,16 @@ namespace NeneEngine
 
 		const auto* script = world.GetRegistry().try_get<ECS::ScriptComponent>(entity);
 		if (script != nullptr) entityJson["components"]["ScriptComponent"] = SerializeScriptComponent(*script, &entityIds);
+
+		const auto* clips = world.GetRegistry().try_get<ECS::AnimationSceneClipsComponent>(entity);
+		if (clips != nullptr)
+		{
+			auto& animation = entityJson["components"]["AnimationSceneClipsComponent"];
+			animation = {
+			    {"modelPath", clips->modelPath}, {"idle", clips->idle}, {"move", clips->move}, {"action", clips->action}};
+			if (clips->actionTint) animation["actionTint"] = ToJson(*clips->actionTint);
+			if (clips->liveControls) animation["liveControls"] = true;
+		}
 		return entityJson;
 	}
 
@@ -612,6 +623,17 @@ namespace NeneEngine
 			DeserializePlayerController(components.at("PlayerControllerComponent"), world, entity);
 		if (components.contains("ScriptComponent"))
 			DeserializeScript(components.at("ScriptComponent"), world, entity, entitiesById);
+		if (const auto animation = components.find("AnimationSceneClipsComponent"); animation != components.end())
+		{
+			auto& clips = world.AddComponent<ECS::AnimationSceneClipsComponent>(entity);
+			clips.modelPath = animation->at("modelPath").get<std::string>();
+			clips.idle = animation->at("idle").get<std::string>();
+			clips.move = animation->at("move").get<std::string>();
+			clips.action = animation->at("action").get<std::string>();
+			clips.liveControls = animation->value("liveControls", false);
+			if (const auto tint = animation->find("actionTint"); tint != animation->end())
+				clips.actionTint = ReadVec4(*tint);
+		}
 	}
 
 }

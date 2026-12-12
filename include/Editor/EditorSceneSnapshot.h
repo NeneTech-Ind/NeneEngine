@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/CameraControllerComponent.h"
 #include "ECS/Components/ColliderComponent.h"
@@ -50,7 +51,7 @@ namespace NeneEngine
 		                 ComponentStore<ECS::ColliderComponent>, ComponentStore<ECS::RigidbodyComponent>,
 		                 ComponentStore<ECS::ContactStateComponent>, ComponentStore<ECS::MovementComponent>,
 		                 ComponentStore<ECS::PlayerControllerComponent>, ComponentStore<ECS::PrimitiveControlComponent>,
-		                 ComponentStore<ECS::ScriptComponent>>;
+		                 ComponentStore<ECS::ScriptComponent>, ComponentStore<ECS::AnimationSceneClipsComponent>>;
 
 		[[nodiscard]] bool WasCaptured(ECS::Entity entity) const;
 

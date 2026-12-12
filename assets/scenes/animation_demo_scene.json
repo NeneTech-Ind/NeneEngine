@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "components": {
+        "Tag": { "name": "MainCamera" },
+        "Transform": {
+          "position": { "x": 0.0, "y": 2.6, "z": 8.0 },
+          "rotation": { "x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0 },
+          "scale": { "x": 1.0, "y": 1.0, "z": 1.0 }
+        },
+        "CameraComponent": {
+          "forward": { "x": 0.0, "y": -0.25, "z": -1.0 },
+          "fovDegrees": 50.0,
+          "nearPlane": 0.1,
+          "farPlane": 100.0,
+          "aspectRatio": 1.7777778,
+          "isPrimary": true
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Tag": { "name": "Platform" },
+        "Transform": {
+          "position": { "x": 0.0, "y": -0.1, "z": 0.0 },
+          "rotation": { "x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0 },
+          "scale": { "x": 8.0, "y": 0.2, "z": 6.0 }
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": { "tint": { "x": 0.24, "y": 0.36, "z": 0.43, "w": 1.0 } }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Tag": { "name": "AnimationCharacter" },
+        "Transform": {
+          "position": { "x": 0.0, "y": 0.0, "z": 0.0 },
+          "rotation": { "x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0 },
+          "scale": { "x": 1.0, "y": 1.0, "z": 1.0 }
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "meshPath": "assets/models/momosuzu_nene_posed/momosuzu_nene.gltf",
+          "material": {
+            "tint": { "x": 1.0, "y": 1.0, "z": 1.0, "w": 1.0 },
+            "texturePath": "assets/models/momosuzu_nene_posed/momosuzu_nene_posed_base_color.png",
+            "shaderPath": "assets/engine/shaders/textured_mesh.shader"
+          }
+        },
+        "PlayerControllerComponent": { "moveSpeed": 2.0, "jumpSpeed": 0.0 },
+        "RigidbodyComponent": { "useGravity": false, "freezeRotation": true },
+        "ColliderComponent": {
+          "type": "Box",
+          "halfExtents": { "x": 0.5, "y": 0.9, "z": 0.5 },
+          "offset": { "x": 0.0, "y": 0.95, "z": 0.0 }
+        },
+        "AnimationSceneClipsComponent": {
+          "modelPath": "assets/models/momosuzu_nene_posed/momosuzu_nene.gltf",
+          "idle": "Idle",
+          "move": "Move",
+          "action": "Action",
+          "actionTint": { "x": 1.0, "y": 0.35, "z": 0.25, "w": 1.0 },
+          "liveControls": true
+        }
+      }
+    }
+  ]
+}

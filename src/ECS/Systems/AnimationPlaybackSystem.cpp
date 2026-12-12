@@ -2,21 +2,97 @@
 
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 
+#include "Core/PathResolver.h"
+#include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
+#include "ECS/Components/AnimationSceneClipsComponent.h"
+#include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/World.h"
+#include "Graphics/Loaders/AnimatedModelLoader.h"
 
 namespace NeneEngine::ECS
 {
+	namespace
+	{
+		void UpdateActionTint(MeshRendererComponent& renderer, std::optional<glm::vec4>& previousTint,
+		                      const std::optional<glm::vec4>& actionTint)
+		{
+			if (actionTint && !previousTint)
+			{
+				previousTint = renderer.tint;
+				renderer.tint = *actionTint;
+			}
+			else if (!actionTint && previousTint)
+			{
+				renderer.tint = *previousTint;
+				previousTint.reset();
+			}
+		}
+	}
 
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
-		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([deltaTime](AnimationPlaybackComponent& playback) { playback.Update(deltaTime); });
+		auto& registry = world.GetRegistry();
+		auto view = registry.view<AnimationPlaybackComponent>();
+		for (auto [entity, playback] : view.each())
+		{
+			const auto previousState = playback.GetState();
+			playback.Update(deltaTime);
+			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
+			if (!clips) continue;
+			const auto state = playback.GetState();
+			if (clips->liveControls && state && state != previousState)
+			{
+				constexpr const char* stateNames[] = {"Idle", "Move", "Action"};
+				NENE_LOG_INFO("Animation state: {}", stateNames[static_cast<unsigned>(*state)]);
+			}
+			if (!clips->actionTint) continue;
+			if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
+			{
+				const bool inAction = state == AnimationPlaybackComponent::State::Action;
+				UpdateActionTint(*renderer, playback.m_tintBeforeAction, inAction ? clips->actionTint : std::nullopt);
+			}
+		}
+	}
+
+	void AnimationPlaybackSystem::OnPlayStarted(World& world)
+	{
+		auto& registry = world.GetRegistry();
+		auto view = registry.view<const AnimationSceneClipsComponent>();
+		for (const auto entity : view)
+		{
+			const auto& clips = view.get<const AnimationSceneClipsComponent>(entity);
+			const auto path = ResolveFromExecutionRoots(PathFromUtf8(clips.modelPath));
+			if (path.empty())
+			{
+				NENE_LOG_ERROR("Animation model was not found: '{}'", clips.modelPath);
+				continue;
+			}
+
+			const auto model = ResourceManager::GetInstance().Load<ImportedAnimatedModel>(GenericPathToUtf8(path));
+			if (!model) continue;
+
+			const auto findClip = [&model](const std::string& name)
+			{
+				const auto* clip = model->GetData().FindClip(name);
+				if (!clip) return eastl::shared_ptr<const AnimationClip>{};
+				return eastl::shared_ptr<const AnimationClip>(model, clip);
+			};
+			AnimationPlaybackComponent playback;
+			if (playback.ConfigureStateClips({findClip(clips.idle), findClip(clips.move), findClip(clips.action)}))
+				registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
+			else
+				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,
+				               clips.action, clips.modelPath);
+		}
 	}
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)
 	{
 		ResetPlayback(world);
+		auto& registry = world.GetRegistry();
+		for (const auto entity : registry.view<const AnimationSceneClipsComponent>())
+			registry.remove<AnimationPlaybackComponent>(entity);
 	}
 
 	void AnimationPlaybackSystem::OnSceneRestored(World& world)
@@ -26,8 +102,17 @@ namespace NeneEngine::ECS
 
 	void AnimationPlaybackSystem::ResetPlayback(World& world)
 	{
-		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([](AnimationPlaybackComponent& playback) { playback.Reset(); });
+		auto& registry = world.GetRegistry();
+		auto view = registry.view<AnimationPlaybackComponent>();
+		for (auto [entity, playback] : view.each())
+		{
+			if (playback.m_tintBeforeAction)
+			{
+				if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
+					UpdateActionTint(*renderer, playback.m_tintBeforeAction, std::nullopt);
+			}
+			playback.Reset();
+		}
 	}
 
 } // namespace NeneEngine::ECS

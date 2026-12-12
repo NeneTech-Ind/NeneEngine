@@ -6,6 +6,7 @@
 #include "Graphics/Runtime/ClipPlayer.h"
 
 #include <EASTL/shared_ptr.h>
+#include <glm/vec4.hpp>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -33,6 +34,7 @@ namespace NeneEngine::ECS
 
 		[[nodiscard]] bool ConfigureStateClips(StateClips clips);
 		void SetMoving(bool moving) noexcept { m_moving = moving; }
+		bool ToggleMovementTransition() noexcept;
 		void RequestAction() noexcept { m_actionRequested = true; }
 		[[nodiscard]] std::optional<State> GetState() const noexcept { return m_state; }
 
@@ -56,7 +58,9 @@ namespace NeneEngine::ECS
 		std::vector<ozz::math::SoaTransform> m_localPose;
 		StateClips m_stateClips;
 		std::optional<State> m_state;
+		std::optional<glm::vec4> m_tintBeforeAction;
 		bool m_moving = false;
+		bool m_movementTransitionEnabled = true;
 		bool m_actionRequested = false;
 	};
 
