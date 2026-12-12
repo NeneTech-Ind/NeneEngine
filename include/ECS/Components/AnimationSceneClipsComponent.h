@@ -14,6 +14,7 @@ namespace NeneEngine::ECS
 		std::string move;
 		std::string action;
 		std::optional<glm::vec4> actionTint;
+		bool liveControls = false;
 	};
 
 } // namespace NeneEngine::ECS

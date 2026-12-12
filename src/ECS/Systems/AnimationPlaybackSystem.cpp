@@ -36,12 +36,20 @@ namespace NeneEngine::ECS
 		auto view = registry.view<AnimationPlaybackComponent>();
 		for (auto [entity, playback] : view.each())
 		{
+			const auto previousState = playback.GetState();
 			playback.Update(deltaTime);
 			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
-			if (!clips || !clips->actionTint) continue;
+			if (!clips) continue;
+			const auto state = playback.GetState();
+			if (clips->liveControls && state && state != previousState)
+			{
+				constexpr const char* stateNames[] = {"Idle", "Move", "Action"};
+				NENE_LOG_INFO("Animation state: {}", stateNames[static_cast<unsigned>(*state)]);
+			}
+			if (!clips->actionTint) continue;
 			if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
 			{
-				const bool inAction = playback.GetState() == AnimationPlaybackComponent::State::Action;
+				const bool inAction = state == AnimationPlaybackComponent::State::Action;
 				UpdateActionTint(*renderer, playback.m_tintBeforeAction, inAction ? clips->actionTint : std::nullopt);
 			}
 		}

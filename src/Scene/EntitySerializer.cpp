@@ -560,6 +560,7 @@ namespace NeneEngine
 			animation = {
 			    {"modelPath", clips->modelPath}, {"idle", clips->idle}, {"move", clips->move}, {"action", clips->action}};
 			if (clips->actionTint) animation["actionTint"] = ToJson(*clips->actionTint);
+			if (clips->liveControls) animation["liveControls"] = true;
 		}
 		return entityJson;
 	}
@@ -629,6 +630,7 @@ namespace NeneEngine
 			clips.idle = animation->at("idle").get<std::string>();
 			clips.move = animation->at("move").get<std::string>();
 			clips.action = animation->at("action").get<std::string>();
+			clips.liveControls = animation->value("liveControls", false);
 			if (const auto tint = animation->find("actionTint"); tint != animation->end())
 				clips.actionTint = ReadVec4(*tint);
 		}

@@ -318,6 +318,9 @@ namespace
 		InputManager input(&device);
 		input.BindAction(std::string(InputActions::PlayerMoveRight), KeyCode::Right);
 		input.BindAction(std::string(InputActions::PlayerAction), KeyCode::F);
+		input.BindAction(std::string(InputActions::AnimationToggleMovementTransition), KeyCode::G);
+		input.BindAction(std::string(InputActions::AnimationSlowPlayback), KeyCode::D1);
+		input.BindAction(std::string(InputActions::AnimationFastPlayback), KeyCode::D2);
 		JobSystem jobs;
 		jobs.Initialize(1);
 		World world;
@@ -343,7 +346,8 @@ namespace
 			world.NotifyPlayStarted();
 			const auto* playback = world.GetRegistry().try_get<AnimationPlaybackComponent>(character);
 			Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
-			           playback->player.GetTimeSeconds() == 0.0 && !playback->GetLocalPose().empty(),
+			           playback->player.GetTimeSeconds() == 0.0 && playback->player.GetSpeed() == 1.0 &&
+			           !playback->GetLocalPose().empty(),
 			       "Expected a sampled Idle pose at time zero on entering Play");
 			update(0.1f);
 			Expect(playback->player.GetTimeSeconds() > 0.0, "Expected the demo clip to advance");
@@ -359,12 +363,45 @@ namespace
 			Expect(playback->GetState() == AnimationState::Move && transform.position.x > initialX,
 			       "Expected the arrow to move the demo character and enter Move");
 
+			if (session == 0)
+			{
+				const float beforeToggleX = transform.position.x;
+				device.NotifyKeyDown(KeyCode::G);
+				update(0.1f);
+				Expect(playback->GetState() == AnimationState::Idle && transform.position.x > beforeToggleX,
+				       "Disabling the transition should keep movement but return playback to Idle");
+				update(0.1f);
+				Expect(playback->GetState() == AnimationState::Idle, "Holding G must not toggle again");
+				device.NotifyKeyUp(KeyCode::G);
+				device.NotifyKeyDown(KeyCode::G);
+				update(0.1f);
+				device.NotifyKeyUp(KeyCode::G);
+				Expect(playback->GetState() == AnimationState::Move, "Re-enabling the transition should resume Move");
+			}
+
 			const float beforeActionX = transform.position.x;
 			device.NotifyKeyDown(KeyCode::F);
 			update(0.1f);
 			Expect(playback->GetState() == AnimationState::Action && transform.position.x > beforeActionX &&
 			           actionTint && renderer.tint == *actionTint,
 			       "Expected F to tint the character without interrupting movement");
+
+			if (session == 0)
+			{
+				update(0.1f);
+				const double beforeSlow = playback->player.GetTimeSeconds();
+				device.NotifyKeyDown(KeyCode::D1);
+				update(0.1f);
+				Expect(playback->player.GetSpeed() == 0.5 &&
+				           std::abs(playback->player.GetTimeSeconds() - beforeSlow - 0.05) < 1e-6,
+				       "1 should slow the current Action without restarting it");
+				const double beforeFast = playback->player.GetTimeSeconds();
+				device.NotifyKeyDown(KeyCode::D2);
+				update(0.1f);
+				Expect(playback->player.GetSpeed() == 2.0 &&
+				           std::abs(playback->player.GetTimeSeconds() - beforeFast - 0.2) < 1e-6,
+				       "2 should speed up the current Action without restarting it");
+			}
 
 			if (session == 1) device.NotifyKeyUp(KeyCode::Right);
 			update(1.0f);
@@ -373,8 +410,13 @@ namespace
 			       "Expected Action to restore the tint and return to the state matching movement");
 			if (session == 0)
 			{
+				Expect(playback->player.GetSpeed() == 2.0, "The next clip should keep the playback speed");
 				update(0.1f);
 				Expect(playback->GetState() == AnimationState::Move, "Holding F must not trigger another Action");
+				device.NotifyKeyDown(KeyCode::G);
+				update(0.1f);
+				Expect(playback->GetState() == AnimationState::Idle,
+				       "Leave the transition disabled to verify the next Play session resets it");
 			}
 			device.ResetState();
 

@@ -56,6 +56,12 @@ namespace NeneEngine::ECS
 		return true;
 	}
 
+	bool AnimationPlaybackComponent::ToggleMovementTransition() noexcept
+	{
+		m_movementTransitionEnabled = !m_movementTransitionEnabled;
+		return m_movementTransitionEnabled;
+	}
+
 	void AnimationPlaybackComponent::Update(float deltaTime)
 	{
 		if (m_stateClips.idle && !m_state) (void)EnterState(State::Idle);
@@ -65,9 +71,10 @@ namespace NeneEngine::ECS
 		if (m_state)
 		{
 			const bool finished = player.GetState() == ClipPlayer::State::Finished;
+			const bool moving = m_moving && m_movementTransitionEnabled;
 			for (const auto& transition : kTransitions)
 			{
-				if (transition.from != m_state || !transition.matches(m_moving, actionRequested, finished)) continue;
+				if (transition.from != m_state || !transition.matches(moving, actionRequested, finished)) continue;
 				if (EnterState(transition.to)) return;
 				break;
 			}
@@ -104,6 +111,7 @@ namespace NeneEngine::ECS
 		m_state.reset();
 		m_tintBeforeAction.reset();
 		m_moving = false;
+		m_movementTransitionEnabled = true;
 		m_actionRequested = false;
 		player = ClipPlayer{};
 		if (m_samplingContext) m_samplingContext->Invalidate();

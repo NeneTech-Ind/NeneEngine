@@ -67,7 +67,8 @@
           "idle": "Idle",
           "move": "Move",
           "action": "Action",
-          "actionTint": { "x": 1.0, "y": 0.35, "z": 0.25, "w": 1.0 }
+          "actionTint": { "x": 1.0, "y": 0.35, "z": 0.25, "w": 1.0 },
+          "liveControls": true
         }
       }
     }
