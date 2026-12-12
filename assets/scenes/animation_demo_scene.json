@@ -55,11 +55,19 @@
             "shaderPath": "assets/engine/shaders/textured_mesh.shader"
           }
         },
+        "PlayerControllerComponent": { "moveSpeed": 2.0, "jumpSpeed": 0.0 },
+        "RigidbodyComponent": { "useGravity": false, "freezeRotation": true },
+        "ColliderComponent": {
+          "type": "Box",
+          "halfExtents": { "x": 0.5, "y": 0.9, "z": 0.5 },
+          "offset": { "x": 0.0, "y": 0.95, "z": 0.0 }
+        },
         "AnimationSceneClipsComponent": {
           "modelPath": "assets/models/momosuzu_nene_posed/momosuzu_nene.gltf",
           "idle": "Idle",
           "move": "Move",
-          "action": "Action"
+          "action": "Action",
+          "actionTint": { "x": 1.0, "y": 0.35, "z": 0.25, "w": 1.0 }
         }
       }
     }

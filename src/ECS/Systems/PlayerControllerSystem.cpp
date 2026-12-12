@@ -2,6 +2,7 @@
 
 #include "ECS/Systems/PlayerControllerSystem.h"
 
+#include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/ContactStateComponent.h"
 #include "ECS/Components/PlayerControllerComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
@@ -24,6 +25,7 @@ namespace NeneEngine::ECS
 		if (glm::dot(direction, direction) > 0.0f) direction = glm::normalize(direction);
 
 		const bool jumpPressed = m_input.IsActionPressed(InputActions::PlayerJump);
+		const bool actionPressed = m_input.IsActionPressed(InputActions::PlayerAction);
 
 		auto view = world.GetRegistry().view<const PlayerControllerComponent, RigidbodyComponent>();
 		for (auto [entity, controller, rigidbody] : view.each())
@@ -31,6 +33,12 @@ namespace NeneEngine::ECS
 			// Horizontal velocity is fully player-driven; vertical velocity stays under gravity's control.
 			rigidbody.velocity.x = direction.x * controller.moveSpeed;
 			rigidbody.velocity.z = direction.z * controller.moveSpeed;
+
+			if (auto* playback = world.GetComponent<AnimationPlaybackComponent>(entity))
+			{
+				playback->SetMoving(rigidbody.velocity.x != 0.0f || rigidbody.velocity.z != 0.0f);
+				if (actionPressed) playback->RequestAction();
+			}
 
 			const auto* contactState = world.GetComponent<ContactStateComponent>(entity);
 			if (jumpPressed && contactState != nullptr && contactState->isGrounded)

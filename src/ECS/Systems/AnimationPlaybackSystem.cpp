@@ -6,16 +6,45 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
+#include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 
 namespace NeneEngine::ECS
 {
+	namespace
+	{
+		void UpdateActionTint(MeshRendererComponent& renderer, std::optional<glm::vec4>& previousTint,
+		                      const std::optional<glm::vec4>& actionTint)
+		{
+			if (actionTint && !previousTint)
+			{
+				previousTint = renderer.tint;
+				renderer.tint = *actionTint;
+			}
+			else if (!actionTint && previousTint)
+			{
+				renderer.tint = *previousTint;
+				previousTint.reset();
+			}
+		}
+	}
 
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
-		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([deltaTime](AnimationPlaybackComponent& playback) { playback.Update(deltaTime); });
+		auto& registry = world.GetRegistry();
+		auto view = registry.view<AnimationPlaybackComponent>();
+		for (auto [entity, playback] : view.each())
+		{
+			playback.Update(deltaTime);
+			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
+			if (!clips || !clips->actionTint) continue;
+			if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
+			{
+				const bool inAction = playback.GetState() == AnimationPlaybackComponent::State::Action;
+				UpdateActionTint(*renderer, playback.m_tintBeforeAction, inAction ? clips->actionTint : std::nullopt);
+			}
+		}
 	}
 
 	void AnimationPlaybackSystem::OnPlayStarted(World& world)
@@ -52,10 +81,10 @@ namespace NeneEngine::ECS
 
 	void AnimationPlaybackSystem::OnPlayStopping(World& world)
 	{
+		ResetPlayback(world);
 		auto& registry = world.GetRegistry();
 		for (const auto entity : registry.view<const AnimationSceneClipsComponent>())
 			registry.remove<AnimationPlaybackComponent>(entity);
-		ResetPlayback(world);
 	}
 
 	void AnimationPlaybackSystem::OnSceneRestored(World& world)
@@ -65,8 +94,17 @@ namespace NeneEngine::ECS
 
 	void AnimationPlaybackSystem::ResetPlayback(World& world)
 	{
-		auto view = world.GetRegistry().view<AnimationPlaybackComponent>();
-		view.each([](AnimationPlaybackComponent& playback) { playback.Reset(); });
+		auto& registry = world.GetRegistry();
+		auto view = registry.view<AnimationPlaybackComponent>();
+		for (auto [entity, playback] : view.each())
+		{
+			if (playback.m_tintBeforeAction)
+			{
+				if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
+					UpdateActionTint(*renderer, playback.m_tintBeforeAction, std::nullopt);
+			}
+			playback.Reset();
+		}
 	}
 
 } // namespace NeneEngine::ECS

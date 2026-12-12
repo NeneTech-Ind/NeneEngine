@@ -102,6 +102,7 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackComponent::Reset()
 	{
 		m_state.reset();
+		m_tintBeforeAction.reset();
 		m_moving = false;
 		m_actionRequested = false;
 		player = ClipPlayer{};

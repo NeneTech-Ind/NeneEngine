@@ -556,8 +556,10 @@ namespace NeneEngine
 		const auto* clips = world.GetRegistry().try_get<ECS::AnimationSceneClipsComponent>(entity);
 		if (clips != nullptr)
 		{
-			entityJson["components"]["AnimationSceneClipsComponent"] = {
+			auto& animation = entityJson["components"]["AnimationSceneClipsComponent"];
+			animation = {
 			    {"modelPath", clips->modelPath}, {"idle", clips->idle}, {"move", clips->move}, {"action", clips->action}};
+			if (clips->actionTint) animation["actionTint"] = ToJson(*clips->actionTint);
 		}
 		return entityJson;
 	}
@@ -627,6 +629,8 @@ namespace NeneEngine
 			clips.idle = animation->at("idle").get<std::string>();
 			clips.move = animation->at("move").get<std::string>();
 			clips.action = animation->at("action").get<std::string>();
+			if (const auto tint = animation->find("actionTint"); tint != animation->end())
+				clips.actionTint = ReadVec4(*tint);
 		}
 	}
 

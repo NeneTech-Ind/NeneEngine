@@ -1,12 +1,21 @@
 // ClipPlaybackTests.cpp
 
+#include "Core/JobSystem.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
+#include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/TransformComponent.h"
 #include "ECS/Systems/AnimationPlaybackSystem.h"
+#include "ECS/Systems/PhysicsSystem.h"
+#include "ECS/Systems/PlayerControllerSystem.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Runtime/ClipPlayer.h"
+#include "Input/InputActions.h"
+#include "Input/InputDevice.h"
+#include "Input/InputManager.h"
 #include "Scene/SceneSerializer.h"
 
 #include <EASTL/shared_ptr.h>
@@ -302,13 +311,28 @@ namespace
 	{
 		using namespace NeneEngine;
 		using namespace NeneEngine::ECS;
+		using AnimationState = AnimationPlaybackComponent::State;
 		ResourceManager::GetInstance().RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
 
+		InputDevice device;
+		InputManager input(&device);
+		input.BindAction(std::string(InputActions::PlayerMoveRight), KeyCode::Right);
+		input.BindAction(std::string(InputActions::PlayerAction), KeyCode::F);
+		JobSystem jobs;
+		jobs.Initialize(1);
 		World world;
+		world.AddSystem(eastl::make_unique<PlayerControllerSystem>(input));
 		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		world.AddSystem(eastl::make_unique<PhysicsSystem>(jobs));
 		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_demo_scene.json");
 		SceneSerializer::Apply(SceneSerializer::Prepare(scene), world);
 		const auto snapshot = SceneSerializer::Serialize(world);
+		const auto update = [&](float seconds)
+		{
+			input.UpdateState();
+			world.Update(seconds);
+			device.EndFrame();
+		};
 
 		for (int session = 0; session < 2; ++session)
 		{
@@ -321,8 +345,38 @@ namespace
 			Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
 			           playback->player.GetTimeSeconds() == 0.0 && !playback->GetLocalPose().empty(),
 			       "Expected a sampled Idle pose at time zero on entering Play");
-			world.Update(0.1f);
+			update(0.1f);
 			Expect(playback->player.GetTimeSeconds() > 0.0, "Expected the demo clip to advance");
+
+			const auto& renderer = world.GetRegistry().get<MeshRendererComponent>(character);
+			const auto& body = world.GetRegistry().get<RigidbodyComponent>(character);
+			const auto& transform = world.GetRegistry().get<TransformComponent>(character);
+			const float initialX = transform.position.x;
+			const auto initialTint = renderer.tint;
+			const auto& actionTint = world.GetRegistry().get<AnimationSceneClipsComponent>(character).actionTint;
+			device.NotifyKeyDown(KeyCode::Right);
+			update(0.1f);
+			Expect(playback->GetState() == AnimationState::Move && transform.position.x > initialX,
+			       "Expected the arrow to move the demo character and enter Move");
+
+			const float beforeActionX = transform.position.x;
+			device.NotifyKeyDown(KeyCode::F);
+			update(0.1f);
+			Expect(playback->GetState() == AnimationState::Action && transform.position.x > beforeActionX &&
+			           actionTint && renderer.tint == *actionTint,
+			       "Expected F to tint the character without interrupting movement");
+
+			if (session == 1) device.NotifyKeyUp(KeyCode::Right);
+			update(1.0f);
+			Expect(playback->GetState() == (session == 0 ? AnimationState::Move : AnimationState::Idle) &&
+			           renderer.tint == initialTint && (body.velocity.x > 0.0f) == (session == 0),
+			       "Expected Action to restore the tint and return to the state matching movement");
+			if (session == 0)
+			{
+				update(0.1f);
+				Expect(playback->GetState() == AnimationState::Move, "Holding F must not trigger another Action");
+			}
+			device.ResetState();
 
 			world.NotifyPlayStopping();
 			Expect(!world.GetRegistry().all_of<AnimationPlaybackComponent>(character),

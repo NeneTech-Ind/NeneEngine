@@ -1,5 +1,7 @@
 #pragma once
 
+#include <glm/vec4.hpp>
+#include <optional>
 #include <string>
 
 namespace NeneEngine::ECS
@@ -11,6 +13,7 @@ namespace NeneEngine::ECS
 		std::string idle;
 		std::string move;
 		std::string action;
+		std::optional<glm::vec4> actionTint;
 	};
 
 } // namespace NeneEngine::ECS

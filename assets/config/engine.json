@@ -29,6 +29,7 @@
       "PlayerMoveBackward": ["Down"],
       "PlayerMoveLeft": ["Left"],
       "PlayerMoveRight": ["Right"],
+      "PlayerAction": ["F"],
       "PlayerJump": ["Enter"],
       "DuelAttack": ["J"],
       "DuelFire": ["K"],

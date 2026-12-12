@@ -312,6 +312,9 @@ add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
 
 add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/tests/animation/ClipPlaybackTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/PlayerControllerSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Input/InputDevice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Input/InputManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Components/AnimationPlaybackComponent.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/AnimationPlaybackSystem.cpp"
