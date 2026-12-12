@@ -17,7 +17,7 @@ namespace NeneEngine
 	std::filesystem::path ResolveAssetPath(const std::string& path)
 	{
 		if (path.empty()) return {};
-		const std::filesystem::path value(path);
+		const auto value = PathFromUtf8(path);
 		if (value.is_absolute()) return value;
 		return ResolveFromExecutionRoots(value, true);
 	}
@@ -25,14 +25,14 @@ namespace NeneEngine
 	std::string PortableAssetPath(const std::filesystem::path& path)
 	{
 		if (path.empty()) return {};
+		const auto absolute = std::filesystem::absolute(path).lexically_normal();
 		const auto root = ResolveFromExecutionRoots("assets");
 		if (!root.empty())
 		{
-			const auto relative =
-			    std::filesystem::absolute(path).lexically_normal().lexically_relative(root.parent_path());
-			if (!relative.empty() && *relative.begin() != "..") return relative.generic_string();
+			const auto relative = absolute.lexically_relative(root.parent_path());
+			if (!relative.empty() && *relative.begin() != "..") return GenericPathToUtf8(relative);
 		}
-		return std::filesystem::absolute(path).lexically_normal().generic_string();
+		return GenericPathToUtf8(absolute);
 	}
 
 	namespace
@@ -40,7 +40,8 @@ namespace NeneEngine
 		std::string AssetPath(const std::string& path)
 		{
 			const auto resolved = ResolveAssetPath(path);
-			return (resolved.empty() ? std::filesystem::absolute(path) : resolved).lexically_normal().generic_string();
+			return GenericPathToUtf8(
+			    (resolved.empty() ? std::filesystem::absolute(PathFromUtf8(path)) : resolved).lexically_normal());
 		}
 
 		std::string CacheKey(const std::string& path, const IRenderAdapter& renderer)

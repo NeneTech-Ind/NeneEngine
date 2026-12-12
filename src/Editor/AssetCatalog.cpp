@@ -5,7 +5,8 @@
 #include "Core/PathResolver.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
 #include <cctype>
 
 namespace NeneEngine
@@ -37,8 +38,8 @@ namespace NeneEngine
 					}
 				}
 				if (!entry.is_regular_file()) continue;
-				std::string extension = entry.path().extension().string();
-				std::transform(extension.begin(), extension.end(), extension.begin(),
+				std::string extension = GenericPathToUtf8(entry.path().extension());
+				eastl::transform(extension.begin(), extension.end(), extension.begin(),
 				               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 				AssetKind kind;
 				if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb" ||
@@ -61,7 +62,7 @@ namespace NeneEngine
 					continue;
 				m_entries.push_back({PortableAssetPath(entry.path()), kind});
 			}
-			std::sort(m_entries.begin(), m_entries.end(), [](const auto& a, const auto& b) { return a.path < b.path; });
+			eastl::sort(m_entries.begin(), m_entries.end(), [](const auto& a, const auto& b) { return a.path < b.path; });
 		}
 		catch (const std::exception& e)
 		{

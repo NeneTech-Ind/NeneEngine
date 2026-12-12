@@ -1,6 +1,7 @@
 #include "Scene/Instantiation/ModelInstanceConfig.h"
 
 #include "Core/NeneLogger.h"
+#include "Core/PathResolver.h"
 
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -64,7 +65,7 @@ namespace NeneEngine
 					overrideConfig.scaleMultiplier =
 					    ReadVec3OrDefault(overrideValue.value("scaleMultiplier", nlohmann::json::object()),
 					                      overrideConfig.scaleMultiplier);
-					overrideConfig.textureOverride = overrideValue.value("textureOverride", "");
+					overrideConfig.textureOverride = PathFromUtf8(overrideValue.value("textureOverride", ""));
 
 					if (!overrideConfig.nameContains.empty()) config.partOverrides.push_back(std::move(overrideConfig));
 				}

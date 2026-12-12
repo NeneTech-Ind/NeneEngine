@@ -153,10 +153,7 @@ Inside `on_start`, use `Ctrl+Space` after `self.` to look for `speed`, then hove
 
 <img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_surprise.png">
 
-Build NeneEngine in x64 Debug, then open the repository root in VS Code.
-Install [OneLuaPro Local Lua Debugger](https://marketplace.visualstudio.com/items?itemName=OneLuaPro.oneluapro-local-lua-debugger)
-for Lua 5.5. If you have `tomblind.local-lua-debugger-vscode` installed, disable
-it for this workspace so OneLuaPro handles the `lua-local` launch profile.
+Build NeneEngine in x64 Debug, then open the repository root in VS Code. Install [OneLuaPro Local Lua Debugger](https://marketplace.visualstudio.com/items?itemName=OneLuaPro.oneluapro-local-lua-debugger) for Lua 5.5. If you have `tomblind.local-lua-debugger-vscode` installed, disable it for this workspace so OneLuaPro handles the `lua-local` launch profile.
 
 Set a breakpoint on an executable line in a Lua behaviour callback. In
 **Run and Debug**, select **NeneEngine: Debug Lua** and press `F5`. Open your
@@ -186,7 +183,15 @@ The editor saves the theme to `%LOCALAPPDATA%/NeneEngine/editor_theme.json` and 
 
 <img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_salute.png">
 
+Only developers who have been granted access to this repository can currently create new branches. Pull requests are temporarily unavailable.
+
 Read the [Git conventions](docs/conventions/git-convention.md) and [naming conventions](docs/conventions/naming-convention.md) before opening a branch.
+
+## AI-assisted development
+
+We use AI tools to draft and revise code, investigate bugs, and write documentation. Project maintainers review AI-assisted changes before merging.
+
+We also use AI to generate mascot illustrations for stickers and banners, based on the project's original mascot design.
 
 ## Authors
 

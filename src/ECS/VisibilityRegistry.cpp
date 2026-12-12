@@ -4,7 +4,7 @@
 
 #include "Core/JobSystem.h"
 
-#include <array>
+#include <EASTL/array.h>
 #include <cmath>
 #include <cstdint>
 #include <glm/common.hpp>
@@ -17,15 +17,15 @@ namespace NeneEngine::ECS
 	{
 		constexpr float kFrustumBoundaryTolerance = 0.0001f;
 		constexpr uint32_t kMinVisibilityJobRange = 256;
-		using FrustumPlanes = std::array<glm::vec4, 5>;
+		using FrustumPlanes = eastl::array<glm::vec4, 5>;
 
 		struct VisibilityCandidate
 		{
 			Entity entity;
-			std::optional<WorldAabb> bounds;
+			eastl::optional<WorldAabb> bounds;
 		};
 
-		std::optional<WorldAabb> TransformBounds(const LocalAabb& local, const glm::mat4& worldMatrix)
+		eastl::optional<WorldAabb> TransformBounds(const LocalAabb& local, const glm::mat4& worldMatrix)
 		{
 			constexpr float infinity = std::numeric_limits<float>::infinity();
 			WorldAabb world{glm::vec3(infinity), glm::vec3(-infinity)};
@@ -35,7 +35,7 @@ namespace NeneEngine::ECS
 				                       (cornerIndex & 2) ? local.max.y : local.min.y,
 				                       (cornerIndex & 4) ? local.max.z : local.min.z, 1.0f};
 				const glm::vec3 position{worldMatrix * corner};
-				if (glm::any(glm::isnan(position)) || glm::any(glm::isinf(position))) return std::nullopt;
+				if (glm::any(glm::isnan(position)) || glm::any(glm::isinf(position))) return eastl::nullopt;
 				world.min = glm::min(world.min, position);
 				world.max = glm::max(world.max, position);
 			}
@@ -77,14 +77,14 @@ namespace NeneEngine::ECS
 			return closestDepth - camera.farPlane <= kFrustumBoundaryTolerance;
 		}
 
-		double GetSquaredDistanceLimit(std::optional<float> maxDistance)
+		double GetSquaredDistanceLimit(eastl::optional<float> maxDistance)
 		{
 			if (!maxDistance || *maxDistance <= 0.0f || !std::isfinite(*maxDistance)) return 0.0;
 			const double distance = *maxDistance;
 			return distance * distance;
 		}
 
-		bool IsVisible(const std::optional<WorldAabb>& bounds, const FrustumPlanes& planes, const VisibilityCamera& camera,
+		bool IsVisible(const eastl::optional<WorldAabb>& bounds, const FrustumPlanes& planes, const VisibilityCamera& camera,
 		               double squaredDistanceLimit)
 		{
 			if (!bounds) return true;
@@ -97,13 +97,13 @@ namespace NeneEngine::ECS
 		}
 	} // namespace
 
-	bool VisibilityRegistry::Register(Entity entity, std::optional<WorldAabb> bounds)
+	bool VisibilityRegistry::Register(Entity entity, eastl::optional<WorldAabb> bounds)
 	{
 		if (entity == NullEntity) return false;
 		return m_boundsByEntity.insert({entity, bounds}).second;
 	}
 
-	bool VisibilityRegistry::UpdateBounds(Entity entity, std::optional<WorldAabb> bounds)
+	bool VisibilityRegistry::UpdateBounds(Entity entity, eastl::optional<WorldAabb> bounds)
 	{
 		const auto entry = m_boundsByEntity.find(entity);
 		if (entry == m_boundsByEntity.end()) return false;
@@ -111,10 +111,10 @@ namespace NeneEngine::ECS
 		return true;
 	}
 
-	bool VisibilityRegistry::UpdateGeometryBounds(Entity entity, const std::optional<LocalAabb>& localBounds,
+	bool VisibilityRegistry::UpdateGeometryBounds(Entity entity, const eastl::optional<LocalAabb>& localBounds,
 	                                              const glm::mat4& worldMatrix)
 	{
-		return UpdateBounds(entity, localBounds ? TransformBounds(*localBounds, worldMatrix) : std::nullopt);
+		return UpdateBounds(entity, localBounds ? TransformBounds(*localBounds, worldMatrix) : eastl::nullopt);
 	}
 
 	bool VisibilityRegistry::Remove(Entity entity)
@@ -128,7 +128,7 @@ namespace NeneEngine::ECS
 	}
 
 	void VisibilityRegistry::QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities,
-	                                      std::optional<float> maxDistance) const
+	                                      eastl::optional<float> maxDistance) const
 	{
 		visibleEntities.clear();
 		const FrustumPlanes planes = ExtractFrustumPlanes(camera.viewProjection);
@@ -140,7 +140,7 @@ namespace NeneEngine::ECS
 	}
 
 	void VisibilityRegistry::QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities,
-	                                      JobSystem& jobs, std::optional<float> maxDistance) const
+	                                      JobSystem& jobs, eastl::optional<float> maxDistance) const
 	{
 		if (m_boundsByEntity.size() <= kMinVisibilityJobRange || jobs.GetComputeWorkerCount() == 0)
 		{
@@ -176,7 +176,7 @@ namespace NeneEngine::ECS
 		}
 	}
 
-	const std::optional<WorldAabb>* VisibilityRegistry::FindBounds(Entity entity) const
+	const eastl::optional<WorldAabb>* VisibilityRegistry::FindBounds(Entity entity) const
 	{
 		const auto entry = m_boundsByEntity.find(entity);
 		return entry != m_boundsByEntity.end() ? &entry->second : nullptr;

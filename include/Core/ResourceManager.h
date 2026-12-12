@@ -5,6 +5,7 @@
 #include "Core/CachedResource.h"
 #include "Core/EASTLStdHash.h"
 #include "Core/NeneLogger.h"
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
 #include <EASTL/any.h>
@@ -12,7 +13,6 @@
 #include <EASTL/shared_ptr.h>
 #include <EASTL/unordered_map.h>
 #include <filesystem>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <typeindex>
@@ -40,17 +40,17 @@ namespace NeneEngine
 		{
 			NENE_PROFILE_SCOPE("Resource Load");
 			NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-			const auto key = std::filesystem::absolute(path).lexically_normal().generic_string();
+			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
 
 			LoaderFn<T> loader;
-			std::shared_ptr<std::mutex> resourceMutex;
+			eastl::shared_ptr<std::mutex> resourceMutex;
 			{
 				std::scoped_lock lock(m_mutex);
 				auto& cache = GetOrCreateCache<T>();
 				if (const auto cached = cache.find(key); cached != cache.end()) return cached->second;
 				if (const auto* registered = GetLoader<T>()) loader = *registered;
 				auto& entry = m_loadMutexes[std::string(typeid(T).name()) + ":" + key];
-				if (!entry) entry = std::make_shared<std::mutex>();
+				if (!entry) entry = eastl::make_shared<std::mutex>();
 				resourceMutex = entry;
 			}
 			if (!loader)
@@ -90,8 +90,9 @@ namespace NeneEngine
 
 		template <typename T> void Invalidate(const std::string& path)
 		{
+			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
 			std::scoped_lock lock(m_mutex);
-			GetOrCreateCache<T>().erase(std::filesystem::absolute(path).lexically_normal().generic_string());
+			GetOrCreateCache<T>().erase(key);
 		}
 
 	  private:
@@ -117,7 +118,7 @@ namespace NeneEngine
 		}
 
 		std::mutex m_mutex;
-		eastl::unordered_map<std::string, std::shared_ptr<std::mutex>> m_loadMutexes;
+		eastl::unordered_map<std::string, eastl::shared_ptr<std::mutex>> m_loadMutexes;
 		// Type-erased registries keep the public API templated while storing one typed loader/cache per resource type.
 		eastl::unordered_map<std::type_index, eastl::any> m_loaders;
 		eastl::unordered_map<std::type_index, eastl::any> m_resourceCaches;

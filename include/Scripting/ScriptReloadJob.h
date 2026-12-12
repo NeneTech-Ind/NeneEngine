@@ -1,11 +1,13 @@
 #pragma once
 
+#include "Core/EASTLStdHash.h"
+
 #include <EASTL/optional.h>
+#include <EASTL/unordered_map.h>
+#include <EASTL/vector.h>
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <vector>
 
 namespace NeneEngine
 {
@@ -14,14 +16,14 @@ namespace NeneEngine
 	struct ScriptReloadOptions
 	{
 		bool forceAll = false;
-		std::vector<std::filesystem::path> targets;
+		eastl::vector<std::filesystem::path> targets;
 	};
 
 	struct TrackedScriptSource
 	{
 		std::filesystem::path path;
 		ScriptWriteTime lastAttemptedWriteTime;
-		std::vector<std::string> modules;
+		eastl::vector<std::string> modules;
 	};
 
 	struct TrackedScriptModule
@@ -36,22 +38,22 @@ namespace NeneEngine
 		std::filesystem::path scriptsRoot;
 		std::string moduleSearchPath;
 		ScriptReloadOptions options;
-		std::vector<TrackedScriptSource> scripts;
-		std::unordered_map<std::string, TrackedScriptModule> modules;
+		eastl::vector<TrackedScriptSource> scripts;
+		eastl::unordered_map<std::string, TrackedScriptModule> modules;
 	};
 
 	struct PreparedScriptChunk
 	{
 		std::filesystem::path path;
 		ScriptWriteTime writeTime;
-		std::vector<char> bytecode;
+		eastl::vector<char> bytecode;
 		std::string error;
 	};
 
 	struct ScriptReloadResult
 	{
-		std::unordered_map<std::filesystem::path, PreparedScriptChunk> scripts;
-		std::unordered_map<std::string, PreparedScriptChunk> modules;
+		eastl::unordered_map<std::filesystem::path, PreparedScriptChunk, std::hash<std::filesystem::path>> scripts;
+		eastl::unordered_map<std::string, PreparedScriptChunk> modules;
 		bool sourcesChangedDuringRead = false;
 	};
 

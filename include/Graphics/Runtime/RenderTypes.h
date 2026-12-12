@@ -4,12 +4,12 @@
 
 #include "Graphics/Runtime/LocalAabb.h"
 
+#include <EASTL/optional.h>
 #include <EASTL/shared_ptr.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/vector.h>
 #include <compare>
 #include <cstdint>
-#include <optional>
 #include <string>
 
 #include <glm/glm.hpp>
@@ -101,7 +101,7 @@ namespace NeneEngine
 		GPUBufferId indexBufferId{};
 		uint32_t vertexCount = 0;
 		uint32_t indexCount = 0;
-		std::optional<LocalAabb> localBounds{};
+		eastl::optional<LocalAabb> localBounds{};
 
 		constexpr bool IsValid() const noexcept { return meshId.IsValid(); }
 	};

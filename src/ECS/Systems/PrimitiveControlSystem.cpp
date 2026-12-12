@@ -7,7 +7,7 @@
 #include "Input/InputActions.h"
 #include "Input/IInputHandler.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
 #include <glm/common.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <iterator>
@@ -53,11 +53,11 @@ namespace NeneEngine::ECS
 				control.targetRotationRadians += control.rotationStepRadians;
 
 			// Clicks update intent; smoothing makes the visible transform interpolate toward that target.
-			const float scaleAlpha = std::clamp(control.scaleSmoothing * deltaTime, 0.0f, 1.0f);
+			const float scaleAlpha = eastl::clamp(control.scaleSmoothing * deltaTime, 0.0f, 1.0f);
 			transform.scale = glm::mix(transform.scale, control.targetScale, scaleAlpha);
 
 			const glm::quat targetRotation = glm::angleAxis(control.targetRotationRadians, glm::vec3{0.0f, 0.0f, 1.0f});
-			const float rotationAlpha = std::clamp(control.rotationSmoothing * deltaTime, 0.0f, 1.0f);
+			const float rotationAlpha = eastl::clamp(control.rotationSmoothing * deltaTime, 0.0f, 1.0f);
 			transform.rotation = glm::normalize(glm::slerp(transform.rotation, targetRotation, rotationAlpha));
 			if (transform.position != previous.position || transform.rotation != previous.rotation ||
 			    transform.scale != previous.scale)

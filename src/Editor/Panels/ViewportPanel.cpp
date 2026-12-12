@@ -11,8 +11,8 @@
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 
+#include <EASTL/algorithm.h>
 #include <ImGuizmo.h>
-#include <algorithm>
 #include <cmath>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
@@ -73,13 +73,13 @@ namespace NeneEngine
 
 		void ClipDrawCommands(ImDrawList* drawList, int firstCommand, const ImVec2& clipMin, const ImVec2& clipMax)
 		{
-			for (int index = (std::max)(0, firstCommand); index < drawList->CmdBuffer.Size; ++index)
+			for (int index = (eastl::max)(0, firstCommand); index < drawList->CmdBuffer.Size; ++index)
 			{
 				ImVec4& clipRect = drawList->CmdBuffer[index].ClipRect;
-				clipRect.x = (std::max)(clipRect.x, clipMin.x);
-				clipRect.y = (std::max)(clipRect.y, clipMin.y);
-				clipRect.z = (std::min)(clipRect.z, clipMax.x);
-				clipRect.w = (std::min)(clipRect.w, clipMax.y);
+				clipRect.x = (eastl::max)(clipRect.x, clipMin.x);
+				clipRect.y = (eastl::max)(clipRect.y, clipMin.y);
+				clipRect.z = (eastl::min)(clipRect.z, clipMax.x);
+				clipRect.w = (eastl::min)(clipRect.w, clipMax.y);
 			}
 		}
 

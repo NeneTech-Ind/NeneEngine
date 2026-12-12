@@ -13,13 +13,20 @@ Requirements
 - Windows 10 or 11, 64-bit
 - A graphics card with DirectX 12 support
 
-No installation is needed: everything the engine uses is in this folder.
+The runtime ZIP includes the Microsoft Visual C++ runtime DLLs.
 
 
 Run
 ---
 
-Start NeneEngine.exe. The editor opens the demo scene in Edit mode.
+1. Download NeneEngine-@PROJECT_VERSION@-win64.zip from Assets on the
+   GitHub release page.
+2. Extract the entire ZIP into an empty folder. Run NeneEngine.exe from
+   that folder. The editor opens the demo scene in Edit mode.
+3. Press Ctrl+P to enter Play mode. Move the pointer over the viewport,
+   hold the right mouse button, and press W, A, S, or D to check that the
+   camera moves. Press Ctrl+P again to leave Play mode.
+
 A stress scene with ten thousand cubes, assets/scenes/stress_scene.json,
 can be opened from the File menu.
 
@@ -27,6 +34,11 @@ Each run writes a separate nene_engine-<date>-<time>-<timestamp>-<pid>.log
 file in %LOCALAPPDATA%/NeneEngine/logs/.
 At startup, the editor keeps the 20 most recent logs. Older logs that are
 still open are kept until a later startup.
+
+The engine saves crash reports as JSON files in
+%LOCALAPPDATA%\NeneEngine\crash-reports\. If that location is unavailable,
+look in the crash-reports folder next to NeneEngine.exe. When filing an
+issue, attach the report and describe what you did before the crash.
 
 On the first start Windows may ask whether NeneEngine can use the network.
 The engine opens a port only for the Tracy profiler, so access can be denied.

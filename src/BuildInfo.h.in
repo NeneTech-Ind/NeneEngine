@@ -1,0 +1,8 @@
+#pragma once
+
+namespace NeneEngine::BuildInfo
+{
+	inline constexpr char kBuildId[] =
+	    "@PROJECT_VERSION@-" NENEENGINE_BUILD_CONFIGURATION "-@NENEENGINE_GIT_SHORT_SHA@";
+	inline constexpr char kGitSha[] = "@NENEENGINE_GIT_SHA@";
+} // namespace NeneEngine::BuildInfo

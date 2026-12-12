@@ -5,8 +5,8 @@
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 
-#include <algorithm>
-#include <string>
+#include <EASTL/algorithm.h>
+#include <EASTL/string.h>
 
 namespace NeneEngine
 {
@@ -36,7 +36,7 @@ namespace NeneEngine
 
 	bool ComponentHeader(const char* icon, const char* label)
 	{
-		const std::string headerLabel = std::string(icon) + " " + label + "###" + label;
+		const eastl::string headerLabel = eastl::string(icon) + " " + label + "###" + label;
 		return ImGui::CollapsingHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
 	}
 
@@ -71,7 +71,7 @@ namespace NeneEngine
 	void DrawReadOnlyPill(const EditorThemeColorsConfig& colors)
 	{
 		ImGui::SameLine();
-		const float offset = (std::max)(0.0f, ImGui::GetContentRegionAvail().x - CalcStatusPillSize(kReadOnlyLabel).x);
+		const float offset = (eastl::max)(0.0f, ImGui::GetContentRegionAvail().x - CalcStatusPillSize(kReadOnlyLabel).x);
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
 		StatusPill(kReadOnlyLabel, colors.accentPlay, colors.background);
 	}
@@ -109,14 +109,14 @@ namespace NeneEngine
 		{
 			const float aspect = static_cast<float>(mascot.height) / static_cast<float>(mascot.width);
 			const float maxHeight = available.y - textSize.y - style.ItemSpacing.y;
-			const float width = (std::min)(
+			const float width = (eastl::min)(
 			    {ScaledSize(kEmptyStateMascotSize), available.x * kEmptyStateMascotWidthRatio, maxHeight / aspect});
 			if (width >= ScaledSize(kEmptyStateMascotMinSize)) imageSize = ImVec2(width, width * aspect);
 		}
 
 		const bool hasImage = imageSize.x > 0.0f;
 		const float contentHeight = textSize.y + (hasImage ? imageSize.y + style.ItemSpacing.y : 0.0f);
-		ImGui::SetCursorPosY(origin.y + (std::max)(0.0f, (available.y - contentHeight) * 0.5f));
+		ImGui::SetCursorPosY(origin.y + (eastl::max)(0.0f, (available.y - contentHeight) * 0.5f));
 
 		if (hasImage)
 		{
@@ -124,7 +124,7 @@ namespace NeneEngine
 			ImGui::Image(ImTextureRef(static_cast<ImTextureID>(mascot.id)), imageSize);
 		}
 
-		ImGui::SetCursorPosX(origin.x + (std::max)(0.0f, (available.x - textSize.x) * 0.5f));
+		ImGui::SetCursorPosX(origin.x + (eastl::max)(0.0f, (available.x - textSize.x) * 0.5f));
 		ImGui::TextDisabled("%s", hint);
 	}
 
@@ -142,7 +142,7 @@ namespace NeneEngine
 		const float minFieldWidth = ImGui::CalcTextSize("-0000.000").x + style.FramePadding.x * 2.0f;
 		const float inlineFieldWidth = (rowWidth - labelWidth - 3.0f * (chipWidth + spacing)) / 3.0f;
 		const bool stacked = inlineFieldWidth < minFieldWidth;
-		const float fieldWidth = stacked ? (std::max)(1.0f, rowWidth - chipWidth) : inlineFieldWidth;
+		const float fieldWidth = stacked ? (eastl::max)(1.0f, rowWidth - chipWidth) : inlineFieldWidth;
 		if (stacked)
 		{
 			ImGui::PopFont();
@@ -152,7 +152,7 @@ namespace NeneEngine
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 
 		AxisDragResult result;
-		const std::string id = std::string("##") + label;
+		const eastl::string id = eastl::string("##") + label;
 		ImGui::PushID(id.c_str());
 		ImGui::BeginGroup();
 		for (int axis = 0; axis < 3; ++axis)

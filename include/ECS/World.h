@@ -7,16 +7,17 @@
 #include "Systems/ISystem.h"
 #include "VisibilityRegistry.h"
 
+#include <EASTL/array.h>
 #include <EASTL/deque.h>
+#include <EASTL/optional.h>
+#include <EASTL/shared_ptr.h>
 #include <EASTL/span.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
-#include <array>
 #include <cstdint>
 #include <entt/entt.hpp>
-#include <memory>
 #include <string>
 #include <utility>
 
@@ -92,7 +93,7 @@ namespace NeneEngine::ECS
 		const entt::registry& GetRegistry() const { return m_registry; }
 		[[nodiscard]] VisibilityRegistry& GetVisibilityRegistry() { return m_visibilityRegistry; }
 		[[nodiscard]] const VisibilityRegistry& GetVisibilityRegistry() const { return m_visibilityRegistry; }
-		[[nodiscard]] std::weak_ptr<const WorldLifetime> GetLifetime() const { return m_lifetime; }
+		[[nodiscard]] eastl::weak_ptr<const WorldLifetime> GetLifetime() const { return m_lifetime; }
 
 	  private:
 		using EntitySet = eastl::unordered_set<Entity, std::hash<Entity>>;
@@ -108,7 +109,7 @@ namespace NeneEngine::ECS
 		void RefreshVisibilityParent(Entity entity);
 		void CollectVisibilityTransformChanges();
 		void SyncEntityVisibility(Entity entity, VisibilityMatrices& matrices);
-		void UpdateVisibilityBounds(Entity entity, const std::optional<LocalAabb>& localBounds,
+		void UpdateVisibilityBounds(Entity entity, const eastl::optional<LocalAabb>& localBounds,
 		                            VisibilityMatrices& matrices);
 
 		EventBus m_eventBus;
@@ -119,11 +120,11 @@ namespace NeneEngine::ECS
 		EntitySet m_visibilityTransformChanges;
 		eastl::unordered_map<Entity, Entity, std::hash<Entity>> m_visibilityParents;
 		eastl::unordered_map<Entity, EntitySet, std::hash<Entity>> m_visibilityChildren;
-		std::array<entt::scoped_connection, 9> m_visibilityObservers;
+		eastl::array<entt::scoped_connection, 9> m_visibilityObservers;
 		bool m_rebuildVisibility = false;
 		eastl::vector<eastl::unique_ptr<ISystem>> m_systems;
 		eastl::deque<Entity> m_pendingDestruction;
-		std::shared_ptr<WorldLifetime> m_lifetime;
+		eastl::shared_ptr<WorldLifetime> m_lifetime;
 		bool m_playStopRequested = false;
 	};
 

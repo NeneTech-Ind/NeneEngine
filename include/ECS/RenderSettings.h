@@ -5,7 +5,7 @@
 #include "ECS/Entity.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
-#include <array>
+#include <EASTL/array.h>
 #include <cstdint>
 #include <string>
 
@@ -45,7 +45,7 @@ namespace NeneEngine::ECS
 		bool usedJobSystem = false;
 		bool sortingEnabled = false;
 		bool hasCamera = false;
-		std::array<Entity, 8> querySample{};
+		eastl::array<Entity, 8> querySample{};
 		uint32_t querySampleCount = 0;
 	};
 

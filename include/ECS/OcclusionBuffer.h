@@ -1,6 +1,6 @@
 #pragma once
 
-#include <array>
+#include <EASTL/array.h>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 
@@ -34,7 +34,7 @@ namespace NeneEngine::ECS
 		}
 		[[nodiscard]] bool Covers(int size, int x, int y, const TileRect& rect, double nearestDepth) const;
 
-		std::array<double, kHierarchySize> m_depth{};
+		eastl::array<double, kHierarchySize> m_depth{};
 		bool m_hasCoverage = false;
 	};
 }

@@ -1,0 +1,4 @@
+{
+  "buildId": "@NENEENGINE_BUILD_ID@",
+  "sha": "@NENEENGINE_GIT_SHA@"
+}

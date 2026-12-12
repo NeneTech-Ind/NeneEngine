@@ -5,12 +5,12 @@
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/LuaInstructionLimit.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
+#include <EASTL/optional.h>
+#include <EASTL/vector.h>
 #include <sol/sol.hpp>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
-#include <vector>
 
 namespace NeneEngine
 {
@@ -32,7 +32,7 @@ namespace NeneEngine
 		  public:
 			explicit LuaTableSnapshot(const sol::table& root)
 			{
-				std::unordered_set<const void*> visited;
+				eastl::unordered_set<const void*> visited;
 				const auto capture = [&](const sol::table& table)
 				{
 					if (!visited.insert(table.pointer()).second) return;
@@ -69,7 +69,7 @@ namespace NeneEngine
 				sol::table bindings;
 				sol::object metatable;
 			};
-			std::vector<Table> m_tables;
+			eastl::vector<Table> m_tables;
 		};
 
 		int LookupBehaviourField(lua_State* state)
@@ -132,7 +132,7 @@ namespace NeneEngine
 		sol::protected_function invokeCallback;
 		std::string scriptPath;
 		LuaScriptInstance script;
-		std::optional<PreviousBehaviour> previous;
+		eastl::optional<PreviousBehaviour> previous;
 		ECS::Entity entity = ECS::NullEntity;
 		bool started = false;
 		bool destroyed = false;
@@ -142,8 +142,8 @@ namespace NeneEngine
 
 		void SetClass(const sol::table& scriptClass, const ScriptFieldSchema& schema)
 		{
-			if (!std::ranges::any_of(schema, [](const auto& field)
-			    { return std::holds_alternative<ScriptEntityReference>(field.defaultValue); }))
+			if (!eastl::any_of(schema.begin(), schema.end(), [](const auto& field)
+			    { return eastl::holds_alternative<ScriptEntityReference>(field.defaultValue); }))
 			{
 				instance[sol::metatable_key] = scriptClass;
 				return;
@@ -165,7 +165,7 @@ namespace NeneEngine
 			if (entityFields.valid()) entityFields.raw_set(name, sol::lua_nil);
 		}
 
-		void SetField(const ScriptFieldDefinition& definition, const std::map<std::string, ScriptFieldValue>& fields)
+		void SetField(const ScriptFieldDefinition& definition, const eastl::map<std::string, ScriptFieldValue>& fields)
 		{
 			const auto field = fields.find(definition.name);
 			const ScriptFieldValue* value = &definition.defaultValue;
@@ -177,7 +177,7 @@ namespace NeneEngine
 					NENE_LOG_WARN("Script '{}': invalid value for field '{}'; using its default", scriptPath,
 					              definition.name);
 			}
-			if (const auto* reference = std::get_if<ScriptEntityReference>(value))
+			if (const auto* reference = eastl::get_if<ScriptEntityReference>(value))
 			{
 				instance.raw_set(definition.name, sol::lua_nil);
 				if (!entityFields.valid()) entityFields = sol::state_view(instance.lua_state()).create_table();
@@ -186,7 +186,7 @@ namespace NeneEngine
 			}
 
 			if (entityFields.valid()) entityFields.raw_set(definition.name, sol::lua_nil);
-			std::visit([&](const auto& fieldValue)
+			eastl::visit([&](const auto& fieldValue)
 			{
 				if constexpr (!std::is_same_v<std::decay_t<decltype(fieldValue)>, ScriptEntityReference>)
 					instance.raw_set(definition.name, fieldValue);
@@ -229,8 +229,9 @@ namespace NeneEngine
 				faulted = true;
 				return false;
 			}
-			if (previous && std::ranges::all_of(previous->script.moduleLoads->completed,
-			                                    [&](const auto& name) { return modules.completed.contains(name); }))
+			if (previous && eastl::all_of(previous->script.moduleLoads->completed.begin(),
+			                              previous->script.moduleLoads->completed.end(),
+			                              [&](const auto& name) { return modules.completed.contains(name); }))
 			{
 				script.reloadStatus->rejectedBehaviours.erase(entity);
 				if (previous->script.previousModules.valid()) previous->script.previousModules.clear();
@@ -241,8 +242,8 @@ namespace NeneEngine
 	};
 
 	LuaBehaviour::LuaBehaviour(ECS::World& world, ECS::Entity entity, LuaScriptInstance script, std::string_view scriptPath,
-	                           const std::map<std::string, ScriptFieldValue>& fields)
-	    : m_impl(std::make_unique<Impl>(world))
+	                           const eastl::map<std::string, ScriptFieldValue>& fields)
+	    : m_impl(eastl::make_unique<Impl>(world))
 	{
 		m_impl->scriptPath = scriptPath;
 		m_impl->entity = entity;
@@ -265,7 +266,7 @@ namespace NeneEngine
 		return m_impl->started;
 	}
 
-	void LuaBehaviour::Reload(LuaScriptInstance script, const std::map<std::string, ScriptFieldValue>& fields)
+	void LuaBehaviour::Reload(LuaScriptInstance script, const eastl::map<std::string, ScriptFieldValue>& fields)
 	{
 		if (script.previousModules.valid())
 		{
@@ -290,13 +291,15 @@ namespace NeneEngine
 		for (const auto& previous : previousSchema)
 		{
 			if (previous.name != "entity" &&
-			    std::ranges::find(fieldSchema, previous.name, &ScriptFieldDefinition::name) == fieldSchema.end())
+			    eastl::none_of(fieldSchema.begin(), fieldSchema.end(),
+			                   [&](const auto& field) { return field.name == previous.name; }))
 				m_impl->ClearField(previous.name);
 		}
 		for (const auto& definition : fieldSchema)
 		{
 			if (definition.name == "entity") continue;
-			const auto previous = std::ranges::find(previousSchema, definition.name, &ScriptFieldDefinition::name);
+			const auto previous = eastl::find_if(previousSchema.begin(), previousSchema.end(),
+			                                     [&](const auto& field) { return field.name == definition.name; });
 			if (previous == previousSchema.end() || previous->defaultValue != definition.defaultValue ||
 			    previous->minimum != definition.minimum || previous->maximum != definition.maximum ||
 			    previous->options != definition.options)

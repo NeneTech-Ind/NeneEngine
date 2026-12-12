@@ -11,7 +11,8 @@
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
 #include <cmath>
 #include <cstdio>
 #include <format>
@@ -48,7 +49,7 @@ namespace NeneEngine
 		void DrawStatsValue(const EditorContext& context, const char* text)
 		{
 			if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
-			const float offset = (std::max)(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text).x);
+			const float offset = (eastl::max)(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text).x);
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
 			ImGui::TextUnformatted(text);
 			if (context.monospaceFont != nullptr) ImGui::PopFont();
@@ -259,7 +260,7 @@ namespace NeneEngine
 
 		m_frameTimesMs[m_nextSample] = deltaTime * 1000.0f;
 		m_nextSample = (m_nextSample + 1) % kSampleCount;
-		m_sampleCount = (std::min)(m_sampleCount + 1, kSampleCount);
+		m_sampleCount = (eastl::min)(m_sampleCount + 1, kSampleCount);
 	}
 
 	void StatisticsPanel::Draw(EditorContext& context)
@@ -272,7 +273,7 @@ namespace NeneEngine
 
 		const EditorThemeColorsConfig& colors = *context.themeColors;
 		m_sortedFrameTimesMs.assign(m_frameTimesMs.begin(), m_frameTimesMs.begin() + m_sampleCount);
-		std::sort(m_sortedFrameTimesMs.begin(), m_sortedFrameTimesMs.end());
+		eastl::sort(m_sortedFrameTimesMs.begin(), m_sortedFrameTimesMs.end());
 
 		const float averageMs = std::accumulate(m_sortedFrameTimesMs.begin(), m_sortedFrameTimesMs.end(), 0.0f) /
 		                        static_cast<float>(m_sampleCount);
@@ -289,7 +290,7 @@ namespace NeneEngine
 
 		ImGui::PushStyleColor(ImGuiCol_PlotLines, colors.accent);
 		ImGui::PlotLines("##FrameTimes", m_frameTimesMs.data(), static_cast<int>(m_sampleCount),
-		                 static_cast<int>(firstSample), nullptr, 0.0f, (std::max)(maxMs, kMinPlotScaleMs),
+		                 static_cast<int>(firstSample), nullptr, 0.0f, (eastl::max)(maxMs, kMinPlotScaleMs),
 		                 ImVec2(-FLT_MIN, ScaledSize(kPlotHeight)));
 		ImGui::PopStyleColor();
 

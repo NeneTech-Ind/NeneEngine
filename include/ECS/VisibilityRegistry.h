@@ -5,13 +5,13 @@
 #include "ECS/Entity.h"
 #include "Graphics/Runtime/LocalAabb.h"
 
+#include <EASTL/optional.h>
 #include <EASTL/unordered_map.h>
 #include <EASTL/vector.h>
 #include <cstddef>
 #include <functional>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
-#include <optional>
 
 namespace NeneEngine
 {
@@ -44,23 +44,23 @@ namespace NeneEngine::ECS
 	class VisibilityRegistry
 	{
 	  public:
-		[[nodiscard]] bool Register(Entity entity, std::optional<WorldAabb> bounds = std::nullopt);
-		[[nodiscard]] bool UpdateBounds(Entity entity, std::optional<WorldAabb> bounds);
-		[[nodiscard]] bool UpdateGeometryBounds(Entity entity, const std::optional<LocalAabb>& localBounds,
+		[[nodiscard]] bool Register(Entity entity, eastl::optional<WorldAabb> bounds = eastl::nullopt);
+		[[nodiscard]] bool UpdateBounds(Entity entity, eastl::optional<WorldAabb> bounds);
+		[[nodiscard]] bool UpdateGeometryBounds(Entity entity, const eastl::optional<LocalAabb>& localBounds,
 		                                        const glm::mat4& worldMatrix);
 		[[nodiscard]] bool Remove(Entity entity);
 		void Clear();
 
 		void QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities,
-		                  std::optional<float> maxDistance = std::nullopt) const;
+		                  eastl::optional<float> maxDistance = eastl::nullopt) const;
 		void QueryVisible(const VisibilityCamera& camera, eastl::vector<Entity>& visibleEntities, JobSystem& jobs,
-		                  std::optional<float> maxDistance = std::nullopt) const;
+		                  eastl::optional<float> maxDistance = eastl::nullopt) const;
 
-		[[nodiscard]] const std::optional<WorldAabb>* FindBounds(Entity entity) const;
+		[[nodiscard]] const eastl::optional<WorldAabb>* FindBounds(Entity entity) const;
 		[[nodiscard]] std::size_t Size() const { return m_boundsByEntity.size(); }
 
 	  private:
-		eastl::unordered_map<Entity, std::optional<WorldAabb>, std::hash<Entity>> m_boundsByEntity;
+		eastl::unordered_map<Entity, eastl::optional<WorldAabb>, std::hash<Entity>> m_boundsByEntity;
 	};
 
 } // namespace NeneEngine::ECS

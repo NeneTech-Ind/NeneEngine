@@ -6,7 +6,7 @@
 
 namespace NeneEngine
 {
-	std::optional<LocalAabb> GetPrimitiveLocalBounds(PrimitiveType primitive)
+	eastl::optional<LocalAabb> GetPrimitiveLocalBounds(PrimitiveType primitive)
 	{
 		switch (primitive)
 		{
@@ -19,12 +19,12 @@ namespace NeneEngine
 		case PrimitiveType::Cube:
 			return LocalAabb{glm::vec3(-0.4f), glm::vec3(0.4f)};
 		}
-		return std::nullopt;
+		return eastl::nullopt;
 	}
 
-	std::optional<LocalAabb> ComputeLocalBounds(const MeshData& mesh)
+	eastl::optional<LocalAabb> ComputeLocalBounds(const MeshData& mesh)
 	{
-		if (mesh.vertices.empty()) return std::nullopt;
+		if (mesh.vertices.empty()) return eastl::nullopt;
 
 		const glm::vec3& first = mesh.vertices.front().position;
 		LocalAabb bounds{first, first};
@@ -32,7 +32,7 @@ namespace NeneEngine
 		{
 			const glm::vec3& position = vertex.position;
 			if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
-				return std::nullopt;
+				return eastl::nullopt;
 			bounds.min = glm::min(bounds.min, position);
 			bounds.max = glm::max(bounds.max, position);
 		}

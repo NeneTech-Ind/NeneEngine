@@ -2,6 +2,7 @@
 
 #include "Graphics/Loaders/MeshLoader.h"
 
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "Graphics/Runtime/GeometryBounds.h"
 #include "MeshImport.h"
@@ -75,7 +76,7 @@ namespace NeneEngine
 				return {};
 			if (texturePath.length == 0) return {};
 
-			return modelPath.parent_path() / std::filesystem::path{texturePath.C_Str()};
+			return modelPath.parent_path() / PathFromUtf8(texturePath.C_Str());
 		}
 
 		std::string ReadMeshPartName(const aiMesh& mesh, unsigned meshIndex)
@@ -101,11 +102,12 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Mesh Load");
 		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
 
-		if (!std::filesystem::exists(path)) throw std::runtime_error("Mesh file does not exist: " + path);
+		const auto modelPath = PathFromUtf8(path);
+		if (!std::filesystem::exists(modelPath)) throw std::runtime_error("Mesh file does not exist: " + path);
 
 		Assimp::Importer importer;
 		// PreTransformVertices bakes Assimp node transforms into vertices for the current single-mesh draw path.
-		const aiScene* scene = importer.ReadFile(path, kMeshImportFlags);
+		const aiScene* scene = importer.ReadFile(modelPath.string(), kMeshImportFlags);
 
 		if (scene == nullptr || scene->mRootNode == nullptr)
 			throw std::runtime_error("Assimp failed to load mesh '" + path + "': " + importer.GetErrorString());
@@ -127,10 +129,10 @@ namespace NeneEngine
 		return meshData;
 	}
 
-	std::optional<LocalAabb> ImportedModel::GetLocalBounds(int part) const
+	eastl::optional<LocalAabb> ImportedModel::GetLocalBounds(int part) const
 	{
 		if (part < 0) return localBounds;
-		if (static_cast<size_t>(part) >= parts.size()) return std::nullopt;
+		if (static_cast<size_t>(part) >= parts.size()) return eastl::nullopt;
 		return parts[part].localBounds;
 	}
 
@@ -139,11 +141,11 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("Mesh Parts Load");
 		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
 
-		const std::filesystem::path modelPath{path};
+		const auto modelPath = PathFromUtf8(path);
 		if (!std::filesystem::exists(modelPath)) throw std::runtime_error("Mesh file does not exist: " + path);
 
 		Assimp::Importer importer;
-		const aiScene* scene = importer.ReadFile(path, kMeshImportFlags);
+		const aiScene* scene = importer.ReadFile(modelPath.string(), kMeshImportFlags);
 
 		if (scene == nullptr || scene->mRootNode == nullptr)
 			throw std::runtime_error("Assimp failed to load mesh '" + path + "': " + importer.GetErrorString());

@@ -4,6 +4,7 @@
 
 #include "Graphics/Runtime/RenderTypes.h"
 
+#include <EASTL/optional.h>
 #include <EASTL/vector.h>
 #include <filesystem>
 #include <string>
@@ -16,15 +17,15 @@ namespace NeneEngine
 		MeshData data;
 		std::filesystem::path diffuseTexturePath;
 		std::string name;
-		std::optional<LocalAabb> localBounds;
+		eastl::optional<LocalAabb> localBounds;
 	};
 
 	struct ImportedModel
 	{
 		eastl::vector<MeshPart> parts;
-		std::optional<LocalAabb> localBounds;
+		eastl::optional<LocalAabb> localBounds;
 
-		[[nodiscard]] std::optional<LocalAabb> GetLocalBounds(int part) const;
+		[[nodiscard]] eastl::optional<LocalAabb> GetLocalBounds(int part) const;
 	};
 
 	MeshData LoadMeshDataFromFile(const std::string& path);

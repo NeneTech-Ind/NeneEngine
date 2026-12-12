@@ -20,12 +20,12 @@
 #include "Scene/RuntimeLevelLoader.h"
 #include "Scene/SceneSerializer.h"
 #include "Scripting/ScriptEngine.h"
+#include <EASTL/algorithm.h>
 #include <Windows.h>
 #include <commdlg.h>
 
 #include <EASTL/string.h>
 #include <ImGuizmo.h>
-#include <algorithm>
 #include <exception>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -113,7 +113,7 @@ namespace NeneEngine
 		{
 			const ImVec2 workSize = ImGui::GetMainViewport()->WorkSize;
 			const float margin = ImGui::GetStyle().DockingSeparatorSize;
-			return ImVec2((std::max)(1.0f, workSize.x - margin * 2.0f), (std::max)(1.0f, workSize.y - margin * 2.0f));
+			return ImVec2((eastl::max)(1.0f, workSize.x - margin * 2.0f), (eastl::max)(1.0f, workSize.y - margin * 2.0f));
 		}
 
 		std::filesystem::path ChooseSceneFile(bool save, const std::filesystem::path& current)
@@ -385,7 +385,7 @@ namespace NeneEngine
 		m_titleBarInteractiveRects.clear();
 		if (m_window != nullptr && !m_window->IsWindowMaximized())
 		{
-			const float borderThickness = (std::max)(1.0f, ImFloor(m_themeService.GetDpiScale()));
+			const float borderThickness = (eastl::max)(1.0f, ImFloor(m_themeService.GetDpiScale()));
 			ImGui::GetForegroundDrawList()->AddRectFilled(
 			    m_titleBar.min, ImVec2(m_titleBar.max.x, m_titleBar.min.y + borderThickness),
 			    ImGui::GetColorU32(colors.border));
@@ -737,7 +737,7 @@ namespace NeneEngine
 		{
 			const ImVec2 windowMin = ImGui::GetWindowPos();
 			const ImVec2 windowMax(windowMin.x + ImGui::GetWindowWidth(), windowMin.y + ImGui::GetWindowHeight());
-			const float borderSize = (std::max)(1.0f, ImTrunc(ScaledSize(kStatusBarBorderSize)));
+			const float borderSize = (eastl::max)(1.0f, ImTrunc(ScaledSize(kStatusBarBorderSize)));
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
 			drawList->PushClipRect(windowMin, windowMax, false);
 			drawList->AddRectFilled(windowMin, ImVec2(windowMax.x, windowMin.y + borderSize),
@@ -762,8 +762,8 @@ namespace NeneEngine
 			const float consoleSpace = hasScriptErrors ? ImGui::CalcTextSize(consoleLabel).x + buttonPadding : 0.0f;
 			const float revealSpace = canRevealAsset ? ImGui::CalcTextSize(revealLabel).x + buttonPadding : 0.0f;
 			const float actionSpace = consoleSpace + revealSpace;
-			const float rightX = (std::max)(startX + actionSpace, startX + ImGui::GetContentRegionAvail().x - rightWidth);
-			const float messageWidth = (std::max)(0.0f, rightX - startX - style.ItemSpacing.x - actionSpace);
+			const float rightX = (eastl::max)(startX + actionSpace, startX + ImGui::GetContentRegionAvail().x - rightWidth);
+			const float messageWidth = (eastl::max)(0.0f, rightX - startX - style.ItemSpacing.x - actionSpace);
 			const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
 			const ImVec2 start = ImGui::GetCursorScreenPos();
 
@@ -774,7 +774,7 @@ namespace NeneEngine
 			if (labelWidth > messageWidth) ImGui::SetItemTooltip("%s", label.c_str());
 
 			const float textSpace =
-			    messageWidth > 0.0f ? (std::min)(labelWidth, messageWidth) + style.ItemSpacing.x : 0.0f;
+			    messageWidth > 0.0f ? (eastl::min)(labelWidth, messageWidth) + style.ItemSpacing.x : 0.0f;
 			const float actionX = startX + textSpace;
 			if (hasScriptErrors)
 			{
@@ -823,7 +823,7 @@ namespace NeneEngine
 			return;
 		}
 
-		const auto console = std::find_if(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
+		const auto console = eastl::find_if(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
 		                                  { return dynamic_cast<const ConsolePanel*>(entry.panel.get()) != nullptr; });
 		if (console == m_panels.end()) return;
 
@@ -834,7 +834,7 @@ namespace NeneEngine
 	void EditorLayer::ShowAssetInBrowser(const std::string& path)
 	{
 		const auto& entries = m_context->assets.Entries();
-		if (std::ranges::none_of(entries, [&path](const AssetEntry& entry) { return entry.path == path; }))
+		if (eastl::none_of(entries.begin(), entries.end(), [&path](const AssetEntry& entry) { return entry.path == path; }))
 		{
 			m_context->SetStatus(EditorStatusKind::Danger, "Asset not found: " + path);
 			return;
@@ -874,7 +874,7 @@ namespace NeneEngine
 	{
 		const bool isPlaying = m_context->mode == EditorMode::Play;
 		const ImGuiStyle& style = ImGui::GetStyle();
-		const float buttonWidth = (std::max)({ImGui::CalcTextSize(kPlayLabel, nullptr, true).x,
+		const float buttonWidth = (eastl::max)({ImGui::CalcTextSize(kPlayLabel, nullptr, true).x,
 		                                      ImGui::CalcTextSize(kStopLabel, nullptr, true).x,
 		                                      ImGui::CalcTextSize(kCancelPlayLabel, nullptr, true).x}) +
 		                          style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
@@ -930,7 +930,7 @@ namespace NeneEngine
 		const float height = m_titleBar.max.y - m_titleBar.min.y;
 		const float width = ImFloor(height * kWindowButtonAspect);
 		const float halfGlyph = ImFloor(height * kWindowButtonGlyphScale * 0.5f);
-		const float thickness = (std::max)(1.0f, ImFloor(m_themeService.GetDpiScale()));
+		const float thickness = (eastl::max)(1.0f, ImFloor(m_themeService.GetDpiScale()));
 		const bool isMaximized = m_window->IsWindowMaximized();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 
@@ -1105,7 +1105,7 @@ namespace NeneEngine
 		const float margin = ImGui::GetStyle().DockingSeparatorSize;
 
 		if (!m_layoutInitialized &&
-		    std::none_of(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
+		    eastl::none_of(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
 		                 { return ImGui::FindWindowSettingsByID(ImHashStr(entry.windowTitle.c_str())) != nullptr; }))
 			ImGui::DockBuilderRemoveNode(dockSpaceId);
 
@@ -1166,10 +1166,10 @@ namespace NeneEngine
 
 		ImGuiID centerId = dockSpaceId;
 		const float sideDockWidth = ScaledSize(kMinSideDockWidth);
-		const float leftRatio = std::clamp(sideDockWidth / size.x, kLeftDockRatio, kMaxSideDockRatio);
+		const float leftRatio = eastl::clamp(sideDockWidth / size.x, kLeftDockRatio, kMaxSideDockRatio);
 		const ImGuiID leftId = ImGui::DockBuilderSplitNode(centerId, ImGuiDir_Left, leftRatio, nullptr, &centerId);
 		const float remainingWidth = size.x * (1.0f - leftRatio);
-		const float rightRatio = std::clamp(sideDockWidth / remainingWidth, kRightDockRatio, kMaxSideDockRatio);
+		const float rightRatio = eastl::clamp(sideDockWidth / remainingWidth, kRightDockRatio, kMaxSideDockRatio);
 		const ImGuiID rightId = ImGui::DockBuilderSplitNode(centerId, ImGuiDir_Right, rightRatio, nullptr, &centerId);
 		const ImGuiID bottomId =
 		    ImGui::DockBuilderSplitNode(centerId, ImGuiDir_Down, kBottomDockRatio, nullptr, &centerId);
@@ -1198,7 +1198,7 @@ namespace NeneEngine
 		ImGui::DockBuilderFinish(dockSpaceId);
 
 		const auto firstLeftPanel =
-		    std::find_if(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
+		    eastl::find_if(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
 		                 { return entry.isOpen && entry.panel->GetDefaultDockSlot() == EditorDockSlot::Left; });
 		if (ImGuiDockNode* leftNode = ImGui::DockBuilderGetNode(leftId);
 		    leftNode != nullptr && firstLeftPanel != m_panels.end())
@@ -1253,7 +1253,7 @@ namespace NeneEngine
 		const ImVec2 size = ComputeDockSpaceSize();
 		const ImVec2 pos(viewport->WorkPos.x + gap, viewport->WorkPos.y + gap);
 		const float consoleHeight = m_showPlayConsole ? size.y * kFocusedConsoleHeightRatio : 0.0f;
-		const float viewportHeight = (std::max)(1.0f, size.y - consoleHeight - (m_showPlayConsole ? gap : 0.0f));
+		const float viewportHeight = (eastl::max)(1.0f, size.y - consoleHeight - (m_showPlayConsole ? gap : 0.0f));
 
 		for (auto& entry : m_panels)
 		{
@@ -1296,7 +1296,7 @@ namespace NeneEngine
 
 		const float baseBorderSize = m_themeService.GetMetrics().panelBorderSize;
 		const float borderSize =
-		    baseBorderSize > 0.0f ? (std::max)(1.0f, ImTrunc(baseBorderSize * m_themeService.GetDpiScale())) : 0.0f;
+		    baseBorderSize > 0.0f ? (eastl::max)(1.0f, ImTrunc(baseBorderSize * m_themeService.GetDpiScale())) : 0.0f;
 		if (borderSize > 0.0f)
 		{
 			const bool isFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);

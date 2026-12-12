@@ -5,6 +5,8 @@
 #include "Core/ResourceLoadQueue.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
+#include <EASTL/optional.h>
+
 namespace NeneEngine
 {
 	struct MeshGeometryBinding
@@ -20,7 +22,7 @@ namespace NeneEngine
 		ShaderId shaderId{};
 		TextureId textureId{};
 		ResourceLoadState meshState = ResourceLoadState::Ready;
-		std::optional<LocalAabb> localBounds{};
+		eastl::optional<LocalAabb> localBounds{};
 	};
 
 } // namespace NeneEngine

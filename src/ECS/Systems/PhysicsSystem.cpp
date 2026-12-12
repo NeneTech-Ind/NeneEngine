@@ -15,6 +15,7 @@
 #include "ECS/World.h"
 
 // Jolt.h must be included before any other Jolt header.
+#include <EASTL/algorithm.h>
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Factory.h>
@@ -29,7 +30,6 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <mutex>
@@ -219,8 +219,8 @@ namespace NeneEngine::ECS
 			JPH::RefConst<JPH::Shape> shape;
 			if (definition.colliderType == ColliderType::Sphere)
 			{
-				const float maxScaleAxis = (std::max)({absoluteScale.x, absoluteScale.y, absoluteScale.z});
-				shape = new JPH::SphereShape((std::max)(definition.radius * maxScaleAxis, kMinShapeExtent));
+				const float maxScaleAxis = (eastl::max)({absoluteScale.x, absoluteScale.y, absoluteScale.z});
+				shape = new JPH::SphereShape((eastl::max)(definition.radius * maxScaleAxis, kMinShapeExtent));
 			}
 			else
 			{
@@ -404,7 +404,7 @@ namespace NeneEngine::ECS
 			if (rigidbody != nullptr)
 			{
 				settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
-				settings.mMassPropertiesOverride.mMass = (std::max)(rigidbody->mass, 0.001f);
+				settings.mMassPropertiesOverride.mMass = (eastl::max)(rigidbody->mass, 0.001f);
 				settings.mGravityFactor = rigidbody->useGravity ? 1.0f : 0.0f;
 				settings.mLinearVelocity = ToJolt(rigidbody->velocity);
 				if (rigidbody->freezeRotation)
@@ -622,7 +622,7 @@ namespace NeneEngine::ECS
 
 		// Fixed step keeps the simulation stable regardless of frame rate; the cap avoids a spiral of death
 		// after long stalls such as window dragging.
-		impl.accumulator = (std::min)(impl.accumulator + (std::max)(deltaTime, 0.0f), FixedTimeStep * MaxStepsPerFrame);
+		impl.accumulator = (eastl::min)(impl.accumulator + (eastl::max)(deltaTime, 0.0f), FixedTimeStep * MaxStepsPerFrame);
 
 		const auto* settings = world.GetRegistry().ctx().find<PhysicsSettings>();
 		const bool useJobs = settings == nullptr || settings->useJobSystem;

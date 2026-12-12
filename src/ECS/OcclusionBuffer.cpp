@@ -3,12 +3,13 @@
 #include "ECS/VisibilityRegistry.h"
 #include "Graphics/Runtime/GeometryBounds.h"
 
-#include <algorithm>
+#include <EASTL/algorithm.h>
+#include <EASTL/optional.h>
+#include <EASTL/sort.h>
 #include <cmath>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <limits>
-#include <optional>
 
 namespace NeneEngine::ECS
 {
@@ -20,14 +21,14 @@ namespace NeneEngine::ECS
 
 		struct ProjectedBox
 		{
-			std::array<glm::dvec2, 8> corners;
+			eastl::array<glm::dvec2, 8> corners;
 			glm::dvec2 min{kUncovered};
 			glm::dvec2 max{-kUncovered};
 			double nearest = kUncovered;
 			double farthest = 0.0;
 		};
 
-		std::optional<ProjectedBox> ProjectBox(const glm::mat4& matrix, const glm::vec3& min, const glm::vec3& max,
+		eastl::optional<ProjectedBox> ProjectBox(const glm::mat4& matrix, const glm::vec3& min, const glm::vec3& max,
 		                                       int tileCount)
 		{
 			ProjectedBox box;
@@ -38,18 +39,18 @@ namespace NeneEngine::ECS
 				                        (index & 4) ? max.z : min.z, 1.0);
 				const glm::dvec4 clip = projection * corner;
 				// D3D clips depth to [0, w]. Boxes touching a depth plane are left out of the test.
-				const double margin = kDepthMargin * (std::max)(1.0, std::abs(clip.w));
+				const double margin = kDepthMargin * (eastl::max)(1.0, std::abs(clip.w));
 				if (!std::isfinite(clip.w) || !std::isfinite(clip.z) || clip.w <= margin ||
 				    clip.z <= margin || clip.z >= clip.w - margin)
-					return std::nullopt;
+					return eastl::nullopt;
 
 				const glm::dvec2 screen = (glm::dvec2(clip) / clip.w * 0.5 + 0.5) * static_cast<double>(tileCount);
-				if (!std::isfinite(screen.x) || !std::isfinite(screen.y)) return std::nullopt;
+				if (!std::isfinite(screen.x) || !std::isfinite(screen.y)) return eastl::nullopt;
 				box.corners[index] = screen;
 				box.min = glm::min(box.min, screen);
 				box.max = glm::max(box.max, screen);
-				box.nearest = (std::min)(box.nearest, clip.w);
-				box.farthest = (std::max)(box.farthest, clip.w);
+				box.nearest = (eastl::min)(box.nearest, clip.w);
+				box.farthest = (eastl::max)(box.farthest, clip.w);
 			}
 			return box;
 		}
@@ -61,7 +62,7 @@ namespace NeneEngine::ECS
 
 		struct Silhouette
 		{
-			std::array<glm::dvec2, 16> vertices;
+			eastl::array<glm::dvec2, 16> vertices;
 			size_t count = 0;
 
 			[[nodiscard]] bool CoversTile(int x, int y) const
@@ -78,9 +79,9 @@ namespace NeneEngine::ECS
 			}
 		};
 
-		Silhouette BuildSilhouette(std::array<glm::dvec2, 8> points)
+		Silhouette BuildSilhouette(eastl::array<glm::dvec2, 8> points)
 		{
-			std::sort(points.begin(), points.end(), [](const auto& left, const auto& right)
+			eastl::sort(points.begin(), points.end(), [](const auto& left, const auto& right)
 			{ return left.x < right.x || (left.x == right.x && left.y < right.y); });
 			Silhouette hull;
 			const auto append = [&](const glm::dvec2& point, size_t lowerLimit)
@@ -104,14 +105,14 @@ namespace NeneEngine::ECS
 
 	void OcclusionBuffer::Clear()
 	{
-		std::fill_n(m_depth.begin(), kTileCount * kTileCount, kUncovered);
+		eastl::fill_n(m_depth.begin(), kTileCount * kTileCount, kUncovered);
 		m_hasCoverage = false;
 	}
 
 	OcclusionBuffer::TileRect OcclusionBuffer::OverlappingTiles(const glm::dvec2& min, const glm::dvec2& max)
 	{
 		const auto clamp = [](double value)
-		{ return static_cast<int>(std::clamp(value, 0.0, static_cast<double>(kTileCount))); };
+		{ return static_cast<int>(eastl::clamp(value, 0.0, static_cast<double>(kTileCount))); };
 		return {clamp(std::floor(min.x)), clamp(std::floor(min.y)), clamp(std::ceil(max.x)), clamp(std::ceil(max.y))};
 	}
 
@@ -132,7 +133,7 @@ namespace NeneEngine::ECS
 				if (!hull.CoversTile(x, y)) continue;
 				auto& depth = m_depth[Index(kTileCount, x, y)];
 				// A covered tile only rejects objects behind the entire occluder.
-				depth = (std::min)(depth, box->farthest);
+				depth = (eastl::min)(depth, box->farthest);
 				m_hasCoverage = true;
 			}
 		}
@@ -147,7 +148,7 @@ namespace NeneEngine::ECS
 			for (int y = 0; y < size; ++y)
 				for (int x = 0; x < size; ++x)
 					m_depth[Index(size, x, y)] =
-					    (std::max)({m_depth[Index(size * 2, x * 2, y * 2)], m_depth[Index(size * 2, x * 2 + 1, y * 2)],
+					    (eastl::max)({m_depth[Index(size * 2, x * 2, y * 2)], m_depth[Index(size * 2, x * 2 + 1, y * 2)],
 					                m_depth[Index(size * 2, x * 2, y * 2 + 1)], m_depth[Index(size * 2, x * 2 + 1, y * 2 + 1)]});
 		}
 		return true;
@@ -160,7 +161,7 @@ namespace NeneEngine::ECS
 		if (!box) return false;
 		const auto rect = OverlappingTiles(box->min - glm::dvec2(kScreenMargin), box->max + glm::dvec2(kScreenMargin));
 		if (rect.left >= rect.right || rect.top >= rect.bottom) return false;
-		return Covers(1, 0, 0, rect, box->nearest - kDepthMargin * (std::max)(1.0, box->nearest));
+		return Covers(1, 0, 0, rect, box->nearest - kDepthMargin * (eastl::max)(1.0, box->nearest));
 	}
 
 	bool OcclusionBuffer::Covers(int size, int x, int y, const TileRect& rect, double nearestDepth) const

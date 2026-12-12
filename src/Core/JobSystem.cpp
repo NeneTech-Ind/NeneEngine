@@ -6,15 +6,14 @@
 #include "Core/Profiler.h"
 
 #include <EASTL/algorithm.h>
+#include <EASTL/deque.h>
+#include <EASTL/string.h>
 #include <EASTL/vector.h>
 #include <TaskScheduler.h>
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <exception>
 #include <mutex>
-#include <string>
-#include <vector>
 
 namespace NeneEngine
 {
@@ -37,7 +36,7 @@ namespace NeneEngine
 
 		void OnWorkerThreadStart(uint32_t threadNumber)
 		{
-			const std::string threadName = "JobWorker " + std::to_string(threadNumber);
+			const eastl::string threadName = "JobWorker " + eastl::to_string(threadNumber);
 			NENE_PROFILE_THREAD_NAME(threadName.c_str());
 		}
 	} // namespace
@@ -47,7 +46,7 @@ namespace NeneEngine
 	  public:
 		JobTaskSet(const char* name, uint32_t itemCount, uint32_t minRange, JobSystem::RangeFunction function,
 		           JobPriority priority)
-		    : enki::ITaskSet(itemCount, (std::max)(minRange, 1u)), m_name(name ? name : "Job"),
+		    : enki::ITaskSet(itemCount, (eastl::max)(minRange, 1u)), m_name(name ? name : "Job"),
 		      m_function(std::move(function))
 		{
 			m_Priority = ToEnkiPriority(priority);
@@ -65,18 +64,19 @@ namespace NeneEngine
 			catch (const std::exception& exception)
 			{
 				m_failed.store(true, std::memory_order_release);
-				NENE_LOG_ERROR("JobSystem: job '{}' failed: {}", m_name, exception.what());
+				NENE_LOG_ERROR("JobSystem: job '{}' failed: {}", m_name.c_str(), exception.what());
 			}
 			catch (...)
 			{
 				m_failed.store(true, std::memory_order_release);
-				NENE_LOG_ERROR("JobSystem: job '{}' failed with unknown error", m_name);
+				NENE_LOG_ERROR("JobSystem: job '{}' failed with unknown error", m_name.c_str());
 			}
 		}
 
 		void DependOn(const eastl::shared_ptr<JobTaskSet>& dependency, const eastl::shared_ptr<JobTaskSet>& self)
 		{
-			m_dependencies.emplace_back(dependency.get(), this);
+			// Add the entry to the deque before linking it.
+			m_dependencies.emplace_back().SetDependency(dependency.get(), this);
 			dependency->m_dependents.push_back(self);
 		}
 
@@ -98,9 +98,10 @@ namespace NeneEngine
 		[[nodiscard]] bool HasFailed() const { return m_failed.load(std::memory_order_acquire); }
 
 	  private:
-		std::string m_name;
+		eastl::string m_name;
 		JobSystem::RangeFunction m_function;
-		std::vector<enki::Dependency> m_dependencies;
+		// enkiTS keeps pointers to these entries, so their addresses must stay fixed.
+		eastl::deque<enki::Dependency> m_dependencies;
 		eastl::vector<eastl::shared_ptr<JobTaskSet>> m_dependents;
 		std::atomic<bool> m_submitted{false};
 		std::atomic<bool> m_failed{false};
@@ -126,12 +127,12 @@ namespace NeneEngine
 			catch (const std::exception& exception)
 			{
 				m_failed.store(true, std::memory_order_release);
-				NENE_LOG_ERROR("JobSystem: streaming job '{}' failed: {}", m_name, exception.what());
+				NENE_LOG_ERROR("JobSystem: streaming job '{}' failed: {}", m_name.c_str(), exception.what());
 			}
 			catch (...)
 			{
 				m_failed.store(true, std::memory_order_release);
-				NENE_LOG_ERROR("JobSystem: streaming job '{}' failed", m_name);
+				NENE_LOG_ERROR("JobSystem: streaming job '{}' failed", m_name.c_str());
 			}
 		}
 
@@ -140,7 +141,7 @@ namespace NeneEngine
 		bool HasFailed() const { return m_failed.load(std::memory_order_acquire); }
 
 	  private:
-		std::string m_name;
+		eastl::string m_name;
 		JobSystem::JobFunction m_function;
 		std::atomic<bool> m_submitted{false};
 		std::atomic<bool> m_failed{false};
@@ -158,7 +159,7 @@ namespace NeneEngine
 
 			void Execute() override
 			{
-				const std::string name = "StreamingWorker " + std::to_string(threadNum);
+				const eastl::string name = "StreamingWorker " + eastl::to_string(threadNum);
 				NENE_PROFILE_THREAD_NAME(name.c_str());
 				while (!m_scheduler.GetIsShutdownRequested())
 				{
@@ -210,9 +211,9 @@ namespace NeneEngine
 		if (m_impl->isRunning) return;
 
 		enki::TaskSchedulerConfig config{};
-		const uint32_t hardwareThreads = (std::max)(enki::GetNumHardwareThreads(), 2u);
-		streamingWorkerCount = std::clamp(streamingWorkerCount, 1u, hardwareThreads - 1);
-		const uint32_t computeWorkers = (std::max)(1u, hardwareThreads - 1 - streamingWorkerCount);
+		const uint32_t hardwareThreads = (eastl::max)(enki::GetNumHardwareThreads(), 2u);
+		streamingWorkerCount = eastl::clamp(streamingWorkerCount, 1u, hardwareThreads - 1);
+		const uint32_t computeWorkers = (eastl::max)(1u, hardwareThreads - 1 - streamingWorkerCount);
 		config.numTaskThreadsToCreate = computeWorkers + streamingWorkerCount;
 		config.profilerCallbacks.threadStart = OnWorkerThreadStart;
 		m_impl->scheduler.Initialize(config);

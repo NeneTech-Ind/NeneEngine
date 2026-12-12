@@ -5,8 +5,8 @@
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
 
+#include <EASTL/algorithm.h>
 #include <EASTL/deque.h>
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -125,7 +125,7 @@ namespace NeneEngine
 		while (!m_impl->pending.empty() && m_impl->inFlight < kMaxInFlight)
 		{
 			const auto next =
-			    std::min_element(m_impl->pending.begin(), m_impl->pending.end(),
+			    eastl::min_element(m_impl->pending.begin(), m_impl->pending.end(),
 			                     [](const auto& left, const auto& right) { return left.priority < right.priority; });
 			auto request = std::move(*next);
 			m_impl->pending.erase(next);

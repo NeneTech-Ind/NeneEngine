@@ -9,10 +9,10 @@
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
+#include <EASTL/optional.h>
 #include <EASTL/span.h>
 #include <EASTL/vector.h>
 #include <cstdint>
-#include <optional>
 
 namespace NeneEngine::ECS
 {
@@ -32,7 +32,7 @@ namespace NeneEngine::ECS
 		}
 
 		// An explicit list, including an empty list, overrides automatic candidate selection for this frame.
-		void Render(World& world, std::optional<eastl::span<const Entity>> candidates = std::nullopt);
+		void Render(World& world, eastl::optional<eastl::span<const Entity>> candidates = eastl::nullopt);
 		void SetCameraEntity(Entity cameraEntity) { m_cameraEntity = cameraEntity; }
 		[[nodiscard]] const RenderStats& GetStats() const { return m_stats; }
 
