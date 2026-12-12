@@ -1,10 +1,13 @@
 // ClipPlaybackTests.cpp
 
+#include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
+#include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Runtime/ClipPlayer.h"
+#include "Scene/SceneSerializer.h"
 
 #include <EASTL/shared_ptr.h>
 #include <ozz/animation/offline/animation_builder.h>
@@ -295,6 +298,39 @@ namespace
 		Expect(playback.GetState() == AnimationState::Action, "Action should take priority over stopping in Move");
 	}
 
+	void CheckAnimationDemoScene()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+		ResourceManager::GetInstance().RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
+
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_demo_scene.json");
+		SceneSerializer::Apply(SceneSerializer::Prepare(scene), world);
+		const auto snapshot = SceneSerializer::Serialize(world);
+
+		for (int session = 0; session < 2; ++session)
+		{
+			const auto character = world.GetRegistry().view<AnimationSceneClipsComponent>().front();
+			Expect(character != NullEntity, "Expected the demo character's clip configuration");
+			Expect(!world.GetRegistry().all_of<AnimationPlaybackComponent>(character),
+			       "Playback should be created when entering Play");
+			world.NotifyPlayStarted();
+			const auto* playback = world.GetRegistry().try_get<AnimationPlaybackComponent>(character);
+			Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
+			           playback->player.GetTimeSeconds() == 0.0 && !playback->GetLocalPose().empty(),
+			       "Expected a sampled Idle pose at time zero on entering Play");
+			world.Update(0.1f);
+			Expect(playback->player.GetTimeSeconds() > 0.0, "Expected the demo clip to advance");
+
+			world.NotifyPlayStopping();
+			Expect(!world.GetRegistry().all_of<AnimationPlaybackComponent>(character),
+			       "Expected scene-owned playback to be released when leaving Play");
+			SceneSerializer::Deserialize(snapshot, world);
+		}
+	}
+
 	void CheckInvalidInputs()
 	{
 		ClipPlayer player;
@@ -322,5 +358,6 @@ int main()
 	CheckWorldPlayback();
 	CheckWorldPoseSampling();
 	CheckAnimationStateTransitions();
+	CheckAnimationDemoScene();
 	CheckInvalidInputs();
 }

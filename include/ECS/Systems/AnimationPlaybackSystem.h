@@ -11,6 +11,7 @@ namespace NeneEngine::ECS
 	{
 	  public:
 		void Update(World& world, float deltaTime) override;
+		void OnPlayStarted(World& world) override;
 		void OnPlayStopping(World& world) override;
 		void OnSceneRestored(World& world) override;
 
