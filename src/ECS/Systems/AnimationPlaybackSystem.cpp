@@ -10,6 +10,8 @@
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 
+#include <chrono>
+
 namespace NeneEngine::ECS
 {
 	namespace
@@ -33,11 +35,14 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
 		auto& registry = world.GetRegistry();
+		std::uint32_t activeInstanceCount = 0;
 		auto view = registry.view<AnimationPlaybackComponent>();
+		const auto startedAt = std::chrono::steady_clock::now();
 		for (auto [entity, playback] : view.each())
 		{
 			const auto previousState = playback.GetState();
 			playback.Update(deltaTime);
+			if (playback.m_clip) ++activeInstanceCount;
 			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
 			if (!clips) continue;
 			const auto state = playback.GetState();
@@ -53,6 +58,9 @@ namespace NeneEngine::ECS
 				UpdateActionTint(*renderer, playback.m_tintBeforeAction, inAction ? clips->actionTint : std::nullopt);
 			}
 		}
+		const auto elapsed = std::chrono::steady_clock::now() - startedAt;
+		const float updateMs = std::chrono::duration<float, std::milli>(elapsed).count();
+		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount, updateMs});
 	}
 
 	void AnimationPlaybackSystem::OnPlayStarted(World& world)
@@ -103,6 +111,7 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackSystem::ResetPlayback(World& world)
 	{
 		auto& registry = world.GetRegistry();
+		registry.ctx().erase<AnimationPlaybackStats>();
 		auto view = registry.view<AnimationPlaybackComponent>();
 		for (auto [entity, playback] : view.each())
 		{
