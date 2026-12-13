@@ -95,13 +95,13 @@ namespace NeneEngine::ECS
 		return true;
 	}
 
-	bool AnimationPlaybackComponent::ConfigureStateClips(StateClips clips)
+	bool AnimationPlaybackComponent::ConfigureStateClips(StateClips clips, double startPhase)
 	{
 		if (!clips.idle || !clips.move || !clips.action || !std::isfinite(clips.transitionDurationSeconds) ||
 		    clips.transitionDurationSeconds < 0.0 ||
 		    !ValidateClips(m_skeleton.get(), {clips.idle.get(), clips.move.get(), clips.action.get()}))
 			return false;
-		if (!PlayClip(clips.idle, ClipPlayer::Mode::Loop, 0.0))
+		if (!PlayClip(clips.idle, ClipPlayer::Mode::Loop, 0.0, startPhase))
 		{
 			NENE_LOG_ERROR("Could not start animation clip '{}' from '{}'", clips.idle->GetName(),
 			               clips.idle->GetSourcePath());
@@ -148,7 +148,8 @@ namespace NeneEngine::ECS
 		SamplePose(deltaTime);
 	}
 
-	bool AnimationPlaybackComponent::Play(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode)
+	bool AnimationPlaybackComponent::Play(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
+	                                      double startPhase)
 	{
 		if (!clip) return false;
 		if (m_skeleton)
@@ -158,14 +159,14 @@ namespace NeneEngine::ECS
 		else if (!ValidateClips(nullptr, {m_clip.get(), m_stateClips.idle.get(), m_stateClips.move.get(),
 		                                  m_stateClips.action.get(), clip.get()}))
 			return false;
-		return PlayClip(std::move(clip), mode, 0.0);
+		return PlayClip(std::move(clip), mode, 0.0, startPhase);
 	}
 
 	bool AnimationPlaybackComponent::PlayClip(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
-	                                          double transitionDurationSeconds)
+	                                          double transitionDurationSeconds, double startPhase)
 	{
 		ClipPlayer nextPlayer = player;
-		if (!clip || !nextPlayer.Play(clip->GetDurationSeconds(), mode)) return false;
+		if (!clip || !nextPlayer.Play(clip->GetDurationSeconds(), mode, startPhase)) return false;
 
 		const auto& animation = clip->GetAnimation();
 		auto context = std::make_unique<ozz::animation::SamplingJob::Context>(animation.num_tracks());

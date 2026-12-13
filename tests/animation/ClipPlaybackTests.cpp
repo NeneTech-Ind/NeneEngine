@@ -376,6 +376,22 @@ namespace
 			clips.move = "Move";
 			clips.action = "Action";
 		}
+		constexpr double secondPhase = 0.125;
+		world.GetComponent<AnimationSceneClipsComponent>(second)->startPhase = secondPhase;
+
+		World restored;
+		SceneSerializer::Deserialize(SceneSerializer::Serialize(world), restored);
+		const auto& restoredRegistry = restored.GetRegistry();
+		const auto restoredClips = restoredRegistry.view<const AnimationSceneClipsComponent>();
+		Expect(std::count_if(restoredClips.begin(), restoredClips.end(),
+		                     [&](Entity entity)
+		                     { return restoredRegistry.get<AnimationSceneClipsComponent>(entity).startPhase == secondPhase; }) == 1,
+		       "Expected the explicit start phase to survive scene serialization");
+		Expect(std::count_if(restoredClips.begin(), restoredClips.end(),
+		                     [&](Entity entity)
+		                     { return restoredRegistry.get<AnimationSceneClipsComponent>(entity).startPhase == 0.0; }) == 1,
+		       "Expected an omitted start phase to load as zero");
+
 		world.NotifyPlayStarted();
 		Expect(importCount == 1, "Two instances of the same model must share one import");
 		const auto model = resources.Load<ImportedAnimatedModel>(modelPath);
@@ -439,22 +455,24 @@ namespace
 			}
 		};
 
-		const auto expectInitialPlayback = [&](Entity entity)
+		const double secondStart = idle->GetDurationSeconds() * secondPhase;
+		const auto expectInitialPlayback = [&](Entity entity, double startTime)
 		{
 			auto* playback = world.GetComponent<AnimationPlaybackComponent>(entity);
 			Expect(playback && playback->GetState() == AnimationState::Idle &&
-			           playback->player.GetTimeSeconds() == 0.0 && playback->player.GetSpeed() == 1.0,
+			           playback->player.GetTimeSeconds() == startTime && playback->player.GetSpeed() == 1.0,
 			       "Expected fresh Idle playback for each instance");
-			expectPose(*playback, *idle, 0.0);
+			expectPose(*playback, *idle, startTime);
 			return playback;
 		};
-		auto* firstPlayback = expectInitialPlayback(first);
-		auto* secondPlayback = expectInitialPlayback(second);
+		auto* firstPlayback = expectInitialPlayback(first, 0.0);
+		auto* secondPlayback = expectInitialPlayback(second, secondStart);
 		Expect(firstPlayback->GetLocalPose().data() != secondPlayback->GetLocalPose().data(),
 		       "Each instance must own its pose buffer");
 
 		world.Update(step);
-		expectPose(*secondPlayback, *idle, step);
+		const double secondAfterStep = secondStart + step;
+		expectPose(*secondPlayback, *idle, secondAfterStep);
 		const auto idlePose = firstPlayback->GetLocalPose();
 		const std::vector<ozz::math::SoaTransform> source(idlePose.begin(), idlePose.end());
 		firstPlayback->SetMoving(true);
@@ -463,21 +481,23 @@ namespace
 		       "Switching the first instance to Move must reset its clip time");
 		Expect(firstPlayback->player.SetSpeed(2.0), "Expected to set the first instance's playback speed");
 		Expect(secondPlayback->GetState() == AnimationState::Idle && secondPlayback->player.GetSpeed() == 1.0 &&
-		           secondPlayback->player.GetTimeSeconds() == step,
+		           secondPlayback->player.GetTimeSeconds() == secondAfterStep,
 		       "Changing the first instance must preserve the second instance's playback state");
 		Expect(firstPlayback->IsBlending() && firstPlayback->GetTransitionTargetWeight() == 0.0 &&
 		           !secondPlayback->IsBlending(),
 		       "Only the instance switching clips should start blending");
 		expectPose(*firstPlayback, *idle, step);
-		expectPose(*secondPlayback, *idle, step);
+		expectPose(*secondPlayback, *idle, secondAfterStep);
 
 		world.Update(step * 0.5f);
-		Expect(firstPlayback->player.GetTimeSeconds() == step && secondPlayback->player.GetTimeSeconds() == step * 1.5,
+		const double secondAfterHalfStep = secondAfterStep + step * 0.5;
+		Expect(firstPlayback->player.GetTimeSeconds() == step &&
+		           secondPlayback->player.GetTimeSeconds() == secondAfterHalfStep,
 		       "Each instance must advance from its own clip time at its own speed");
 		Expect(firstPlayback->GetTransitionTargetWeight() == 0.25,
 		       "Blend weight should advance with elapsed time, independently of playback speed");
 		expectPose(*firstPlayback, *move, step, {source.data(), source.size()}, 0.25);
-		expectPose(*secondPlayback, *idle, step * 1.5);
+		expectPose(*secondPlayback, *idle, secondAfterHalfStep);
 		world.Update(step * 1.5f);
 		Expect(!firstPlayback->IsBlending() && firstPlayback->GetTransitionTargetWeight() == 1.0,
 		       "The transition should finish at full target weight");
@@ -485,8 +505,8 @@ namespace
 
 		world.NotifyPlayStopping();
 		world.NotifyPlayStarted();
-		expectInitialPlayback(first);
-		expectInitialPlayback(second);
+		expectInitialPlayback(first, 0.0);
+		expectInitialPlayback(second, secondStart);
 	}
 
 	void CheckAnimationDemoScene()
@@ -699,6 +719,12 @@ namespace
 			player.Update(value);
 			Expect(player.GetTimeSeconds() == 0.5 && player.GetSpeed() == 2.0 && player.GetState() == State::Playing,
 			       "Invalid input must preserve playback state");
+		}
+		for (const double phase : {-0.25, 1.0, 1.25, infinity, nan})
+		{
+			Expect(!player.Play(2.0, Mode::Loop, phase), "Expected to reject invalid start phase");
+			Expect(player.GetTimeSeconds() == 0.5 && player.GetSpeed() == 2.0 && player.GetState() == State::Playing,
+			       "Invalid start phase must preserve playback state");
 		}
 	}
 

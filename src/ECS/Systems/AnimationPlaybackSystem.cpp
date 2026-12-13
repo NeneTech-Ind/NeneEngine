@@ -146,10 +146,10 @@ namespace NeneEngine::ECS
 				NENE_LOG_ERROR("Could not bind the skeleton for animation model '{}'", clips.modelPath);
 				continue;
 			}
-			if (!playback.ConfigureStateClips(std::move(stateClips)))
+			if (!playback.ConfigureStateClips(std::move(stateClips), clips.startPhase))
 			{
-				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,
-				               clips.action, clips.modelPath);
+				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}' with startPhase {}",
+				               clips.idle, clips.move, clips.action, clips.modelPath, clips.startPhase);
 				continue;
 			}
 
