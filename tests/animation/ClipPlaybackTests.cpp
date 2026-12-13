@@ -25,6 +25,7 @@
 #include <ozz/animation/offline/raw_animation.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <initializer_list>
@@ -647,6 +648,67 @@ namespace
 		}
 	}
 
+	void CheckAnimationStressScene()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+
+		auto& resources = ResourceManager::GetInstance();
+		resources.RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_stress_scene.json");
+		SceneSerializer::Deserialize(scene, world);
+
+		constexpr std::uint32_t characterCount = 20;
+		auto& registry = world.GetRegistry();
+		const auto characters = registry.view<const AnimationSceneClipsComponent>();
+		Expect(characters.size() == characterCount, "Expected 20 animation configurations in the stress scene");
+
+		const auto model = resources.Load<ImportedAnimatedModel>(
+		    NENE_TEST_ASSET_DIR "/models/momosuzu_nene_posed/momosuzu_nene.gltf");
+		const auto* idle = model ? model->GetData().FindClip("Idle") : nullptr;
+		Expect(idle && idle->GetDurationSeconds() > 0.0, "Expected a looping Idle clip for the stress scene");
+		const double duration = idle->GetDurationSeconds();
+		const float step = static_cast<float>(duration / 8.0);
+
+		for (int session = 0; session < 2; ++session)
+		{
+			world.NotifyPlayStarted();
+			std::array<bool, characterCount> phasesSeen{};
+			for (const auto [entity, clips] : characters.each())
+			{
+				const auto phaseIndex = std::lround(clips.startPhase * characterCount);
+				Expect(phaseIndex >= 0 && phaseIndex < characterCount &&
+				           std::abs(clips.startPhase - static_cast<double>(phaseIndex) / characterCount) < 1e-6,
+				       "Expected the stress scene start phases to be evenly spaced");
+				Expect(!phasesSeen[phaseIndex], "Expected each stress character to start at a distinct phase");
+				phasesSeen[phaseIndex] = true;
+
+				const auto* playback = registry.try_get<AnimationPlaybackComponent>(entity);
+				Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
+				           !playback->GetLocalPose().empty() && playback->player.GetSpeed() == 1.0 &&
+				           std::abs(playback->player.GetTimeSeconds() - clips.startPhase * duration) < 1e-6,
+				       "Expected every stress character to sample Idle at its configured start phase");
+			}
+
+			world.Update(step);
+			const auto* stats = registry.ctx().find<AnimationPlaybackStats>();
+			Expect(stats && stats->activeInstanceCount == characterCount, "Expected 20 active animations in Play");
+			for (const auto [entity, clips] : characters.each())
+			{
+				const auto& playback = registry.get<AnimationPlaybackComponent>(entity);
+				const double expectedTime = std::fmod(clips.startPhase * duration + step, duration);
+				Expect(std::abs(playback.player.GetTimeSeconds() - expectedTime) < 1e-6,
+				       "Expected every stress character to advance from its own Idle phase");
+			}
+
+			world.NotifyPlayStopping();
+			Expect(registry.view<AnimationPlaybackComponent>().empty(), "Expected Stop to release stress playback");
+			Expect(!registry.ctx().find<AnimationPlaybackStats>(), "Expected Stop to clear stress animation stats");
+		}
+	}
+
 	void CheckMissingAnimationClip()
 	{
 		using namespace NeneEngine;
@@ -739,6 +801,7 @@ int main()
 	CheckAnimationStateTransitions();
 	CheckSharedAnimationInstances();
 	CheckAnimationDemoScene();
+	CheckAnimationStressScene();
 	CheckMissingAnimationClip();
 	CheckInvalidInputs();
 }
