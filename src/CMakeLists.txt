@@ -331,6 +331,7 @@ add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/LogHistorySink.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/NeneLogger.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/PathResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ResourceManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/MeshLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"

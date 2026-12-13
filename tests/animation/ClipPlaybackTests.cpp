@@ -348,6 +348,127 @@ namespace
 		Expect(playback.GetState() == AnimationState::Action, "Action should take priority over stopping in Move");
 	}
 
+	void CheckSharedAnimationInstances()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+		using AnimationState = AnimationPlaybackComponent::State;
+
+		const std::string modelPath = NENE_TEST_ASSET_DIR "/models/momosuzu_nene_posed/momosuzu_nene.gltf";
+		auto& resources = ResourceManager::GetInstance();
+		resources.Invalidate<ImportedAnimatedModel>(modelPath);
+		int importCount = 0;
+		resources.RegisterLoader<ImportedAnimatedModel>([&importCount](const std::string& path)
+		{
+			++importCount;
+			return LoadAnimatedModelFromFile(path);
+		});
+
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const auto first = world.CreateEntity("First character");
+		const auto second = world.CreateEntity("Second character");
+		for (const auto entity : {first, second})
+		{
+			auto& clips = world.AddComponent<AnimationSceneClipsComponent>(entity);
+			clips.modelPath = modelPath;
+			clips.idle = "Idle";
+			clips.move = "Move";
+			clips.action = "Action";
+		}
+		world.NotifyPlayStarted();
+		Expect(importCount == 1, "Two instances of the same model must share one import");
+		const auto model = resources.Load<ImportedAnimatedModel>(modelPath);
+		Expect(model && importCount == 1, "The imported model must be available from the resource cache");
+		resources.RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
+
+		const auto& data = model->GetData();
+		const int jointCount = data.GetSkeleton().GetSkeleton().num_joints();
+		const auto* idle = data.FindClip("Idle");
+		const auto* move = data.FindClip("Move");
+		constexpr float step = 0.125f;
+		Expect(jointCount > 0 && idle && move && idle->GetDurationSeconds() > 2 * step &&
+		           move->GetDurationSeconds() > 2 * step,
+		       "Expected a skeleton and clips long enough to sample before looping");
+
+		const auto expectPose = [jointCount](const AnimationPlaybackComponent& playback, const AnimationClip& clip,
+		                                     double time)
+		{
+			const auto& animation = clip.GetAnimation();
+			ozz::animation::SamplingJob::Context context(animation.num_tracks());
+			std::vector<ozz::math::SoaTransform> expected(animation.num_soa_tracks());
+			Expect(clip.SampleLocalPose(time, context, {expected.data(), expected.size()}),
+			       "Expected to sample the reference pose");
+			const auto actual = playback.GetLocalPose();
+			Expect(animation.num_tracks() == jointCount && actual.size() == expected.size(),
+			       "Expected a sampled transform for each joint");
+
+			for (size_t block = 0; block < expected.size(); ++block)
+			{
+				const auto& a = actual[block];
+				const auto& e = expected[block];
+				const auto expectLanes = [&](ozz::math::SimdFloat4 actualValues, ozz::math::SimdFloat4 expectedValues)
+				{
+					float actualLanes[4], expectedLanes[4];
+					ozz::math::StorePtrU(actualValues, actualLanes);
+					ozz::math::StorePtrU(expectedValues, expectedLanes);
+					const int jointLanes = std::min(4, jointCount - static_cast<int>(block) * 4);
+					for (int lane = 0; lane < jointLanes; ++lane)
+						Expect(std::abs(actualLanes[lane] - expectedLanes[lane]) < 0.001f,
+						       "Instance pose must match its own clip and time");
+				};
+				expectLanes(a.translation.x, e.translation.x);
+				expectLanes(a.translation.y, e.translation.y);
+				expectLanes(a.translation.z, e.translation.z);
+				expectLanes(a.rotation.x, e.rotation.x);
+				expectLanes(a.rotation.y, e.rotation.y);
+				expectLanes(a.rotation.z, e.rotation.z);
+				expectLanes(a.rotation.w, e.rotation.w);
+				expectLanes(a.scale.x, e.scale.x);
+				expectLanes(a.scale.y, e.scale.y);
+				expectLanes(a.scale.z, e.scale.z);
+			}
+		};
+
+		const auto expectInitialPlayback = [&](Entity entity)
+		{
+			auto* playback = world.GetComponent<AnimationPlaybackComponent>(entity);
+			Expect(playback && playback->GetState() == AnimationState::Idle &&
+			           playback->player.GetTimeSeconds() == 0.0 && playback->player.GetSpeed() == 1.0,
+			       "Expected fresh Idle playback for each instance");
+			expectPose(*playback, *idle, 0.0);
+			return playback;
+		};
+		auto* firstPlayback = expectInitialPlayback(first);
+		auto* secondPlayback = expectInitialPlayback(second);
+		Expect(firstPlayback->GetLocalPose().data() != secondPlayback->GetLocalPose().data(),
+		       "Each instance must own its pose buffer");
+
+		world.Update(step);
+		expectPose(*secondPlayback, *idle, step);
+		firstPlayback->SetMoving(true);
+		world.Update(0.0f);
+		Expect(firstPlayback->GetState() == AnimationState::Move && firstPlayback->player.GetTimeSeconds() == 0.0,
+		       "Switching the first instance to Move must reset its clip time");
+		Expect(firstPlayback->player.SetSpeed(2.0), "Expected to set the first instance's playback speed");
+		Expect(secondPlayback->GetState() == AnimationState::Idle && secondPlayback->player.GetSpeed() == 1.0 &&
+		           secondPlayback->player.GetTimeSeconds() == step,
+		       "Changing the first instance must preserve the second instance's playback state");
+		expectPose(*firstPlayback, *move, 0.0);
+		expectPose(*secondPlayback, *idle, step);
+
+		world.Update(step * 0.5f);
+		Expect(firstPlayback->player.GetTimeSeconds() == step && secondPlayback->player.GetTimeSeconds() == step * 1.5,
+		       "Each instance must advance from its own clip time at its own speed");
+		expectPose(*firstPlayback, *move, step);
+		expectPose(*secondPlayback, *idle, step * 1.5);
+
+		world.NotifyPlayStopping();
+		world.NotifyPlayStarted();
+		expectInitialPlayback(first);
+		expectInitialPlayback(second);
+	}
+
 	void CheckAnimationDemoScene()
 	{
 		using namespace NeneEngine;
@@ -565,6 +686,7 @@ int main()
 	CheckWorldPlayback();
 	CheckWorldPoseSampling();
 	CheckAnimationStateTransitions();
+	CheckSharedAnimationInstances();
 	CheckAnimationDemoScene();
 	CheckMissingAnimationClip();
 	CheckInvalidInputs();
