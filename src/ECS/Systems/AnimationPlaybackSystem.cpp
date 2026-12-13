@@ -11,6 +11,7 @@
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 
 #include <chrono>
+#include <utility>
 
 namespace NeneEngine::ECS
 {
@@ -80,14 +81,22 @@ namespace NeneEngine::ECS
 			const auto model = ResourceManager::GetInstance().Load<ImportedAnimatedModel>(GenericPathToUtf8(path));
 			if (!model) continue;
 
-			const auto findClip = [&model](const std::string& name)
+			const auto findClip = [&model, &clips](const std::string& name, const char* state)
 			{
 				const auto* clip = model->GetData().FindClip(name);
-				if (!clip) return eastl::shared_ptr<const AnimationClip>{};
+				if (!clip)
+				{
+					NENE_LOG_ERROR("Animation clip '{}' for state '{}' was not found in '{}'", name, state, clips.modelPath);
+					return eastl::shared_ptr<const AnimationClip>{};
+				}
 				return eastl::shared_ptr<const AnimationClip>(model, clip);
 			};
+			AnimationPlaybackComponent::StateClips stateClips{
+			    findClip(clips.idle, "Idle"), findClip(clips.move, "Move"), findClip(clips.action, "Action")};
+			if (!stateClips.idle || !stateClips.move || !stateClips.action) continue;
+
 			AnimationPlaybackComponent playback;
-			if (playback.ConfigureStateClips({findClip(clips.idle), findClip(clips.move), findClip(clips.action)}))
+			if (playback.ConfigureStateClips(std::move(stateClips)))
 				registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
 			else
 				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,

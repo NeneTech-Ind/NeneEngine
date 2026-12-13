@@ -1,6 +1,8 @@
 // ClipPlaybackTests.cpp
 
 #include "Core/JobSystem.h"
+#include "Core/LogHistorySink.h"
+#include "Core/NeneLogger.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
@@ -22,6 +24,7 @@
 #include <ozz/animation/offline/animation_builder.h>
 #include <ozz/animation/offline/raw_animation.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <initializer_list>
@@ -483,6 +486,58 @@ namespace
 		}
 	}
 
+	void CheckMissingAnimationClip()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+		ResourceManager::GetInstance().RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
+
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_demo_scene.json");
+		SceneSerializer::Apply(SceneSerializer::Prepare(scene), world);
+		auto& registry = world.GetRegistry();
+		const auto character = registry.view<AnimationSceneClipsComponent>().front();
+		Expect(character != NullEntity, "Expected the demo character's clip configuration");
+		auto& clips = registry.get<AnimationSceneClipsComponent>(character);
+		const auto action = clips.action;
+
+		world.NotifyPlayStarted();
+		auto* playback = registry.try_get<AnimationPlaybackComponent>(character);
+		Expect(playback && playback->player.SetSpeed(2.0), "Expected to start playback at 2x speed");
+		world.Update(0.1f);
+		Expect(playback->player.GetTimeSeconds() > 0.0, "Expected playback to advance before leaving Play");
+		world.NotifyPlayStopping();
+
+		clips.action = "MissingAction";
+		auto& logger = NeneLogger::GetInstance();
+		Expect(logger.Initialize({}, spdlog::level::err, false), "Expected to initialize the log history");
+		world.NotifyPlayStarted();
+		world.Update(0.1f);
+		eastl::vector<LogEntry> entries;
+		logger.GetHistory()->CopySince(0, entries);
+		logger.Shutdown();
+		const auto expectedMessage = "Animation clip 'MissingAction' for state 'Action' was not found in '" +
+		                             clips.modelPath + "'";
+		Expect(std::count_if(entries.begin(), entries.end(),
+		                     [&](const LogEntry& entry)
+		                     { return entry.level == spdlog::level::err && entry.message == expectedMessage; }) == 1,
+		       "Expected one error naming the missing clip, its state and its model");
+		const auto* stats = registry.ctx().find<AnimationPlaybackStats>();
+		Expect(!registry.all_of<AnimationPlaybackComponent>(character) && stats && stats->activeInstanceCount == 0,
+		       "Expected the world to update without a playback instance for the invalid clip reference");
+		world.NotifyPlayStopping();
+
+		clips.action = action;
+		world.NotifyPlayStarted();
+		playback = registry.try_get<AnimationPlaybackComponent>(character);
+		Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
+		           playback->player.GetTimeSeconds() == 0.0 && playback->player.GetSpeed() == 1.0 &&
+		           !playback->GetLocalPose().empty(),
+		       "Expected a fresh Idle pose at time zero and 1x speed after restoring the clip reference");
+		world.NotifyPlayStopping();
+	}
+
 	void CheckInvalidInputs()
 	{
 		ClipPlayer player;
@@ -511,5 +566,6 @@ int main()
 	CheckWorldPoseSampling();
 	CheckAnimationStateTransitions();
 	CheckAnimationDemoScene();
+	CheckMissingAnimationClip();
 	CheckInvalidInputs();
 }
