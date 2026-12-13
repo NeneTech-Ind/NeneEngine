@@ -3,6 +3,7 @@
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 
 #include "Core/PathResolver.h"
+#include "Core/Profiler.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
@@ -101,6 +102,9 @@ namespace NeneEngine::ECS
 		const auto elapsed = std::chrono::steady_clock::now() - startedAt;
 		const float updateMs = std::chrono::duration<float, std::milli>(elapsed).count();
 		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount, updateMs});
+		NENE_PROFILE_PLOT("Animation Active Instances", activeInstanceCount);
+		NENE_PROFILE_PLOT("Animation Update CPU Time (ns)",
+		                  std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
 	}
 
 	void AnimationPlaybackSystem::OnPlayStarted(World& world)
