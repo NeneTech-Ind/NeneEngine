@@ -392,13 +392,22 @@ namespace
 		       "Expected a skeleton and clips long enough to sample before looping");
 
 		const auto expectPose = [jointCount](const AnimationPlaybackComponent& playback, const AnimationClip& clip,
-		                                     double time)
+		                                     double time, ozz::span<const ozz::math::SoaTransform> source = {},
+		                                     double targetWeight = 1.0)
 		{
 			const auto& animation = clip.GetAnimation();
 			ozz::animation::SamplingJob::Context context(animation.num_tracks());
 			std::vector<ozz::math::SoaTransform> expected(animation.num_soa_tracks());
 			Expect(clip.SampleLocalPose(time, context, {expected.data(), expected.size()}),
 			       "Expected to sample the reference pose");
+			if (!source.empty())
+			{
+				std::vector<ozz::math::SoaTransform> blended(expected.size());
+				Expect(BlendLocalPoses(source, {expected.data(), expected.size()}, targetWeight,
+				                       {blended.data(), blended.size()}),
+				       "Expected to blend the reference pose");
+				expected.swap(blended);
+			}
 			const auto actual = playback.GetLocalPose();
 			Expect(animation.num_tracks() == jointCount && actual.size() == expected.size(),
 			       "Expected a sampled transform for each joint");
@@ -446,6 +455,8 @@ namespace
 
 		world.Update(step);
 		expectPose(*secondPlayback, *idle, step);
+		const auto idlePose = firstPlayback->GetLocalPose();
+		const std::vector<ozz::math::SoaTransform> source(idlePose.begin(), idlePose.end());
 		firstPlayback->SetMoving(true);
 		world.Update(0.0f);
 		Expect(firstPlayback->GetState() == AnimationState::Move && firstPlayback->player.GetTimeSeconds() == 0.0,
@@ -454,14 +465,23 @@ namespace
 		Expect(secondPlayback->GetState() == AnimationState::Idle && secondPlayback->player.GetSpeed() == 1.0 &&
 		           secondPlayback->player.GetTimeSeconds() == step,
 		       "Changing the first instance must preserve the second instance's playback state");
-		expectPose(*firstPlayback, *move, 0.0);
+		Expect(firstPlayback->IsBlending() && firstPlayback->GetTransitionTargetWeight() == 0.0 &&
+		           !secondPlayback->IsBlending(),
+		       "Only the instance switching clips should start blending");
+		expectPose(*firstPlayback, *idle, step);
 		expectPose(*secondPlayback, *idle, step);
 
 		world.Update(step * 0.5f);
 		Expect(firstPlayback->player.GetTimeSeconds() == step && secondPlayback->player.GetTimeSeconds() == step * 1.5,
 		       "Each instance must advance from its own clip time at its own speed");
-		expectPose(*firstPlayback, *move, step);
+		Expect(firstPlayback->GetTransitionTargetWeight() == 0.25,
+		       "Blend weight should advance with elapsed time, independently of playback speed");
+		expectPose(*firstPlayback, *move, step, {source.data(), source.size()}, 0.25);
 		expectPose(*secondPlayback, *idle, step * 1.5);
+		world.Update(step * 1.5f);
+		Expect(!firstPlayback->IsBlending() && firstPlayback->GetTransitionTargetWeight() == 1.0,
+		       "The transition should finish at full target weight");
+		expectPose(*firstPlayback, *move, firstPlayback->player.GetTimeSeconds());
 
 		world.NotifyPlayStopping();
 		world.NotifyPlayStarted();
@@ -626,8 +646,12 @@ namespace
 		world.NotifyPlayStarted();
 		auto* playback = registry.try_get<AnimationPlaybackComponent>(character);
 		Expect(playback && playback->player.SetSpeed(2.0), "Expected to start playback at 2x speed");
-		world.Update(0.1f);
-		Expect(playback->player.GetTimeSeconds() > 0.0, "Expected playback to advance before leaving Play");
+		playback->SetMoving(true);
+		world.Update(0.0f);
+		world.Update(0.125f);
+		Expect(playback->player.GetTimeSeconds() > 0.0 && playback->IsBlending() &&
+		           playback->GetTransitionTargetWeight() == 0.5,
+		       "Expected nonzero playback time and a partial transition before leaving Play");
 		world.NotifyPlayStopping();
 
 		clips.action = "MissingAction";
@@ -654,8 +678,9 @@ namespace
 		playback = registry.try_get<AnimationPlaybackComponent>(character);
 		Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
 		           playback->player.GetTimeSeconds() == 0.0 && playback->player.GetSpeed() == 1.0 &&
+		           !playback->IsBlending() && playback->GetTransitionTargetWeight() == 0.0 &&
 		           !playback->GetLocalPose().empty(),
-		       "Expected a fresh Idle pose at time zero and 1x speed after restoring the clip reference");
+		       "Expected fresh Idle playback and neutral transition weights after restoring the clip reference");
 		world.NotifyPlayStopping();
 	}
 

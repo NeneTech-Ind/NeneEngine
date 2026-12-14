@@ -375,6 +375,7 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/AnimationClip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/ClipPlayer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/PoseBlend.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneClipPlaybackTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
