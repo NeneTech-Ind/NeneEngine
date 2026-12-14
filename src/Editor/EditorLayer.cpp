@@ -888,17 +888,17 @@ namespace NeneEngine
 
 		if (isPlaying)
 		{
-			const bool isPaused = m_gameStateMachine->IsPaused();
-			const float pauseWidth = (eastl::max)(ImGui::CalcTextSize(kPauseLabel, nullptr, true).x,
-			                                     ImGui::CalcTextSize(kResumeLabel, nullptr, true).x) +
-			                         style.FramePadding.x * 2.0f;
-			ImGui::SetCursorPosX((eastl::max)(ImGui::GetCursorPosX(),
-			                                 centeredButtonX - pauseWidth - style.ItemSpacing.x));
-			if (PillButton(isPaused ? kResumeLabel : kPauseLabel, ImVec2(pauseWidth, 0.0f)))
-				m_gameStateMachine->TogglePause();
-			AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-			ImGui::SetItemTooltip(isPaused ? "Resume the game (Esc)" : "Pause the game (Esc)");
-			ImGui::SameLine();
+			const char* focusLabel = m_focusPlayViewport ? "Restore Layout###PlayViewportFocus"
+			                                            : "Focus Viewport###PlayViewportFocus";
+			const float focusWidth = ImGui::CalcTextSize(focusLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
+			const float focusX = centeredButtonX - focusWidth - style.ItemSpacing.x;
+			if (focusX >= ImGui::GetCursorPosX())
+			{
+				ImGui::SetCursorPosX(focusX);
+				if (PillButton(focusLabel)) m_focusPlayViewport = !m_focusPlayViewport;
+				AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+				ImGui::SameLine();
+			}
 
 			const EditorThemeColorsConfig& colors = m_themeService.GetColors();
 			ImGui::PushStyleColor(ImGuiCol_Button, colors.accentPlay);
@@ -906,11 +906,8 @@ namespace NeneEngine
 			ImGui::PushStyleColor(ImGuiCol_ButtonActive, colors.accentPlay);
 			ImGui::PushStyleColor(ImGuiCol_Text, colors.background);
 		}
-		else
-		{
-			ImGui::SetCursorPosX(centeredButtonX);
-		}
 
+		ImGui::SetCursorPosX(centeredButtonX);
 		const char* label = isPlaying ? kStopLabel : m_playStartPending ? kCancelPlayLabel : kPlayLabel;
 		if (PillButton(label, ImVec2(buttonWidth, 0.0f))) TogglePlayMode();
 		if (isPlaying) ImGui::PopStyleColor(4);
@@ -922,24 +919,22 @@ namespace NeneEngine
 
 		if (m_context->mode != EditorMode::Play) return;
 
+		const bool isPaused = m_gameStateMachine->IsPaused();
+		const float pauseWidth = (eastl::max)(ImGui::CalcTextSize(kPauseLabel, nullptr, true).x,
+		                                     ImGui::CalcTextSize(kResumeLabel, nullptr, true).x) +
+		                         style.FramePadding.x * 2.0f;
+		ImGui::SameLine();
+		if (PillButton(isPaused ? kResumeLabel : kPauseLabel, ImVec2(pauseWidth, 0.0f)))
+			m_gameStateMachine->TogglePause();
+		AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+		ImGui::SetItemTooltip(isPaused ? "Resume the game (Esc)" : "Pause the game (Esc)");
+
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!m_gameStateMachine->IsPaused());
 		if (PillButton("Step")) m_gameStateMachine->RequestStep();
 		ImGui::EndDisabled();
 		AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 		ImGui::SetItemTooltip("Advance the paused game by one frame");
-
-		const char* focusLabel = m_focusPlayViewport ? "Restore Layout###PlayViewportFocus"
-		                                            : "Focus Viewport###PlayViewportFocus";
-		const float focusWidth = ImGui::CalcTextSize(focusLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
-		const float titleHeight = m_titleBar.max.y - m_titleBar.min.y;
-		const float windowButtonsWidth = m_window == nullptr ? 0.0f : ImFloor(titleHeight * kWindowButtonAspect) *
-		                                                                 static_cast<int>(WindowButton::Count);
-		if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + focusWidth > m_titleBar.max.x - windowButtonsWidth) return;
-
-		ImGui::SameLine();
-		if (PillButton(focusLabel)) m_focusPlayViewport = !m_focusPlayViewport;
-		AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 	}
 
 	void EditorLayer::SetWindow(IWindow* window)
