@@ -29,6 +29,11 @@ namespace NeneEngine
 		}
 	}
 
+	void GameStateMachine::PushPauseState(GameStateContext& context)
+	{
+		PushState(eastl::make_unique<PauseState>(context));
+	}
+
 	void GameStateMachine::PopState()
 	{
 		if (m_states.empty()) return;
@@ -94,6 +99,11 @@ namespace NeneEngine
 			PopState();
 		else if (auto* playState = dynamic_cast<PlayState*>(GetCurrentState()))
 			playState->Pause();
+	}
+
+	void GameStateMachine::RequestStep()
+	{
+		if (auto* pauseState = dynamic_cast<PauseState*>(GetCurrentState())) pauseState->RequestStep();
 	}
 
 } // namespace NeneEngine

@@ -4,13 +4,12 @@
 #include "Core/NeneLogger.h"
 #include "ECS/World.h"
 #include "GameStates/GameStateMachine.h"
-#include "GameStates/PauseState.h"
 #include "Input/IInputHandler.h"
 #include "Input/InputActions.h"
 
 void NeneEngine::PlayState::Pause()
 {
-	m_context.stateMachine.PushState(eastl::make_unique<PauseState>(m_context));
+	m_context.stateMachine.PushPauseState(m_context);
 }
 
 void NeneEngine::PlayState::OnEnter()

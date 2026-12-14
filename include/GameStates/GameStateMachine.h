@@ -16,6 +16,7 @@ namespace NeneEngine
 		~GameStateMachine();
 
 		void PushState(eastl::unique_ptr<IGameState> newState);
+		void PushPauseState(GameStateContext& context);
 
 		void PopState();
 		void PopToBaseState();
@@ -27,6 +28,7 @@ namespace NeneEngine
 
 		[[nodiscard]] bool IsPaused() const;
 		void TogglePause();
+		void RequestStep();
 
 		bool IsEmpty() const { return m_states.empty(); }
 

@@ -2,6 +2,8 @@
 
 #include "GameStates/PauseState.h"
 #include "Core/NeneLogger.h"
+#include "ECS/Systems/PhysicsSystem.h"
+#include "ECS/World.h"
 #include "GameStates/GameStateMachine.h"
 #include "Input/IInputHandler.h"
 #include "Input/InputActions.h"
@@ -26,7 +28,13 @@ void NeneEngine::PauseState::OnExit()
 	NENE_LOG_INFO("PauseState exited");
 }
 
-void NeneEngine::PauseState::Update(float /*dt*/) {}
+void NeneEngine::PauseState::Update(float /*dt*/)
+{
+	if (!m_stepRequested) return;
+
+	m_stepRequested = false;
+	m_context.world.Update(ECS::PhysicsSystem::FixedTimeStep);
+}
 
 void NeneEngine::PauseState::HandleInput()
 {

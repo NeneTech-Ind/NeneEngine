@@ -922,6 +922,13 @@ namespace NeneEngine
 
 		if (m_context->mode != EditorMode::Play) return;
 
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!m_gameStateMachine->IsPaused());
+		if (PillButton("Step")) m_gameStateMachine->RequestStep();
+		ImGui::EndDisabled();
+		AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+		ImGui::SetItemTooltip("Advance the paused game by one frame");
+
 		const char* focusLabel = m_focusPlayViewport ? "Restore Layout###PlayViewportFocus"
 		                                            : "Focus Viewport###PlayViewportFocus";
 		const float focusWidth = ImGui::CalcTextSize(focusLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
