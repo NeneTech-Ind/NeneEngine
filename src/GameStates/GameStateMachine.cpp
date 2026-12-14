@@ -2,6 +2,8 @@
 
 #include "GameStates/GameStateMachine.h"
 #include "Core/NeneLogger.h"
+#include "GameStates/PauseState.h"
+#include "GameStates/PlayState.h"
 
 namespace NeneEngine
 {
@@ -25,6 +27,11 @@ namespace NeneEngine
 			m_states.back()->OnEnter();
 			NENE_LOG_INFO("Pushed state: {}", typeid(*m_states.back()).name());
 		}
+	}
+
+	void GameStateMachine::PushPauseState(GameStateContext& context)
+	{
+		PushState(eastl::make_unique<PauseState>(context));
 	}
 
 	void GameStateMachine::PopState()
@@ -79,6 +86,24 @@ namespace NeneEngine
 		{
 			m_states.back()->HandleInput();
 		}
+	}
+
+	bool GameStateMachine::IsPaused() const
+	{
+		return dynamic_cast<const PauseState*>(GetCurrentState()) != nullptr;
+	}
+
+	void GameStateMachine::TogglePause()
+	{
+		if (IsPaused())
+			PopState();
+		else if (auto* playState = dynamic_cast<PlayState*>(GetCurrentState()))
+			playState->Pause();
+	}
+
+	void GameStateMachine::RequestStep()
+	{
+		if (auto* pauseState = dynamic_cast<PauseState*>(GetCurrentState())) pauseState->RequestStep();
 	}
 
 } // namespace NeneEngine

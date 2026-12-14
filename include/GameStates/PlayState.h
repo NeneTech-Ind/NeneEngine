@@ -12,6 +12,8 @@ namespace NeneEngine
 	  public:
 		explicit PlayState(GameStateContext& context) : IGameState(context) {}
 
+		void Pause();
+
 		void OnEnter() override;
 		void OnPause() override;
 		void OnResume() override;

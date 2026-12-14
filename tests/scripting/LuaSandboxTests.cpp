@@ -2,13 +2,19 @@
 #include "Core/PathResolver.h"
 #include "Core/ResourceLoadQueue.h"
 #include "ECS/Components/CameraComponent.h"
+#include "ECS/Components/ColliderComponent.h"
+#include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
+#include "ECS/PhysicsSettings.h"
 #include "ECS/Systems/ISystem.h"
+#include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
+#include "GameStates/GameStateMachine.h"
+#include "GameStates/PlayState.h"
 #include "Input/IInputHandler.h"
 #include "Scene/Prefab/PrefabLibrary.h"
 #include "Scene/RuntimeLevelLoader.h"
@@ -169,6 +175,83 @@ namespace
 			end
 			return Actor
 		)lua";
+	}
+
+	void TestPausedFrameStepping()
+	{
+		ScriptTest test;
+		test.assets.Write("step_counter.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local p = self.entity:get_position()
+				self.entity:set_position(nene.vec3(p.x + 1, p.y, p.z))
+			end
+			function Actor:on_update(dt)
+				local p = self.entity:get_position()
+				self.entity:set_position(nene.vec3(p.x, p.y + 1, dt))
+			end
+			return Actor
+		)lua");
+		const auto actor = test.Actor("Step counter", "step_counter.lua");
+		test.world.GetRegistry().ctx().emplace<ECS::PhysicsSettings>(ECS::PhysicsSettings{false});
+		test.world.AddSystem(eastl::make_unique<ECS::PhysicsSystem>(test.jobs));
+		const auto body = test.world.CreateEntity("Moving body");
+		test.world.AddComponent<ECS::TransformComponent>(body);
+		test.world.AddComponent<ECS::ColliderComponent>(body);
+		auto& rigidbody = test.world.AddComponent<ECS::RigidbodyComponent>(body);
+		rigidbody.useGravity = false;
+		rigidbody.velocity.x = 6.0f;
+
+		GameStateMachine states;
+		GameStateContext context{test.input, test.world, states, {}};
+		states.PushState(eastl::make_unique<PlayState>(context));
+		test.world.NotifyPlayStarted();
+		states.TogglePause();
+		constexpr float fixedStep = ECS::PhysicsSystem::FixedTimeStep;
+		constexpr float frameDelta = fixedStep / 2.0f;
+
+		for (int frame = 0; frame < 3; ++frame) states.Update(frameDelta);
+		Check(states.IsPaused() && test.Position(body) == glm::vec3(0) && test.Position(actor) == glm::vec3(0),
+		      "Paused frames must leave physics and Lua idle");
+
+		states.RequestStep();
+		Check(test.Position(body) == glm::vec3(0) && test.Position(actor) == glm::vec3(0),
+		      "Requesting a step must wait for the gameplay update");
+		states.Update(frameDelta);
+		const auto firstPosition = test.Position(body);
+		Check(states.IsPaused() && firstPosition.x > 0.0f && test.Position(actor) == glm::vec3(1, 1, fixedStep),
+		      "One step must move the body and run one Lua update with the fixed delta");
+
+		for (int frame = 0; frame < 3; ++frame) states.Update(frameDelta);
+		Check(test.Position(body) == firstPosition && test.Position(actor) == glm::vec3(1, 1, fixedStep),
+		      "Frames after a step must wait for the next request");
+
+		states.RequestStep();
+		states.Update(frameDelta);
+		const auto secondPosition = test.Position(body);
+		Check(states.IsPaused() && secondPosition.x > firstPosition.x &&
+		          test.Position(actor) == glm::vec3(1, 2, fixedStep),
+		      "A second step must advance physics and Lua without restarting the script");
+
+		states.RequestStep();
+		states.TogglePause();
+		states.Update(frameDelta);
+		Check(!states.IsPaused() && test.Position(body) == secondPosition &&
+		          test.Position(actor) == glm::vec3(1, 3, frameDelta),
+		      "Resume must discard the queued step and use the ordinary frame delta");
+
+		states.TogglePause();
+		states.RequestStep();
+		test.world.NotifyPlayStopping();
+		states.PopToBaseState();
+		Check(!states.IsPaused(), "Stopping Play must remove the pause state");
+
+		test.world.NotifyPlayStarted();
+		states.TogglePause();
+		for (int frame = 0; frame < 3; ++frame) states.Update(frameDelta);
+		Check(states.IsPaused() && test.Position(body) == secondPosition &&
+		          test.Position(actor) == glm::vec3(1, 3, frameDelta),
+		      "A new Play session must start without the previous session's queued step");
 	}
 
 	void TestEnvironments()
@@ -878,6 +961,7 @@ int main()
 	try
 	{
 		TestEnvironments();
+		TestPausedFrameStepping();
 		TestSceneReplacementLifecycle();
 		TestRuntimeLevelLoading();
 		TestLuaLevelLoad();
