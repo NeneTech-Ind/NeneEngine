@@ -4,6 +4,7 @@
 
 #include "Graphics/Runtime/AnimationClip.h"
 #include "Graphics/Runtime/ClipPlayer.h"
+#include "Graphics/Runtime/PoseBlend.h"
 
 #include <EASTL/shared_ptr.h>
 #include <glm/vec4.hpp>
@@ -28,6 +29,7 @@ namespace NeneEngine::ECS
 			eastl::shared_ptr<const AnimationClip> idle;
 			eastl::shared_ptr<const AnimationClip> move;
 			eastl::shared_ptr<const AnimationClip> action;
+			double transitionDurationSeconds = 0.25;
 		};
 
 		ClipPlayer player;
@@ -37,6 +39,8 @@ namespace NeneEngine::ECS
 		bool ToggleMovementTransition() noexcept;
 		void RequestAction() noexcept { m_actionRequested = true; }
 		[[nodiscard]] std::optional<State> GetState() const noexcept { return m_state; }
+		[[nodiscard]] double GetTransitionTargetWeight() const noexcept { return m_poseTransition.GetTargetWeight(); }
+		[[nodiscard]] bool IsBlending() const noexcept { return m_poseTransition.IsBlending(); }
 
 		[[nodiscard]] bool Play(eastl::shared_ptr<const AnimationClip> clip,
 		                        ClipPlayer::Mode mode = ClipPlayer::Mode::OneShot);
@@ -50,12 +54,18 @@ namespace NeneEngine::ECS
 
 		void Update(float deltaTime);
 		[[nodiscard]] bool EnterState(State state);
-		void SamplePose();
+		[[nodiscard]] bool PlayClip(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
+		                            double transitionDurationSeconds);
+		void SamplePose(float deltaTime);
+		void ResetTransition();
 		void Reset();
 
 		eastl::shared_ptr<const AnimationClip> m_clip;
 		std::unique_ptr<ozz::animation::SamplingJob::Context> m_samplingContext;
 		std::vector<ozz::math::SoaTransform> m_localPose;
+		std::vector<ozz::math::SoaTransform> m_transitionSource;
+		std::vector<ozz::math::SoaTransform> m_transitionTarget;
+		PoseTransition m_poseTransition;
 		StateClips m_stateClips;
 		std::optional<State> m_state;
 		std::optional<glm::vec4> m_tintBeforeAction;
