@@ -2,6 +2,8 @@
 
 #include "GameStates/GameStateMachine.h"
 #include "Core/NeneLogger.h"
+#include "GameStates/PauseState.h"
+#include "GameStates/PlayState.h"
 
 namespace NeneEngine
 {
@@ -79,6 +81,19 @@ namespace NeneEngine
 		{
 			m_states.back()->HandleInput();
 		}
+	}
+
+	bool GameStateMachine::IsPaused() const
+	{
+		return dynamic_cast<const PauseState*>(GetCurrentState()) != nullptr;
+	}
+
+	void GameStateMachine::TogglePause()
+	{
+		if (IsPaused())
+			PopState();
+		else if (auto* playState = dynamic_cast<PlayState*>(GetCurrentState()))
+			playState->Pause();
 	}
 
 } // namespace NeneEngine

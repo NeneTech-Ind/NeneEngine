@@ -25,6 +25,9 @@ namespace NeneEngine
 
 		void HandleInput();
 
+		[[nodiscard]] bool IsPaused() const;
+		void TogglePause();
+
 		bool IsEmpty() const { return m_states.empty(); }
 
 		IGameState* GetCurrentState() const { return m_states.empty() ? nullptr : m_states.back().get(); }

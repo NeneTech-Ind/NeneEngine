@@ -22,6 +22,7 @@
 
 namespace NeneEngine
 {
+	class GameStateMachine;
 	class IImGuiBackend;
 	class InputDevice;
 	class RuntimeLevelLoader;
@@ -38,7 +39,7 @@ namespace NeneEngine
 		~EditorLayer();
 
 		void Initialize(ECS::World& world, ScriptEngine& scriptEngine, RuntimeLevelLoader& runtimeLevelLoader,
-		                IImGuiBackend* imguiBackend, InputDevice* uiInput,
+		                GameStateMachine& gameStateMachine, IImGuiBackend* imguiBackend, InputDevice* uiInput,
 		                ECS::Entity cameraEntity, RequestShutdownCallback requestShutdown,
 		                ModeChangedCallback onModeChanged);
 		void SetRenderer(IRenderAdapter* renderer);
@@ -126,6 +127,7 @@ namespace NeneEngine
 		eastl::vector<TitleBarRect> m_titleBarInteractiveRects;
 		RequestShutdownCallback m_requestShutdown;
 		ModeChangedCallback m_onModeChanged;
+		GameStateMachine* m_gameStateMachine = nullptr;
 		EditorHistory m_history;
 		EditorSceneSnapshot m_sceneSnapshot;
 		DelegateHandle m_sceneRestoredSubscription;

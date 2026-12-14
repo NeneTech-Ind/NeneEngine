@@ -56,7 +56,8 @@ namespace NeneEngine
 			}
 
 			m_editorLayer.Initialize(
-			    m_world, m_scriptEngine, m_runtimeLevelLoader, m_windowRuntimeService.GetMainImGuiBackend(),
+			    m_world, m_scriptEngine, m_runtimeLevelLoader, m_gameStateMachine,
+			    m_windowRuntimeService.GetMainImGuiBackend(),
 			    m_windowRuntimeService.GetMainWindowInput(),
 			    m_windowRuntimeService.GetMainCameraEntity(), [this]() { RequestShutdown(); },
 			    [this](EditorMode mode) { OnEditorModeChanged(mode); });
