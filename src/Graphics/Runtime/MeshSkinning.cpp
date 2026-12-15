@@ -2,12 +2,33 @@
 
 #include "Graphics/Loaders/SkinnedModelLoader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <utility>
 
 namespace NeneEngine
 {
+	bool BuildSkinningMatrices(ozz::span<const ozz::math::Float4x4> modelSpacePose, const MeshSkinBinding& skin,
+	                           std::span<glm::mat4> skinningMatrices)
+	{
+		if (skinningMatrices.size() < modelSpacePose.size() ||
+		    std::ranges::any_of(skin.joints, [modelSpacePose](const SkinJointBinding& joint)
+		                       { return joint.jointIndex >= modelSpacePose.size(); }))
+			return false;
+
+		std::ranges::fill(skinningMatrices.first(modelSpacePose.size()), glm::mat4(1.0f));
+		for (const auto& joint : skin.joints)
+		{
+			glm::mat4 jointModelMatrix(1.0f);
+			const auto& pose = modelSpacePose[joint.jointIndex];
+			for (int column = 0; column < 4; ++column)
+				ozz::math::StorePtrU(pose.cols[column], &jointModelMatrix[column].x);
+			skinningMatrices[joint.jointIndex] = jointModelMatrix * joint.inverseBindMatrix;
+		}
+		return true;
+	}
+
 	bool DeformSkinnedMesh(const SkinnedMeshPart& part, std::span<const glm::mat4> skinningMatrices,
 	                       MeshData& output)
 	{
