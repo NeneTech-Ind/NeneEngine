@@ -175,16 +175,24 @@ namespace NeneEngine
 		struct DrawState
 		{
 			Diligent::IPipelineState* pipeline = nullptr;
-			const UploadedMesh* mesh = nullptr;
+			const void* geometry = nullptr;
 			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
 			uint32_t drawCalls = 0;
 			uint32_t stateChanges = 0;
+		};
+
+		struct FrameMeshRange
+		{
+			uint64_t vertexOffset = 0;
+			uint64_t indexOffset = 0;
+			uint32_t indexCount = 0;
 		};
 
 		struct PreparedDraw
 		{
 			const RenderItem* item = nullptr;
 			const UploadedMesh* mesh = nullptr;
+			FrameMeshRange frameMesh;
 			Diligent::IPipelineState* pipeline = nullptr;
 			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
 			TextureId textureId{};
@@ -192,11 +200,12 @@ namespace NeneEngine
 			size_t submissionIndex = 0;
 		};
 
-		[[nodiscard]] PreparedDraw PrepareDraw(const RenderItem& item);
+		void UploadFrameMeshes();
+		[[nodiscard]] PreparedDraw PrepareDraw(size_t index);
 		void PrepareSortedDraws();
 		void DrawScene(DrawState& state);
 		void DrawSceneItem(const PreparedDraw& draw, DrawState& state);
-		void BindDrawState(DrawState& state, Diligent::IPipelineState* pipeline, const UploadedMesh* mesh,
+		void BindDrawState(DrawState& state, Diligent::IPipelineState* pipeline, const void* geometry,
 		                   Diligent::IShaderResourceBinding* shaderResourceBinding);
 		void DrawMesh(const PreparedDraw& draw, DrawState& state);
 		void DrawPrimitive(const RenderItem& item, DrawState& state);
@@ -217,6 +226,9 @@ namespace NeneEngine
 		uint32_t m_nextTargetId = 1;
 		Diligent::RefCntAutoPtr<Diligent::ISwapChain> m_swapChain;
 		eastl::vector<RenderItem> m_renderQueue;
+		Diligent::RefCntAutoPtr<Diligent::IBuffer> m_frameVertices;
+		Diligent::RefCntAutoPtr<Diligent::IBuffer> m_frameIndices;
+		eastl::vector<FrameMeshRange> m_frameMeshRanges;
 		eastl::vector<RenderItem> m_debugLines;
 		eastl::vector<PreparedDraw> m_preparedDraws;
 		RenderSubmissionStats m_submissionStats;

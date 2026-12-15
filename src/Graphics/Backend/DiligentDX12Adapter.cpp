@@ -6,6 +6,7 @@
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Shader.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
+#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsTools/interface/MapHelper.hpp"
 #include "../external/DiligentEngine/DiligentTools/TextureLoader/interface/TextureLoader.h"
 
 #include "Core/NeneLogger.h"
@@ -300,18 +301,27 @@ namespace NeneEngine
 			createInfo.GraphicsPipeline.InputLayout.NumElements = _countof(kMeshLayoutElements);
 		}
 
-		RefCntAutoPtr<IBuffer> CreateDrawConstantsBuffer(IRenderDevice& device, const char* name)
+		RefCntAutoPtr<IBuffer> CreateDynamicBuffer(IRenderDevice& device, const char* name,
+		                                         Diligent::BIND_FLAGS bindFlags, uint64_t size)
 		{
 			BufferDesc bufferDesc{};
 			bufferDesc.Name = name;
-			bufferDesc.Size = sizeof(DrawConstants);
-			bufferDesc.BindFlags = BIND_UNIFORM_BUFFER;
+			bufferDesc.Size = size;
+			bufferDesc.BindFlags = bindFlags;
 			bufferDesc.Usage = USAGE_DYNAMIC;
 			bufferDesc.CPUAccessFlags = CPU_ACCESS_WRITE;
 
 			RefCntAutoPtr<IBuffer> buffer;
 			device.CreateBuffer(bufferDesc, nullptr, &buffer);
 			return buffer;
+		}
+
+		void EnsureFrameBuffer(IRenderDevice& device, RefCntAutoPtr<IBuffer>& buffer, const char* name,
+		                       Diligent::BIND_FLAGS bindFlags, uint64_t requiredSize)
+		{
+			const uint64_t size = buffer ? buffer->GetDesc().Size : 0;
+			if (size < requiredSize)
+				buffer = CreateDynamicBuffer(device, name, bindFlags, (eastl::max)(requiredSize, size + size / 2));
 		}
 
 		bool CreateDrawPipeline(IRenderDevice& device, const GraphicsPipelineStateCreateInfo& createInfo,
@@ -326,7 +336,8 @@ namespace NeneEngine
 				return false;
 			}
 
-			pipeline.constantBuffer = CreateDrawConstantsBuffer(device, constantBufferName);
+			pipeline.constantBuffer =
+			    CreateDynamicBuffer(device, constantBufferName, BIND_UNIFORM_BUFFER, sizeof(DrawConstants));
 			if (!pipeline.constantBuffer)
 			{
 				NENE_LOG_ERROR("Failed to create constant buffer for '{}'", name);
@@ -737,6 +748,9 @@ namespace NeneEngine
 		if (m_shared && m_shared->immediateContext) m_shared->immediateContext->Flush();
 
 		m_renderQueue.clear();
+		m_frameMeshRanges.clear();
+		m_frameVertices.Release();
+		m_frameIndices.Release();
 		m_debugLines.clear();
 		m_preparedDraws.clear();
 		m_submissionStats = {};
@@ -1360,22 +1374,72 @@ namespace NeneEngine
 		}
 	}
 
-	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const UploadedMesh* mesh,
+	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const void* geometry,
 	                                        IShaderResourceBinding* shaderResourceBinding)
 	{
-		if (state.drawCalls != 0 &&
-		    (state.pipeline != pipeline || state.mesh != mesh || state.shaderResourceBinding != shaderResourceBinding))
+		if (state.drawCalls != 0 && (state.pipeline != pipeline || state.geometry != geometry ||
+		                             state.shaderResourceBinding != shaderResourceBinding))
 			++state.stateChanges;
 		if (state.pipeline != pipeline) m_shared->immediateContext->SetPipelineState(pipeline);
 		state.pipeline = pipeline;
-		state.mesh = mesh;
+		state.geometry = geometry;
 		state.shaderResourceBinding = shaderResourceBinding;
 	}
 
-	DiligentDX12Adapter::PreparedDraw DiligentDX12Adapter::PrepareDraw(const RenderItem& item)
+	void DiligentDX12Adapter::UploadFrameMeshes()
 	{
-		PreparedDraw draw{.item = &item, .mesh = FindUploaded(m_shared->uploadedMeshes, item.meshId.value)};
-		if (draw.mesh == nullptr)
+		m_frameMeshRanges.clear();
+		uint64_t vertexBytes = 0;
+		uint64_t indexBytes = 0;
+		for (const auto& item : m_renderQueue)
+		{
+			const auto& mesh = item.frameMesh;
+			if (!mesh || mesh->vertices.empty() || mesh->indices.empty()) continue;
+			vertexBytes += mesh->vertices.size() * sizeof(Vertex);
+			indexBytes += mesh->indices.size() * sizeof(uint32_t);
+		}
+		if (indexBytes == 0) return;
+
+		NENE_PROFILE_SCOPE("Upload Frame Meshes");
+		EnsureFrameBuffer(*m_shared->device, m_frameVertices, "Frame Mesh Vertices", BIND_VERTEX_BUFFER, vertexBytes);
+		EnsureFrameBuffer(*m_shared->device, m_frameIndices, "Frame Mesh Indices", BIND_INDEX_BUFFER, indexBytes);
+		if (!m_frameVertices || !m_frameIndices) return;
+
+		MapHelper<uint8_t> vertices(m_shared->immediateContext, m_frameVertices, MAP_WRITE, MAP_FLAG_DISCARD);
+		MapHelper<uint8_t> indices(m_shared->immediateContext, m_frameIndices, MAP_WRITE, MAP_FLAG_DISCARD);
+		if (vertices == nullptr || indices == nullptr) return;
+
+		m_frameMeshRanges.resize(m_renderQueue.size());
+		uint64_t vertexOffset = 0;
+		uint64_t indexOffset = 0;
+		for (size_t index = 0; index < m_renderQueue.size(); ++index)
+		{
+			const auto& mesh = m_renderQueue[index].frameMesh;
+			if (!mesh || mesh->vertices.empty() || mesh->indices.empty()) continue;
+			m_frameMeshRanges[index] = {vertexOffset, indexOffset, static_cast<uint32_t>(mesh->indices.size())};
+			const size_t vertexSize = mesh->vertices.size() * sizeof(Vertex);
+			const size_t indexSize = mesh->indices.size() * sizeof(uint32_t);
+			std::memcpy(vertices + vertexOffset, mesh->vertices.data(), vertexSize);
+			std::memcpy(indices + indexOffset, mesh->indices.data(), indexSize);
+			vertexOffset += vertexSize;
+			indexOffset += indexSize;
+		}
+	}
+
+	DiligentDX12Adapter::PreparedDraw DiligentDX12Adapter::PrepareDraw(size_t index)
+	{
+		const RenderItem& item = m_renderQueue[index];
+		PreparedDraw draw{.item = &item};
+		if (item.frameMesh)
+		{
+			if (!m_frameMeshRanges.empty()) draw.frameMesh = m_frameMeshRanges[index];
+			if (draw.frameMesh.indexCount == 0) return draw;
+		}
+		else
+		{
+			draw.mesh = FindUploaded(m_shared->uploadedMeshes, item.meshId.value);
+		}
+		if (draw.mesh == nullptr && !item.frameMesh)
 		{
 			draw.pipeline = m_shared->primitivePipelines[static_cast<size_t>(item.primitiveType)].pipelineState;
 			return draw;
@@ -1410,9 +1474,10 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::DrawScene(DrawState& state)
 	{
+		if (m_renderQueue.empty()) return;
+		UploadFrameMeshes();
 		const bool sorted = m_sortRenderItems && m_renderQueue.size() >= 2;
 		if (sorted) PrepareSortedDraws();
-		if (m_renderQueue.empty()) return;
 
 		NENE_PROFILE_SCOPE("Scene Draws");
 		ScopedRenderDebugGroup sceneGroup(*this, "Scene Draws");
@@ -1422,7 +1487,7 @@ namespace NeneEngine
 		}
 		else
 		{
-			for (const auto& item : m_renderQueue) DrawSceneItem(PrepareDraw(item), state);
+			for (size_t index = 0; index < m_renderQueue.size(); ++index) DrawSceneItem(PrepareDraw(index), state);
 		}
 	}
 
@@ -1433,9 +1498,10 @@ namespace NeneEngine
 		const auto started = std::chrono::steady_clock::now();
 		m_preparedDraws.clear();
 		m_preparedDraws.reserve(m_renderQueue.size());
-		for (const auto& item : m_renderQueue)
+		for (size_t index = 0; index < m_renderQueue.size(); ++index)
 		{
-			auto draw = PrepareDraw(item);
+			const auto& item = m_renderQueue[index];
+			auto draw = PrepareDraw(index);
 			const float depth = -(item.viewMatrix * item.modelMatrix[3]).z;
 			draw.depth = std::isfinite(depth) ? depth : (std::numeric_limits<float>::max)();
 			draw.submissionIndex = m_preparedDraws.size();
@@ -1474,9 +1540,9 @@ namespace NeneEngine
 	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawState& state)
 	{
 		const uint32_t previousDrawCalls = state.drawCalls;
-		if (draw.mesh != nullptr)
+		if (draw.mesh != nullptr || draw.frameMesh.indexCount != 0)
 			DrawMesh(draw, state);
-		else
+		else if (!draw.item->frameMesh)
 			DrawPrimitive(*draw.item, state);
 		const uint32_t drawCalls = state.drawCalls - previousDrawCalls;
 		if (draw.item->primitiveType == PrimitiveType::DebugLine)
@@ -1500,7 +1566,6 @@ namespace NeneEngine
 	void DiligentDX12Adapter::DrawMesh(const PreparedDraw& draw, DrawState& state)
 	{
 		const RenderItem& item = *draw.item;
-		const UploadedMesh& mesh = *draw.mesh;
 		if (draw.pipeline == nullptr || !m_shared->meshPipeline.constantBuffer)
 		{
 			NENE_LOG_WARN("DiligentDX12Adapter: mesh pipeline resources are missing for mesh {}", item.meshId.value);
@@ -1510,22 +1575,26 @@ namespace NeneEngine
 		if (!WriteDrawConstants(m_shared->meshPipeline.constantBuffer, item)) return;
 
 		IDeviceContext& context = *m_shared->immediateContext;
-		IBuffer* vertexBuffers[] = {mesh.vertexBuffer};
-		const Uint64 offsets[] = {0};
+		const auto* mesh = draw.mesh;
+		IBuffer* vertexBuffers[] = {mesh ? mesh->vertexBuffer.RawPtr() : m_frameVertices.RawPtr()};
+		IBuffer* indexBuffer = mesh ? mesh->indexBuffer.RawPtr() : m_frameIndices.RawPtr();
+		const Uint64 offsets[] = {draw.frameMesh.vertexOffset};
+		const uint32_t indexCount = mesh ? mesh->indexCount : draw.frameMesh.indexCount;
 
-		BindDrawState(state, draw.pipeline, draw.mesh, draw.shaderResourceBinding);
+		const void* geometry = mesh ? static_cast<const void*>(mesh) : item.frameMesh.get();
+		BindDrawState(state, draw.pipeline, geometry, draw.shaderResourceBinding);
 		context.SetVertexBuffers(0, 1, vertexBuffers, offsets, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
 		                         SET_VERTEX_BUFFERS_FLAG_RESET);
-		context.SetIndexBuffer(mesh.indexBuffer, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+		context.SetIndexBuffer(indexBuffer, draw.frameMesh.indexOffset, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 		if (draw.shaderResourceBinding != nullptr)
 			context.CommitShaderResources(draw.shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
-		context.DrawIndexed(DrawIndexedAttribs{mesh.indexCount, VT_UINT32, kDrawVerifyFlags});
+		context.DrawIndexed(DrawIndexedAttribs{indexCount, VT_UINT32, kDrawVerifyFlags});
 		++state.drawCalls;
 
-		NENE_LOG_DEBUG("DiligentDX12Adapter: drew uploaded mesh={} material={} shader={} indices={} "
+		NENE_LOG_DEBUG("DiligentDX12Adapter: drew mesh={} material={} shader={} indices={} "
 		               "texture={} tint=({:.2f}, {:.2f}, {:.2f}, {:.2f})",
-		               item.meshId.value, item.materialId.value, item.shaderId.value, mesh.indexCount,
+		               item.meshId.value, item.materialId.value, item.shaderId.value, indexCount,
 		               item.textureId.value, item.tint.r, item.tint.g, item.tint.b, item.tint.a);
 	}
 
