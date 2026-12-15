@@ -9,6 +9,7 @@
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
+#include "Editor/Commands/DuplicateEntitiesCommand.h"
 #include "Editor/EditorContext.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
@@ -110,6 +111,7 @@ namespace NeneEngine
 		ImGui::Separator();
 
 		m_clickedEntity = ECS::NullEntity;
+		m_duplicateEntity = ECS::NullEntity;
 		m_treeRows.clear();
 		bool clearSelection = false;
 		if (ImGui::BeginChild("##EntityTree"))
@@ -155,6 +157,7 @@ namespace NeneEngine
 			m_revealedEntity = context.selection.GetActiveEntity();
 			m_revealPath.clear();
 		}
+		if (m_duplicateEntity != ECS::NullEntity) DuplicateSelection(context, m_duplicateEntity);
 		DrawPrefabDialog(context);
 	}
 
@@ -334,6 +337,7 @@ namespace NeneEngine
 	void HierarchyPanel::DrawEntityContextMenu(EditorContext& context, ECS::Entity entity)
 	{
 		if (!ImGui::BeginPopupContextItem()) return;
+		if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, context.CanEdit())) m_duplicateEntity = entity;
 		if (ImGui::MenuItem("Create Prefab from Entity...", nullptr, false, context.CanEdit() && context.prefabs != nullptr))
 			m_prefabDraft = PrefabDraft{entity, context.sceneGeneration, {}, {}};
 		ImGui::EndPopup();
