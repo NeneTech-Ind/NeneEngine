@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <EASTL/shared_ptr.h>
 #include <EASTL/vector.h>
 #include <cstdint>
 #include <glm/glm.hpp>
@@ -30,15 +31,20 @@ namespace NeneEngine
 	{
 	  public:
 		ImportedSkeleton(ozz::animation::Skeleton skeleton, eastl::vector<MeshSkinBinding> meshSkins)
-		    : m_skeleton(std::move(skeleton)), m_meshSkins(std::move(meshSkins))
+		    : m_skeleton(eastl::make_shared<ozz::animation::Skeleton>(std::move(skeleton))),
+		      m_meshSkins(std::move(meshSkins))
 		{
 		}
 
-		[[nodiscard]] const ozz::animation::Skeleton& GetSkeleton() const noexcept { return m_skeleton; }
+		[[nodiscard]] const ozz::animation::Skeleton& GetSkeleton() const noexcept { return *m_skeleton; }
+		[[nodiscard]] eastl::shared_ptr<const ozz::animation::Skeleton> GetSharedSkeleton() const noexcept
+		{
+			return m_skeleton;
+		}
 		[[nodiscard]] const eastl::vector<MeshSkinBinding>& GetMeshSkins() const noexcept { return m_meshSkins; }
 
 	  private:
-		ozz::animation::Skeleton m_skeleton;
+		eastl::shared_ptr<const ozz::animation::Skeleton> m_skeleton;
 		eastl::vector<MeshSkinBinding> m_meshSkins;
 	};
 

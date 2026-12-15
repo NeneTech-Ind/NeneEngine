@@ -2,7 +2,10 @@
 
 #include "ECS/Components/AnimationPlaybackComponent.h"
 
+#include "Core/NeneLogger.h"
+
 #include <cmath>
+#include <initializer_list>
 #include <utility>
 
 namespace NeneEngine::ECS
@@ -12,9 +15,40 @@ namespace NeneEngine::ECS
 		using State = AnimationPlaybackComponent::State;
 		using StateClips = AnimationPlaybackComponent::StateClips;
 
-		bool HasCompatibleJointCount(const AnimationClip* clip, const ozz::animation::Skeleton* skeleton) noexcept
+		bool ValidateClips(const ozz::animation::Skeleton* skeleton, std::initializer_list<const AnimationClip*> clips)
 		{
-			return !clip || !skeleton || clip->GetAnimation().num_tracks() == skeleton->num_joints();
+			if (!skeleton)
+			{
+				for (const auto* clip : clips)
+				{
+					if (!clip || !clip->GetSourceSkeleton()) continue;
+					skeleton = clip->GetSourceSkeleton();
+					break;
+				}
+			}
+
+			const AnimationClip* first = nullptr;
+			for (const auto* clip : clips)
+			{
+				if (!clip) continue;
+				if (!skeleton)
+				{
+					if (!first) first = clip;
+					if (clip->GetAnimation().num_tracks() == first->GetAnimation().num_tracks()) continue;
+					NENE_LOG_ERROR("Animation clip '{}' has {} tracks, expected {} for '{}'", clip->GetName(),
+					               clip->GetAnimation().num_tracks(), first->GetAnimation().num_tracks(),
+					               first->GetName());
+					return false;
+				}
+
+				const auto mismatch = clip->GetSkeletonMismatch(*skeleton);
+				if (mismatch.empty()) continue;
+				NENE_LOG_ERROR("Animation clip '{}' is incompatible with the target skeleton: {} (source '{}')",
+				               clip->GetName(), mismatch,
+				               clip->GetSourcePath().empty() ? "<procedural>" : clip->GetSourcePath());
+				return false;
+			}
+			return true;
 		}
 
 		struct Transition
@@ -43,14 +77,13 @@ namespace NeneEngine::ECS
 		    {&StateClips::move, ClipPlayer::Mode::Loop},
 		    {&StateClips::action, ClipPlayer::Mode::OneShot},
 		};
-	}
+	} // namespace
 
 	bool AnimationPlaybackComponent::BindSkeleton(eastl::shared_ptr<const ozz::animation::Skeleton> skeleton)
 	{
-		if (!skeleton || skeleton->num_joints() == 0 || !HasCompatibleJointCount(m_clip.get(), skeleton.get()) ||
-		    !HasCompatibleJointCount(m_stateClips.idle.get(), skeleton.get()) ||
-		    !HasCompatibleJointCount(m_stateClips.move.get(), skeleton.get()) ||
-		    !HasCompatibleJointCount(m_stateClips.action.get(), skeleton.get()))
+		if (!skeleton || skeleton->num_joints() == 0 ||
+		    !ValidateClips(skeleton.get(),
+		                   {m_clip.get(), m_stateClips.idle.get(), m_stateClips.move.get(), m_stateClips.action.get()}))
 			return false;
 
 		std::vector<ozz::math::Float4x4> pose(skeleton->num_joints());
@@ -64,10 +97,16 @@ namespace NeneEngine::ECS
 
 	bool AnimationPlaybackComponent::ConfigureStateClips(StateClips clips)
 	{
-		if (!clips.move || !clips.action || !std::isfinite(clips.transitionDurationSeconds) ||
-		    clips.transitionDurationSeconds < 0.0 || !HasCompatibleJointCount(clips.move.get(), m_skeleton.get()) ||
-		    !HasCompatibleJointCount(clips.action.get(), m_skeleton.get()) || !Play(clips.idle, ClipPlayer::Mode::Loop))
+		if (!clips.idle || !clips.move || !clips.action || !std::isfinite(clips.transitionDurationSeconds) ||
+		    clips.transitionDurationSeconds < 0.0 ||
+		    !ValidateClips(m_skeleton.get(), {clips.idle.get(), clips.move.get(), clips.action.get()}))
 			return false;
+		if (!PlayClip(clips.idle, ClipPlayer::Mode::Loop, 0.0))
+		{
+			NENE_LOG_ERROR("Could not start animation clip '{}' from '{}'", clips.idle->GetName(),
+			               clips.idle->GetSourcePath());
+			return false;
+		}
 		m_stateClips = std::move(clips);
 		m_state = State::Idle;
 		m_actionRequested = false;
@@ -111,6 +150,14 @@ namespace NeneEngine::ECS
 
 	bool AnimationPlaybackComponent::Play(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode)
 	{
+		if (!clip) return false;
+		if (m_skeleton)
+		{
+			if (!ValidateClips(m_skeleton.get(), {clip.get()})) return false;
+		}
+		else if (!ValidateClips(nullptr, {m_clip.get(), m_stateClips.idle.get(), m_stateClips.move.get(),
+		                                  m_stateClips.action.get(), clip.get()}))
+			return false;
 		return PlayClip(std::move(clip), mode, 0.0);
 	}
 
@@ -118,18 +165,15 @@ namespace NeneEngine::ECS
 	                                          double transitionDurationSeconds)
 	{
 		ClipPlayer nextPlayer = player;
-		if (!clip || !HasCompatibleJointCount(clip.get(), m_skeleton.get()) ||
-		    !nextPlayer.Play(clip->GetDurationSeconds(), mode))
-			return false;
+		if (!clip || !nextPlayer.Play(clip->GetDurationSeconds(), mode)) return false;
 
 		const auto& animation = clip->GetAnimation();
 		auto context = std::make_unique<ozz::animation::SamplingJob::Context>(animation.num_tracks());
 		std::vector<ozz::math::SoaTransform> pose(animation.num_soa_tracks());
 		if (!clip->SampleLocalPose(nextPlayer.GetTimeSeconds(), *context, {pose.data(), pose.size()})) return false;
 		ResetTransition();
-		const bool canBlend = transitionDurationSeconds > 0.0 && m_clip &&
-		                      m_clip->GetAnimation().num_tracks() == animation.num_tracks();
-		if (canBlend && m_poseTransition.Start(transitionDurationSeconds))
+		// Only the prevalidated state clips use a nonzero transition duration.
+		if (transitionDurationSeconds > 0.0 && m_clip && m_poseTransition.Start(transitionDurationSeconds))
 		{
 			m_transitionSource = m_localPose;
 			m_transitionTarget = std::move(pose);
