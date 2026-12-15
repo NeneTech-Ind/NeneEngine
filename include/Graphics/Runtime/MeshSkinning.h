@@ -7,6 +7,7 @@
 
 namespace NeneEngine
 {
+	class ImportedSkinnedModel;
 	struct MeshData;
 	struct MeshSkinBinding;
 	struct SkinnedMeshPart;
@@ -15,4 +16,6 @@ namespace NeneEngine
 	                                         const MeshSkinBinding& skin, std::span<glm::mat4> skinningMatrices);
 	[[nodiscard]] bool DeformSkinnedMesh(const SkinnedMeshPart& part, std::span<const glm::mat4> skinningMatrices,
 	                                     MeshData& output);
+	[[nodiscard]] bool DeformSkinnedModel(const ImportedSkinnedModel& model,
+	                                      ozz::span<const ozz::math::Float4x4> modelSpacePose, MeshData& output);
 }

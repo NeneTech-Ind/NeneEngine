@@ -3,6 +3,7 @@
 #include "ECS/World.h"
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
@@ -215,6 +216,9 @@ namespace NeneEngine::ECS
 		    m_registry.on_construct<MeshRendererComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		    m_registry.on_update<MeshRendererComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		    m_registry.on_destroy<MeshRendererComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_construct<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_update<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_destroy<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		};
 	}
 
@@ -343,6 +347,13 @@ namespace NeneEngine::ECS
 		}
 
 		(void)m_visibilityRegistry.Register(entity);
+		const auto* skin = m_registry.try_get<SkinnedMeshComponent>(entity);
+		if (skin != nullptr && skin->geometry && skin->Matches(*mesh))
+		{
+			if (m_visibilityGeometry) m_visibilityGeometry->Forget(entity);
+			UpdateVisibilityBounds(entity, skin->localBounds, matrices);
+			return;
+		}
 		if (mesh->meshPath.empty())
 		{
 			if (m_visibilityGeometry) m_visibilityGeometry->Forget(entity);

@@ -120,7 +120,7 @@ namespace NeneEngine::ECS
 		EntitySet m_visibilityTransformChanges;
 		eastl::unordered_map<Entity, Entity, std::hash<Entity>> m_visibilityParents;
 		eastl::unordered_map<Entity, EntitySet, std::hash<Entity>> m_visibilityChildren;
-		eastl::array<entt::scoped_connection, 9> m_visibilityObservers;
+		eastl::array<entt::scoped_connection, 12> m_visibilityObservers;
 		bool m_rebuildVisibility = false;
 		eastl::vector<eastl::unique_ptr<ISystem>> m_systems;
 		eastl::deque<Entity> m_pendingDestruction;
