@@ -9,6 +9,7 @@
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
+#include "Graphics/Loaders/SkeletonLoader.h"
 
 #include <chrono>
 #include <utility>
@@ -17,6 +18,24 @@ namespace NeneEngine::ECS
 {
 	namespace
 	{
+		eastl::shared_ptr<const ozz::animation::Skeleton> ResolvePlaybackSkeleton(
+		    const MeshRendererComponent* renderer, const AnimationSceneClipsComponent& clips,
+		    const ImportedAnimatedModel& model)
+		{
+			if (!renderer || renderer->meshPath.empty() || renderer->meshPath == clips.modelPath)
+				return model.GetSkeleton().GetSharedSkeleton();
+
+			const auto meshPath = ResolveFromExecutionRoots(PathFromUtf8(renderer->meshPath));
+			if (meshPath.empty())
+			{
+				NENE_LOG_ERROR("Animation target mesh was not found: '{}'", renderer->meshPath);
+				return {};
+			}
+			const auto target = ResourceManager::GetInstance().Load<ImportedSkeleton>(GenericPathToUtf8(meshPath));
+			if (!target) return {};
+			return target->GetData().GetSharedSkeleton();
+		}
+
 		void UpdateActionTint(MeshRendererComponent& renderer, std::optional<glm::vec4>& previousTint,
 		                      const std::optional<glm::vec4>& actionTint)
 		{
@@ -31,7 +50,7 @@ namespace NeneEngine::ECS
 				previousTint.reset();
 			}
 		}
-	}
+	} // namespace
 
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
@@ -86,7 +105,8 @@ namespace NeneEngine::ECS
 				const auto* clip = model->GetData().FindClip(name);
 				if (!clip)
 				{
-					NENE_LOG_ERROR("Animation clip '{}' for state '{}' was not found in '{}'", name, state, clips.modelPath);
+					NENE_LOG_ERROR("Animation clip '{}' for state '{}' was not found in '{}'", name, state,
+					               clips.modelPath);
 					return eastl::shared_ptr<const AnimationClip>{};
 				}
 				return eastl::shared_ptr<const AnimationClip>(model, clip);
@@ -95,14 +115,18 @@ namespace NeneEngine::ECS
 			    findClip(clips.idle, "Idle"), findClip(clips.move, "Move"), findClip(clips.action, "Action")};
 			if (!stateClips.idle || !stateClips.move || !stateClips.action) continue;
 
-			auto skeleton = eastl::shared_ptr<const ozz::animation::Skeleton>(
-			    model, &model->GetData().GetSkeleton().GetSkeleton());
+			auto skeleton =
+			    ResolvePlaybackSkeleton(registry.try_get<MeshRendererComponent>(entity), clips, model->GetData());
+			if (!skeleton) continue;
+
 			AnimationPlaybackComponent playback;
-			if (playback.BindSkeleton(std::move(skeleton)) && playback.ConfigureStateClips(std::move(stateClips)))
+			if (!playback.BindSkeleton(std::move(skeleton)))
+			{
+				NENE_LOG_ERROR("Could not bind the skeleton for animation model '{}'", clips.modelPath);
+				continue;
+			}
+			if (playback.ConfigureStateClips(std::move(stateClips)))
 				registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
-			else
-				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,
-				               clips.action, clips.modelPath);
 		}
 	}
 
