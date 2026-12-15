@@ -563,6 +563,8 @@ namespace NeneEngine
 
 		SectionNavigation navigation;
 		DrawEntityHeader(context);
+		if (context.selection.GetCount() > 1)
+			ImGui::TextDisabled("%zu selected. Editing the active entity.", context.selection.GetCount());
 		DrawComponentToolbar(context, navigation);
 		ImGui::Separator();
 		if (ImGui::BeginChild("##InspectorComponents", ImVec2(0.0f, 0.0f), ImGuiChildFlags_NavFlattened))
