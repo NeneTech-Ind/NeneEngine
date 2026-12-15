@@ -5,6 +5,7 @@
 #include "Graphics/Runtime/AnimationClip.h"
 #include "Graphics/Runtime/ClipPlayer.h"
 #include "Graphics/Runtime/PoseBlend.h"
+#include "Graphics/Runtime/SkeletonPose.h"
 
 #include <EASTL/shared_ptr.h>
 #include <glm/vec4.hpp>
@@ -34,6 +35,7 @@ namespace NeneEngine::ECS
 
 		ClipPlayer player;
 
+		[[nodiscard]] bool BindSkeleton(eastl::shared_ptr<const ozz::animation::Skeleton> skeleton);
 		[[nodiscard]] bool ConfigureStateClips(StateClips clips);
 		void SetMoving(bool moving) noexcept { m_moving = moving; }
 		bool ToggleMovementTransition() noexcept;
@@ -48,6 +50,10 @@ namespace NeneEngine::ECS
 		{
 			return {m_localPose.data(), m_localPose.size()};
 		}
+		[[nodiscard]] ozz::span<const ozz::math::Float4x4> GetModelSpacePose() const noexcept
+		{
+			return {m_modelSpacePose.data(), m_modelSpacePose.size()};
+		}
 
 	  private:
 		friend class AnimationPlaybackSystem;
@@ -57,6 +63,7 @@ namespace NeneEngine::ECS
 		[[nodiscard]] bool PlayClip(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
 		                            double transitionDurationSeconds);
 		void SamplePose(float deltaTime);
+		void UpdateModelSpacePose();
 		void ResetTransition();
 		void Reset();
 
@@ -66,6 +73,8 @@ namespace NeneEngine::ECS
 		std::vector<ozz::math::SoaTransform> m_transitionSource;
 		std::vector<ozz::math::SoaTransform> m_transitionTarget;
 		PoseTransition m_poseTransition;
+		eastl::shared_ptr<const ozz::animation::Skeleton> m_skeleton;
+		std::vector<ozz::math::Float4x4> m_modelSpacePose;
 		StateClips m_stateClips;
 		std::optional<State> m_state;
 		std::optional<glm::vec4> m_tintBeforeAction;

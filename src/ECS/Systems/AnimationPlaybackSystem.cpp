@@ -95,8 +95,10 @@ namespace NeneEngine::ECS
 			    findClip(clips.idle, "Idle"), findClip(clips.move, "Move"), findClip(clips.action, "Action")};
 			if (!stateClips.idle || !stateClips.move || !stateClips.action) continue;
 
+			auto skeleton = eastl::shared_ptr<const ozz::animation::Skeleton>(
+			    model, &model->GetData().GetSkeleton().GetSkeleton());
 			AnimationPlaybackComponent playback;
-			if (playback.ConfigureStateClips(std::move(stateClips)))
+			if (playback.BindSkeleton(std::move(skeleton)) && playback.ConfigureStateClips(std::move(stateClips)))
 				registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
 			else
 				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,
