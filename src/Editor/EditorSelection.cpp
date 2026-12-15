@@ -2,6 +2,8 @@
 
 #include "Editor/EditorSelection.h"
 
+#include "ECS/Components/HierarchyComponent.h"
+
 #include <EASTL/algorithm.h>
 
 namespace NeneEngine
@@ -49,6 +51,33 @@ namespace NeneEngine
 	ECS::Entity EditorSelection::GetActiveEntity() const
 	{
 		return IsEmpty() ? ECS::NullEntity : m_entities.back();
+	}
+
+	eastl::vector<ECS::Entity> EditorSelection::GetRoots(const entt::registry& registry) const
+	{
+		eastl::vector<ECS::Entity> roots;
+		const auto* hierarchy = registry.storage<ECS::HierarchyComponent>();
+		const size_t maxDepth = hierarchy != nullptr ? hierarchy->size() : 0;
+		for (const ECS::Entity entity : m_entities)
+		{
+			if (!registry.valid(entity)) continue;
+
+			ECS::Entity ancestor = entity;
+			bool hasSelectedAncestor = false;
+			for (size_t depth = 0; depth < maxDepth; ++depth)
+			{
+				const auto* node = registry.try_get<ECS::HierarchyComponent>(ancestor);
+				if (node == nullptr || !registry.valid(node->parent)) break;
+				ancestor = node->parent;
+				if (Contains(ancestor))
+				{
+					hasSelectedAncestor = true;
+					break;
+				}
+			}
+			if (!hasSelectedAncestor) roots.push_back(entity);
+		}
+		return roots;
 	}
 
 } // namespace NeneEngine

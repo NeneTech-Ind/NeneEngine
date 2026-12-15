@@ -24,6 +24,7 @@ namespace NeneEngine
 		[[nodiscard]] size_t GetCount() const { return m_entities.size(); }
 		[[nodiscard]] ECS::Entity GetActiveEntity() const;
 		[[nodiscard]] const eastl::vector<ECS::Entity>& GetEntities() const { return m_entities; }
+		[[nodiscard]] eastl::vector<ECS::Entity> GetRoots(const entt::registry& registry) const;
 
 	private:
 		eastl::vector<ECS::Entity> m_entities;
