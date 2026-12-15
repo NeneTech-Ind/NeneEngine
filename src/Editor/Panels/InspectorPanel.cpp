@@ -360,7 +360,7 @@ namespace NeneEngine
 	void InspectorPanel::DrawComponent(EditorContext& context, SectionNavigation& navigation, const char* icon,
 	                                   const char* label, DrawFields&& drawFields)
 	{
-		const ECS::Entity entity = context.selectedEntity;
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 		Component* component = context.world.GetComponent<Component>(entity);
 		if (component == nullptr) return;
 
@@ -422,12 +422,13 @@ namespace NeneEngine
 
 	template <typename Component> void InspectorPanel::DrawRemoveMenu(EditorContext& context, const char* label)
 	{
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 		if (!ImGui::BeginPopupContextItem()) return;
 
 		using Command = ComponentPresenceCommand<Component>;
 		const eastl::string itemLabel = eastl::string(NENE_ICON_CLOSE " Remove ") + label;
 		if (ImGui::MenuItem(itemLabel.c_str(), nullptr, false, context.CanEdit()))
-			m_pendingCommand = eastl::make_unique<Command>(std::string("Remove ") + label, context.selectedEntity,
+			m_pendingCommand = eastl::make_unique<Command>(std::string("Remove ") + label, entity,
 			                                               Command::Action::Remove, Component{});
 		ImGui::EndPopup();
 	}
@@ -435,12 +436,13 @@ namespace NeneEngine
 	template <typename Component>
 	bool InspectorPanel::DrawAddItem(EditorContext& context, const char* icon, const char* label)
 	{
-		if (context.world.HasComponent<Component>(context.selectedEntity)) return false;
+		const ECS::Entity entity = context.selection.GetActiveEntity();
+		if (context.world.HasComponent<Component>(entity)) return false;
 
 		using Command = ComponentPresenceCommand<Component>;
 		const eastl::string itemLabel = eastl::string(icon) + " " + label;
 		if (ImGui::Selectable(itemLabel.c_str()))
-			m_pendingCommand = eastl::make_unique<Command>(std::string("Add ") + label, context.selectedEntity,
+			m_pendingCommand = eastl::make_unique<Command>(std::string("Add ") + label, entity,
 			                                               Command::Action::Add, Component{});
 		return true;
 	}
@@ -499,7 +501,8 @@ namespace NeneEngine
 
 	bool InspectorPanel::DrawAddScript(EditorContext& context)
 	{
-		if (context.world.HasComponent<ECS::ScriptComponent>(context.selectedEntity)) return false;
+		const ECS::Entity entity = context.selection.GetActiveEntity();
+		if (context.world.HasComponent<ECS::ScriptComponent>(entity)) return false;
 		if (!ImGui::BeginMenu(NENE_ICON_FILE_CODE " Script")) return true;
 
 		if (ImGui::IsWindowAppearing())
@@ -535,7 +538,7 @@ namespace NeneEngine
 		{
 			if (!ImGui::MenuItem(path.c_str())) continue;
 			using Command = ComponentPresenceCommand<ECS::ScriptComponent>;
-			m_pendingCommand = eastl::make_unique<Command>("Add Script", context.selectedEntity, Command::Action::Add,
+			m_pendingCommand = eastl::make_unique<Command>("Add Script", entity, Command::Action::Add,
 			                                               ECS::ScriptComponent{path, {}});
 			break;
 		}
@@ -545,10 +548,9 @@ namespace NeneEngine
 
 	void InspectorPanel::Draw(EditorContext& context)
 	{
-		if (context.selectedEntity != ECS::NullEntity && !context.world.GetRegistry().valid(context.selectedEntity))
-			context.selectedEntity = ECS::NullEntity;
+		context.selection.RemoveInvalid(context.world.GetRegistry());
 
-		if (context.selectedEntity == ECS::NullEntity)
+		if (context.selection.GetActiveEntity() == ECS::NullEntity)
 		{
 			FinishScriptFieldEdit(context);
 			m_commitPendingEdit = nullptr;
@@ -576,7 +578,8 @@ namespace NeneEngine
 
 	bool InspectorPanel::DrawScript(EditorContext& context, SectionNavigation& navigation)
 	{
-		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(context.selectedEntity);
+		const ECS::Entity entity = context.selection.GetActiveEntity();
+		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(entity);
 		if (script == nullptr || !navigation.DrawHeader(NENE_ICON_FILE_CODE, "Script")) return false;
 
 		ComponentCardScope card;
@@ -611,7 +614,7 @@ namespace NeneEngine
 		const bool canEdit = context.CanEdit();
 		bool editActive = false;
 		ImGui::PushID("Script");
-		ImGui::PushID(static_cast<int>(entt::to_integral(context.selectedEntity)));
+		ImGui::PushID(static_cast<int>(entt::to_integral(entity)));
 		ImGui::PushID(script->scriptPath.c_str());
 		ImGui::PushID(std::to_string(revision).c_str());
 		ImGui::BeginDisabled(!canEdit);
@@ -619,7 +622,7 @@ namespace NeneEngine
 		{
 			const auto override = script->fields.find(field.name);
 			const auto& saved = override != script->fields.end() ? override->second : field.defaultValue;
-			const bool editing = canEdit && m_scriptFieldEdit && m_scriptFieldEdit->entity == context.selectedEntity &&
+			const bool editing = canEdit && m_scriptFieldEdit && m_scriptFieldEdit->entity == entity &&
 			                     m_scriptFieldEdit->path == script->scriptPath && m_scriptFieldEdit->field == field.name;
 			auto value = editing ? m_scriptFieldEdit->value : saved;
 			if (value.index() != field.defaultValue.index()) value = field.defaultValue;
@@ -641,7 +644,7 @@ namespace NeneEngine
 					m_scriptFieldEdit->value = std::move(value);
 				else
 				{
-					ScriptFieldEdit edit{context.selectedEntity, script->scriptPath, revision, field.name, saved,
+					ScriptFieldEdit edit{entity, script->scriptPath, revision, field.name, saved,
 					                     std::move(value)};
 					FinishScriptFieldEdit(context);
 					m_scriptFieldEdit = std::move(edit);
@@ -664,6 +667,7 @@ namespace NeneEngine
 
 	void InspectorPanel::DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema)
 	{
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 		if (!context.prefabs) return;
 		constexpr const char* popup = "Choose prefab";
 		ImGui::BeginDisabled(!context.CanEdit());
@@ -684,9 +688,9 @@ namespace NeneEngine
 				try
 				{
 					FinishScriptFieldEdit(context);
-					if (m_scriptFieldEdit && m_scriptFieldEdit->entity == context.selectedEntity)
+					if (m_scriptFieldEdit && m_scriptFieldEdit->entity == entity)
 						throw std::runtime_error("Correct the invalid script field before saving");
-					const auto& script = *context.world.GetComponent<ECS::ScriptComponent>(context.selectedEntity);
+					const auto& script = *context.world.GetComponent<ECS::ScriptComponent>(entity);
 					ECS::ScriptComponent saved{script.scriptPath, {}};
 					for (const auto& field : schema)
 					{
@@ -754,7 +758,7 @@ namespace NeneEngine
 	void InspectorPanel::DrawEntityHeader(EditorContext& context)
 	{
 		const auto& registry = context.world.GetRegistry();
-		const ECS::Entity entity = context.selectedEntity;
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 		ImGui::TextWrapped("%s", GetEntityName(registry, entity));
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("ID: %u", static_cast<uint32_t>(entt::to_integral(entity)));
@@ -771,7 +775,7 @@ namespace NeneEngine
 
 	void InspectorPanel::DrawComponents(EditorContext& context, SectionNavigation& navigation)
 	{
-		const ECS::Entity entity = context.selectedEntity;
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 
 		DrawComponent<ECS::TagComponent>(context, navigation, NENE_ICON_TAG, "Tag",
 		                                 [](ECS::TagComponent& tag, FieldEdits& edits)
@@ -882,6 +886,7 @@ namespace NeneEngine
 	void InspectorPanel::SetMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material,
 	                                      const std::string& path, bool texture)
 	{
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 		if (!path.empty())
 		{
 			if (texture)
@@ -903,8 +908,8 @@ namespace NeneEngine
 		const bool usedMeshPrimitive = !before.texturePath.empty() || !before.shaderPath.empty();
 		const bool usesMeshPrimitive = !material.texturePath.empty() || !material.shaderPath.empty();
 		if (material.meshPath.empty() && usedMeshPrimitive != usesMeshPrimitive)
-			context.world.GetRegistry().patch<ECS::MeshRendererComponent>(context.selectedEntity);
-		context.history.RecordComponentChange("Edit Material", context.selectedEntity, before, material);
+			context.world.GetRegistry().patch<ECS::MeshRendererComponent>(entity);
+		context.history.RecordComponentChange("Edit Material", entity, before, material);
 		m_materialError.clear();
 	}
 
@@ -962,10 +967,11 @@ namespace NeneEngine
 
 	void InspectorPanel::DrawMaterial(EditorContext& context, SectionNavigation& navigation)
 	{
-		auto* material = context.world.GetComponent<ECS::MeshRendererComponent>(context.selectedEntity);
+		const ECS::Entity entity = context.selection.GetActiveEntity();
+		auto* material = context.world.GetComponent<ECS::MeshRendererComponent>(entity);
 		if (material == nullptr)
 		{
-			if (!navigation.listing && HasMeshChild(context.world.GetRegistry(), context.selectedEntity))
+			if (!navigation.listing && HasMeshChild(context.world.GetRegistry(), entity))
 				StatusText(*context.themeColors, EditorStatusKind::Muted, "Select a mesh part to edit its material");
 			return;
 		}
@@ -980,11 +986,11 @@ namespace NeneEngine
 		if (ImGui::IsItemActivated())
 		{
 			m_colorBefore = before;
-			m_colorEntity = context.selectedEntity;
+			m_colorEntity = entity;
 		}
-		if (ImGui::IsItemDeactivatedAfterEdit() && m_colorEntity == context.selectedEntity)
+		if (ImGui::IsItemDeactivatedAfterEdit() && m_colorEntity == entity)
 		{
-			context.history.RecordComponentChange("Change Tint", context.selectedEntity, m_colorBefore, *material);
+			context.history.RecordComponentChange("Change Tint", entity, m_colorBefore, *material);
 			m_colorEntity = ECS::NullEntity;
 		}
 		if (!material->meshPath.empty() ||

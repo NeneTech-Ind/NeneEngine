@@ -82,7 +82,7 @@ namespace NeneEngine
 			root = context.prefabs->Instantiate(name, position);
 			auto command = eastl::make_unique<CreatePrefabCommand>(context.world, root);
 			context.history.Record(std::move(command));
-			context.selectedEntity = root;
+			context.selection.Select(root);
 			context.SetStatus(EditorStatusKind::Success, "Created prefab: " + GenericPathToUtf8(assetPath.filename()));
 			return true;
 		}
@@ -111,7 +111,7 @@ namespace NeneEngine
 		}
 		created->push_back(rootEntry);
 		context.history.Execute(eastl::make_unique<CreateAssetCommand>(created), context.world);
-		context.selectedEntity = root;
+		context.selection.Select(root);
 		if (isTexture)
 		{
 			context.assetResolver.Texture(path, *context.renderer);

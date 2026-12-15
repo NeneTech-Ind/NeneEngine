@@ -196,7 +196,7 @@ namespace NeneEngine
 		    [this](const ECS::SceneRestoredEvent& event)
 		    {
 			    if (event.registryReplaced && m_context->mode == EditorMode::Play)
-				    m_context->selectedEntity = ECS::NullEntity;
+				    m_context->selection.Clear();
 		    });
 		m_context->cameraEntity = cameraEntity;
 		m_context->assets.Refresh();
@@ -664,7 +664,7 @@ namespace NeneEngine
 					        m_context->pendingAssets.clear();
 					        m_history.Clear();
 					        m_sceneSnapshot.Clear();
-					        m_context->selectedEntity = ECS::NullEntity;
+					        m_context->selection.Clear();
 					        for (auto& entry : m_panels) entry.panel->OnSceneLoaded();
 					        m_scenePath = path;
 					        m_context->SetStatus(EditorStatusKind::Success, "Loaded: " + ToUtf8(path.filename()));
@@ -1085,7 +1085,7 @@ namespace NeneEngine
 			m_runtimeLevelLoader->EndPlay();
 			world.NotifyPlayStopping();
 			m_sceneSnapshot.Restore(world);
-			if (!world.GetRegistry().valid(m_context->selectedEntity)) m_context->selectedEntity = ECS::NullEntity;
+			m_context->selection.RemoveInvalid(world.GetRegistry());
 			m_focusPlayViewport = false;
 			m_showPlayConsole = false;
 		}
@@ -1238,6 +1238,7 @@ namespace NeneEngine
 
 	void EditorLayer::DrawPanels()
 	{
+		m_context->selection.RemoveInvalid(m_context->world.GetRegistry());
 		for (auto& entry : m_panels) entry.panel->Update(*m_context);
 		if (m_focusPlayViewport)
 		{

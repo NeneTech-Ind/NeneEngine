@@ -271,7 +271,7 @@ namespace NeneEngine
 	{
 		const ECS::World& world = context.world;
 		const entt::registry& registry = world.GetRegistry();
-		const ECS::Entity entity = context.selectedEntity;
+		const ECS::Entity entity = context.selection.GetActiveEntity();
 
 		const bool canManipulate = context.CanEdit() && entity != ECS::NullEntity && registry.valid(entity) &&
 		                           entity != context.cameraEntity && registry.all_of<ECS::TransformComponent>(entity) &&

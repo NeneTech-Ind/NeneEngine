@@ -4,6 +4,7 @@
 
 #include "ECS/Entity.h"
 #include "Editor/AssetCatalog.h"
+#include "Editor/EditorSelection.h"
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IImGuiBackend.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
@@ -57,7 +58,7 @@ namespace NeneEngine
 	{
 		ECS::World& world;
 		EditorHistory& history;
-		ECS::Entity selectedEntity = ECS::NullEntity;
+		EditorSelection selection;
 		ECS::Entity cameraEntity = ECS::NullEntity;
 		eastl::vector<ECS::Entity> windowCameras;
 		EditorMode mode = EditorMode::Edit;

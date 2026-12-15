@@ -80,8 +80,7 @@ namespace NeneEngine
 	{
 		const ECS::World& world = context.world;
 		const entt::registry& registry = world.GetRegistry();
-		if (context.selectedEntity != ECS::NullEntity && !registry.valid(context.selectedEntity))
-			context.selectedEntity = ECS::NullEntity;
+		context.selection.RemoveInvalid(registry);
 
 		UpdateMotionTracking(context);
 
@@ -113,7 +112,7 @@ namespace NeneEngine
 			}
 
 			if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
-				context.selectedEntity = ECS::NullEntity;
+				context.selection.Clear();
 		}
 		ImGui::EndChild();
 		DrawPrefabDialog(context);
@@ -174,9 +173,10 @@ namespace NeneEngine
 
 	void HierarchyPanel::UpdateRevealPath(const EditorContext& context)
 	{
-		if (context.selectedEntity == m_revealedEntity) return;
+		const ECS::Entity activeEntity = context.selection.GetActiveEntity();
+		if (activeEntity == m_revealedEntity) return;
 
-		m_revealedEntity = context.selectedEntity;
+		m_revealedEntity = activeEntity;
 		m_revealPath.clear();
 		if (m_revealedEntity == ECS::NullEntity) return;
 
@@ -204,7 +204,8 @@ namespace NeneEngine
 		ImGuiTreeNodeFlags flags =
 		    ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
 		if (!hasChildren) flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-		if (entity == context.selectedEntity) flags |= ImGuiTreeNodeFlags_Selected;
+		const bool isSelected = context.selection.Contains(entity);
+		if (isSelected) flags |= ImGuiTreeNodeFlags_Selected;
 
 		const auto revealIt = eastl::find(m_revealPath.begin(), m_revealPath.end(), entity);
 		if (revealIt != m_revealPath.end())
@@ -215,9 +216,9 @@ namespace NeneEngine
 
 		const std::string label = GetRowLabel(registry, entity);
 		const bool isOpen = ImGui::TreeNodeEx(ToTreeId(entity), flags, "%s", label.c_str());
-		if (entity == context.selectedEntity) DrawSelectionMarker(context.themeColors->accent);
+		if (isSelected) DrawSelectionMarker(context.themeColors->accent);
 		DrawMotionDot(context, entity);
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) context.selectedEntity = entity;
+		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) context.selection.Select(entity);
 		DrawEntityContextMenu(context, entity);
 
 		if (!hasChildren || !isOpen) return;
@@ -255,8 +256,8 @@ namespace NeneEngine
 				const ECS::Entity entity = m_matches[static_cast<size_t>(row)];
 				ImGui::PushID(ToTreeId(entity));
 				const std::string label = GetRowLabel(registry, entity);
-				const bool isSelected = entity == context.selectedEntity;
-				if (ImGui::Selectable(label.c_str(), isSelected)) context.selectedEntity = entity;
+				const bool isSelected = context.selection.Contains(entity);
+				if (ImGui::Selectable(label.c_str(), isSelected)) context.selection.Select(entity);
 				if (isSelected) DrawSelectionMarker(context.themeColors->accent);
 				DrawMotionDot(context, entity);
 				DrawEntityContextMenu(context, entity);
