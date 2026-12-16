@@ -15,6 +15,7 @@ namespace NeneEngine::ECS
 		std::string action;
 		std::optional<glm::vec4> actionTint;
 		bool liveControls = false;
+		double startPhase = 0.0;
 	};
 
 } // namespace NeneEngine::ECS

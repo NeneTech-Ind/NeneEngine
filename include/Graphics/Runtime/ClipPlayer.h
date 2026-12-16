@@ -21,7 +21,7 @@ namespace NeneEngine
 			Finished
 		};
 
-		[[nodiscard]] bool Play(double clipDurationSeconds, Mode mode = Mode::OneShot) noexcept;
+		[[nodiscard]] bool Play(double clipDurationSeconds, Mode mode = Mode::OneShot, double startPhase = 0.0) noexcept;
 		void Stop() noexcept;
 		[[nodiscard]] bool SetSpeed(double speed) noexcept;
 		void Update(double deltaTimeSeconds) noexcept;

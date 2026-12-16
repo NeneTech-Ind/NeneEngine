@@ -3,6 +3,7 @@
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 
 #include "Core/PathResolver.h"
+#include "Core/Profiler.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
@@ -101,6 +102,9 @@ namespace NeneEngine::ECS
 		const auto elapsed = std::chrono::steady_clock::now() - startedAt;
 		const float updateMs = std::chrono::duration<float, std::milli>(elapsed).count();
 		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount, updateMs});
+		NENE_PROFILE_PLOT("Animation Active Instances", activeInstanceCount);
+		NENE_PROFILE_PLOT("Animation Update CPU Time (ns)",
+		                  std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
 	}
 
 	void AnimationPlaybackSystem::OnPlayStarted(World& world)
@@ -146,10 +150,10 @@ namespace NeneEngine::ECS
 				NENE_LOG_ERROR("Could not bind the skeleton for animation model '{}'", clips.modelPath);
 				continue;
 			}
-			if (!playback.ConfigureStateClips(std::move(stateClips)))
+			if (!playback.ConfigureStateClips(std::move(stateClips), clips.startPhase))
 			{
-				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,
-				               clips.action, clips.modelPath);
+				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}' with startPhase {}",
+				               clips.idle, clips.move, clips.action, clips.modelPath, clips.startPhase);
 				continue;
 			}
 

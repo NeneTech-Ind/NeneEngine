@@ -7,13 +7,14 @@
 namespace NeneEngine
 {
 
-	bool ClipPlayer::Play(double clipDurationSeconds, Mode mode) noexcept
+	bool ClipPlayer::Play(double clipDurationSeconds, Mode mode, double startPhase) noexcept
 	{
 		if (!std::isfinite(clipDurationSeconds) || clipDurationSeconds <= 0.0) return false;
+		if (!std::isfinite(startPhase) || startPhase < 0.0 || startPhase >= 1.0) return false;
 
 		m_clipDurationSeconds = clipDurationSeconds;
 		m_mode = mode;
-		m_timeSeconds = 0.0;
+		m_timeSeconds = clipDurationSeconds * startPhase;
 		m_state = State::Playing;
 		return true;
 	}

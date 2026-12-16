@@ -36,7 +36,7 @@ namespace NeneEngine::ECS
 		ClipPlayer player;
 
 		[[nodiscard]] bool BindSkeleton(eastl::shared_ptr<const ozz::animation::Skeleton> skeleton);
-		[[nodiscard]] bool ConfigureStateClips(StateClips clips);
+		[[nodiscard]] bool ConfigureStateClips(StateClips clips, double startPhase = 0.0);
 		void SetMoving(bool moving) noexcept { m_moving = moving; }
 		bool ToggleMovementTransition() noexcept;
 		void RequestAction() noexcept { m_actionRequested = true; }
@@ -45,7 +45,7 @@ namespace NeneEngine::ECS
 		[[nodiscard]] bool IsBlending() const noexcept { return m_poseTransition.IsBlending(); }
 
 		[[nodiscard]] bool Play(eastl::shared_ptr<const AnimationClip> clip,
-		                        ClipPlayer::Mode mode = ClipPlayer::Mode::OneShot);
+		                        ClipPlayer::Mode mode = ClipPlayer::Mode::OneShot, double startPhase = 0.0);
 		[[nodiscard]] ozz::span<const ozz::math::SoaTransform> GetLocalPose() const noexcept
 		{
 			return {m_localPose.data(), m_localPose.size()};
@@ -61,7 +61,7 @@ namespace NeneEngine::ECS
 		void Update(float deltaTime);
 		[[nodiscard]] bool EnterState(State state);
 		[[nodiscard]] bool PlayClip(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
-		                            double transitionDurationSeconds);
+		                            double transitionDurationSeconds, double startPhase = 0.0);
 		void SamplePose(float deltaTime);
 		void UpdateModelSpacePose();
 		void ResetTransition();

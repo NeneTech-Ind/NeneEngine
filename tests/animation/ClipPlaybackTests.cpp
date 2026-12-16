@@ -8,6 +8,7 @@
 #include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/Systems/PhysicsSystem.h"
@@ -25,6 +26,7 @@
 #include <ozz/animation/offline/raw_animation.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <initializer_list>
@@ -376,6 +378,22 @@ namespace
 			clips.move = "Move";
 			clips.action = "Action";
 		}
+		constexpr double secondPhase = 0.125;
+		world.GetComponent<AnimationSceneClipsComponent>(second)->startPhase = secondPhase;
+
+		World restored;
+		SceneSerializer::Deserialize(SceneSerializer::Serialize(world), restored);
+		const auto& restoredRegistry = restored.GetRegistry();
+		const auto restoredClips = restoredRegistry.view<const AnimationSceneClipsComponent>();
+		Expect(std::count_if(restoredClips.begin(), restoredClips.end(),
+		                     [&](Entity entity)
+		                     { return restoredRegistry.get<AnimationSceneClipsComponent>(entity).startPhase == secondPhase; }) == 1,
+		       "Expected the explicit start phase to survive scene serialization");
+		Expect(std::count_if(restoredClips.begin(), restoredClips.end(),
+		                     [&](Entity entity)
+		                     { return restoredRegistry.get<AnimationSceneClipsComponent>(entity).startPhase == 0.0; }) == 1,
+		       "Expected an omitted start phase to load as zero");
+
 		world.NotifyPlayStarted();
 		Expect(importCount == 1, "Two instances of the same model must share one import");
 		const auto model = resources.Load<ImportedAnimatedModel>(modelPath);
@@ -439,22 +457,24 @@ namespace
 			}
 		};
 
-		const auto expectInitialPlayback = [&](Entity entity)
+		const double secondStart = idle->GetDurationSeconds() * secondPhase;
+		const auto expectInitialPlayback = [&](Entity entity, double startTime)
 		{
 			auto* playback = world.GetComponent<AnimationPlaybackComponent>(entity);
 			Expect(playback && playback->GetState() == AnimationState::Idle &&
-			           playback->player.GetTimeSeconds() == 0.0 && playback->player.GetSpeed() == 1.0,
+			           playback->player.GetTimeSeconds() == startTime && playback->player.GetSpeed() == 1.0,
 			       "Expected fresh Idle playback for each instance");
-			expectPose(*playback, *idle, 0.0);
+			expectPose(*playback, *idle, startTime);
 			return playback;
 		};
-		auto* firstPlayback = expectInitialPlayback(first);
-		auto* secondPlayback = expectInitialPlayback(second);
+		auto* firstPlayback = expectInitialPlayback(first, 0.0);
+		auto* secondPlayback = expectInitialPlayback(second, secondStart);
 		Expect(firstPlayback->GetLocalPose().data() != secondPlayback->GetLocalPose().data(),
 		       "Each instance must own its pose buffer");
 
 		world.Update(step);
-		expectPose(*secondPlayback, *idle, step);
+		const double secondAfterStep = secondStart + step;
+		expectPose(*secondPlayback, *idle, secondAfterStep);
 		const auto idlePose = firstPlayback->GetLocalPose();
 		const std::vector<ozz::math::SoaTransform> source(idlePose.begin(), idlePose.end());
 		firstPlayback->SetMoving(true);
@@ -463,21 +483,23 @@ namespace
 		       "Switching the first instance to Move must reset its clip time");
 		Expect(firstPlayback->player.SetSpeed(2.0), "Expected to set the first instance's playback speed");
 		Expect(secondPlayback->GetState() == AnimationState::Idle && secondPlayback->player.GetSpeed() == 1.0 &&
-		           secondPlayback->player.GetTimeSeconds() == step,
+		           secondPlayback->player.GetTimeSeconds() == secondAfterStep,
 		       "Changing the first instance must preserve the second instance's playback state");
 		Expect(firstPlayback->IsBlending() && firstPlayback->GetTransitionTargetWeight() == 0.0 &&
 		           !secondPlayback->IsBlending(),
 		       "Only the instance switching clips should start blending");
 		expectPose(*firstPlayback, *idle, step);
-		expectPose(*secondPlayback, *idle, step);
+		expectPose(*secondPlayback, *idle, secondAfterStep);
 
 		world.Update(step * 0.5f);
-		Expect(firstPlayback->player.GetTimeSeconds() == step && secondPlayback->player.GetTimeSeconds() == step * 1.5,
+		const double secondAfterHalfStep = secondAfterStep + step * 0.5;
+		Expect(firstPlayback->player.GetTimeSeconds() == step &&
+		           secondPlayback->player.GetTimeSeconds() == secondAfterHalfStep,
 		       "Each instance must advance from its own clip time at its own speed");
 		Expect(firstPlayback->GetTransitionTargetWeight() == 0.25,
 		       "Blend weight should advance with elapsed time, independently of playback speed");
 		expectPose(*firstPlayback, *move, step, {source.data(), source.size()}, 0.25);
-		expectPose(*secondPlayback, *idle, step * 1.5);
+		expectPose(*secondPlayback, *idle, secondAfterHalfStep);
 		world.Update(step * 1.5f);
 		Expect(!firstPlayback->IsBlending() && firstPlayback->GetTransitionTargetWeight() == 1.0,
 		       "The transition should finish at full target weight");
@@ -485,8 +507,8 @@ namespace
 
 		world.NotifyPlayStopping();
 		world.NotifyPlayStarted();
-		expectInitialPlayback(first);
-		expectInitialPlayback(second);
+		expectInitialPlayback(first, 0.0);
+		expectInitialPlayback(second, secondStart);
 	}
 
 	void CheckAnimationDemoScene()
@@ -627,6 +649,83 @@ namespace
 		}
 	}
 
+	void CheckAnimationStressScene()
+	{
+		using namespace NeneEngine;
+		using namespace NeneEngine::ECS;
+
+		auto& resources = ResourceManager::GetInstance();
+		resources.RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
+		World world;
+		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/stress/animation.json");
+		SceneSerializer::Deserialize(scene, world);
+
+		constexpr std::uint32_t characterCount = 20;
+		auto& registry = world.GetRegistry();
+		const auto characters = registry.view<const AnimationSceneClipsComponent>();
+		Expect(characters.size() == characterCount, "Expected 20 animation configurations in the stress scene");
+
+		const auto model = resources.Load<ImportedAnimatedModel>(
+		    NENE_TEST_ASSET_DIR "/models/chibi_princess/chibi_princess.glb");
+		const auto* idle = model ? model->GetData().FindClip("Idle") : nullptr;
+		Expect(idle && idle->GetDurationSeconds() > 0.0, "Expected a looping Idle clip for the stress scene");
+		const double duration = idle->GetDurationSeconds();
+		const float step = static_cast<float>(duration / 8.0);
+
+		for (int session = 0; session < 2; ++session)
+		{
+			world.NotifyPlayStarted();
+			std::array<eastl::shared_ptr<const MeshData>, characterCount> initialGeometry{};
+			for (const auto [entity, clips] : characters.each())
+			{
+				const auto phaseIndex = std::lround(clips.startPhase * characterCount);
+				Expect(phaseIndex >= 0 && phaseIndex < characterCount &&
+				           std::abs(clips.startPhase - static_cast<double>(phaseIndex) / characterCount) < 1e-6,
+				       "Expected the stress scene start phases to be evenly spaced");
+				Expect(!initialGeometry[phaseIndex], "Expected each stress character to start at a distinct phase");
+
+				const auto* playback = registry.try_get<AnimationPlaybackComponent>(entity);
+				Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
+				           !playback->GetLocalPose().empty() && playback->player.GetSpeed() == 1.0 &&
+				           std::abs(playback->player.GetTimeSeconds() - clips.startPhase * duration) < 1e-6,
+				       "Expected every stress character to sample Idle at its configured start phase");
+				const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
+				Expect(skin && skin->geometry && !skin->geometry->vertices.empty(),
+				       "Expected each stress character to have deformed geometry at its starting phase");
+				initialGeometry[phaseIndex] = skin->geometry;
+			}
+
+			world.Update(step);
+			const auto* stats = registry.ctx().find<AnimationPlaybackStats>();
+			Expect(stats && stats->activeInstanceCount == characterCount, "Expected 20 active animations in Play");
+			for (const auto [entity, clips] : characters.each())
+			{
+				const auto& playback = registry.get<AnimationPlaybackComponent>(entity);
+				const double expectedTime = std::fmod(clips.startPhase * duration + step, duration);
+				Expect(std::abs(playback.player.GetTimeSeconds() - expectedTime) < 1e-6,
+				       "Expected every stress character to advance from its own Idle phase");
+				const auto phaseIndex = std::lround(clips.startPhase * characterCount);
+				const auto& before = initialGeometry[phaseIndex]->vertices;
+				const auto& geometry = registry.get<SkinnedMeshComponent>(entity).geometry;
+				Expect(geometry && geometry->vertices.size() == before.size(),
+				       "Expected the updated skin to preserve the mesh vertex count");
+				const bool moved = !std::equal(before.begin(), before.end(), geometry->vertices.begin(),
+				                               [](const Vertex& a, const Vertex& b)
+				                               {
+					                               const auto delta = a.position - b.position;
+					                               return glm::dot(delta, delta) < 1e-10f;
+				                               });
+				Expect(moved, "Expected skinning to move vertices on every stress character");
+			}
+
+			world.NotifyPlayStopping();
+			Expect(registry.view<AnimationPlaybackComponent>().empty(), "Expected Stop to release stress playback");
+			Expect(registry.view<SkinnedMeshComponent>().empty(), "Expected Stop to release stress skinning");
+			Expect(!registry.ctx().find<AnimationPlaybackStats>(), "Expected Stop to clear stress animation stats");
+		}
+	}
+
 	void CheckMissingAnimationClip()
 	{
 		using namespace NeneEngine;
@@ -700,6 +799,12 @@ namespace
 			Expect(player.GetTimeSeconds() == 0.5 && player.GetSpeed() == 2.0 && player.GetState() == State::Playing,
 			       "Invalid input must preserve playback state");
 		}
+		for (const double phase : {-0.25, 1.0, 1.25, infinity, nan})
+		{
+			Expect(!player.Play(2.0, Mode::Loop, phase), "Expected to reject invalid start phase");
+			Expect(player.GetTimeSeconds() == 0.5 && player.GetSpeed() == 2.0 && player.GetState() == State::Playing,
+			       "Invalid start phase must preserve playback state");
+		}
 	}
 
 } // namespace
@@ -713,6 +818,7 @@ int main()
 	CheckAnimationStateTransitions();
 	CheckSharedAnimationInstances();
 	CheckAnimationDemoScene();
+	CheckAnimationStressScene();
 	CheckMissingAnimationClip();
 	CheckInvalidInputs();
 }
