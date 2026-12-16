@@ -407,6 +407,7 @@ namespace NeneEngine
 			m_pendingEditLabel = label;
 			m_commitPendingEdit = [entity, before, commandName](EditorContext& editorContext)
 			{
+				if (!editorContext.world.GetRegistry().valid(entity)) return;
 				if (const Component* current = editorContext.world.GetComponent<Component>(entity))
 					editorContext.history.RecordComponentChange(commandName, entity, before, *current);
 			};
@@ -725,6 +726,11 @@ namespace NeneEngine
 	{
 		if (!m_scriptFieldEdit) return;
 		auto& pending = *m_scriptFieldEdit;
+		if (!context.world.GetRegistry().valid(pending.entity))
+		{
+			m_scriptFieldEdit.reset();
+			return;
+		}
 		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(pending.entity);
 		if (!context.CanEdit() || pending.before == pending.value || script == nullptr ||
 		    script->scriptPath != pending.path)

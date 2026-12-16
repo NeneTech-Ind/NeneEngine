@@ -7,6 +7,7 @@
 #include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/World.h"
 #include "Editor/Commands/DuplicateEntitiesCommand.h"
+#include "Editor/EditorEntityActions.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
 #include "Editor/Panels/ConsolePanel.h"
 #include "Editor/Panels/HierarchyPanel.h"
@@ -1108,11 +1109,18 @@ namespace NeneEngine
 			TogglePlayMode();
 
 		if (!m_context->CanEdit()) return;
-		if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
-		    ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_D, ImGuiInputFlags_RouteGlobal))
+		if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing())
 		{
-			CommitPendingEdits();
-			DuplicateSelection(*m_context);
+			if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_D, ImGuiInputFlags_RouteGlobal))
+			{
+				CommitPendingEdits();
+				DuplicateSelection(*m_context);
+			}
+			else if (ImGui::Shortcut(ImGuiKey_Delete, ImGuiInputFlags_RouteGlobal))
+			{
+				CommitPendingEdits();
+				DeleteSelection(*m_context);
+			}
 		}
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, ImGuiInputFlags_RouteGlobal))
 			ReloadScripts();

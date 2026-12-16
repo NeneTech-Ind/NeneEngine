@@ -65,6 +65,7 @@ namespace NeneEngine
 		eastl::vector<ECS::Entity> m_treeRows;
 		ECS::Entity m_clickedEntity = ECS::NullEntity;
 		ECS::Entity m_duplicateEntity = ECS::NullEntity;
+		ECS::Entity m_deleteEntity = ECS::NullEntity;
 		ECS::Entity m_selectionAnchor = ECS::NullEntity;
 		uint64_t m_sceneGeneration = 0;
 

@@ -1,6 +1,7 @@
 target_sources(NeneEngine PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/AssetCatalog.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/EditorAssetActions.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/EditorEntityActions.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/CreatePrefabCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/DuplicateEntitiesCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/GroupTransformCommand.cpp"
@@ -12,6 +13,7 @@ target_sources(NeneEngine PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Panels/ConsolePanel.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/AssetCatalog.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorAssetActions.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorEntityActions.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Panels/AssetBrowserPanel.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/ComponentChangeCommand.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/ComponentPresenceCommand.h"
