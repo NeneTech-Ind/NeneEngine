@@ -7,9 +7,13 @@
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Loaders/SkeletonLoader.h"
+#include "Graphics/Runtime/GeometryBounds.h"
+#include "Graphics/Runtime/MeshSkinning.h"
+#include "Graphics/Runtime/SceneAssetResolver.h"
 
 #include <chrono>
 #include <utility>
@@ -50,6 +54,21 @@ namespace NeneEngine::ECS
 				previousTint.reset();
 			}
 		}
+
+		void UpdateSkinnedMesh(entt::registry& registry, Entity entity, const AnimationPlaybackComponent& playback)
+		{
+			const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
+			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
+			if (skin == nullptr || renderer == nullptr || !renderer->visible || !skin->Matches(*renderer)) return;
+
+			auto geometry = eastl::make_shared<MeshData>();
+			const bool deformed = DeformSkinnedModel(*skin->model, playback.GetModelSpacePose(), *geometry);
+			registry.patch<SkinnedMeshComponent>(entity, [&](SkinnedMeshComponent& mesh)
+			{
+				mesh.localBounds = deformed ? ComputeLocalBounds(*geometry) : eastl::nullopt;
+				mesh.geometry = deformed ? std::move(geometry) : nullptr;
+			});
+		}
 	} // namespace
 
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
@@ -62,6 +81,7 @@ namespace NeneEngine::ECS
 		{
 			const auto previousState = playback.GetState();
 			playback.Update(deltaTime);
+			UpdateSkinnedMesh(registry, entity, playback);
 			if (playback.m_clip) ++activeInstanceCount;
 			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
 			if (!clips) continue;
@@ -89,6 +109,7 @@ namespace NeneEngine::ECS
 		auto view = registry.view<const AnimationSceneClipsComponent>();
 		for (const auto entity : view)
 		{
+			registry.remove<SkinnedMeshComponent>(entity);
 			const auto& clips = view.get<const AnimationSceneClipsComponent>(entity);
 			const auto path = ResolveFromExecutionRoots(PathFromUtf8(clips.modelPath));
 			if (path.empty())
@@ -115,8 +136,8 @@ namespace NeneEngine::ECS
 			    findClip(clips.idle, "Idle"), findClip(clips.move, "Move"), findClip(clips.action, "Action")};
 			if (!stateClips.idle || !stateClips.move || !stateClips.action) continue;
 
-			auto skeleton =
-			    ResolvePlaybackSkeleton(registry.try_get<MeshRendererComponent>(entity), clips, model->GetData());
+			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
+			auto skeleton = ResolvePlaybackSkeleton(renderer, clips, model->GetData());
 			if (!skeleton) continue;
 
 			AnimationPlaybackComponent playback;
@@ -125,8 +146,25 @@ namespace NeneEngine::ECS
 				NENE_LOG_ERROR("Could not bind the skeleton for animation model '{}'", clips.modelPath);
 				continue;
 			}
-			if (playback.ConfigureStateClips(std::move(stateClips)))
-				registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
+			if (!playback.ConfigureStateClips(std::move(stateClips)))
+			{
+				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}'", clips.idle, clips.move,
+				               clips.action, clips.modelPath);
+				continue;
+			}
+
+			const auto& instance =
+			    registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
+			const auto& skin = model->GetData().GetSkinnedModel();
+			if (renderer != nullptr &&
+			    ResolveAssetPath(renderer->meshPath).lexically_normal() == path.lexically_normal() &&
+			    (renderer->meshPart < 0 || (renderer->meshPart == 0 && skin.GetMeshParts().size() == 1)))
+			{
+				registry.emplace_or_replace<SkinnedMeshComponent>(
+				    entity, SkinnedMeshComponent{eastl::shared_ptr<const ImportedSkinnedModel>(model, &skin),
+				                                 renderer->meshPath, renderer->meshPart});
+				UpdateSkinnedMesh(registry, entity, instance);
+			}
 		}
 	}
 
@@ -147,6 +185,7 @@ namespace NeneEngine::ECS
 	{
 		auto& registry = world.GetRegistry();
 		registry.ctx().erase<AnimationPlaybackStats>();
+		registry.clear<SkinnedMeshComponent>();
 		auto view = registry.view<AnimationPlaybackComponent>();
 		for (auto [entity, playback] : view.each())
 		{

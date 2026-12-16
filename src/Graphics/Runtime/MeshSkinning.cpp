@@ -9,6 +9,27 @@
 
 namespace NeneEngine
 {
+	namespace
+	{
+		void TransformVertex(Vertex& vertex, const glm::mat4& transform)
+		{
+			vertex.position = glm::vec3(transform * glm::vec4(vertex.position, 1.0f));
+			const glm::mat3 linear(transform);
+			const float determinant = glm::determinant(linear);
+			if (determinant == 0.0f || !std::isfinite(determinant)) return;
+			const glm::vec3 normal = glm::inverseTranspose(linear) * vertex.normal;
+			const float lengthSquared = glm::dot(normal, normal);
+			if (lengthSquared > 0.0f && std::isfinite(lengthSquared)) vertex.normal = normal / std::sqrt(lengthSquared);
+		}
+
+		void AppendMesh(const MeshData& part, MeshData& model)
+		{
+			const auto base = static_cast<uint32_t>(model.vertices.size());
+			model.vertices.insert(model.vertices.end(), part.vertices.begin(), part.vertices.end());
+			for (uint32_t index : part.indices) model.indices.push_back(base + index);
+		}
+	}
+
 	bool BuildSkinningMatrices(ozz::span<const ozz::math::Float4x4> modelSpacePose, const MeshSkinBinding& skin,
 	                           std::span<glm::mat4> skinningMatrices)
 	{
@@ -65,16 +86,53 @@ namespace NeneEngine
 			if (!(totalWeight > 0.0f) || !std::isfinite(totalWeight)) return false;
 			blended /= totalWeight;
 
-			const Vertex& original = source.vertices[index];
-			Vertex& vertex = deformed.vertices[index];
-			vertex.position = glm::vec3(blended * glm::vec4(original.position, 1.0f));
+			TransformVertex(deformed.vertices[index], blended);
+		}
+		output = std::move(deformed);
+		return true;
+	}
 
-			const glm::mat3 linear(blended);
-			const float determinant = glm::determinant(linear);
-			if (determinant == 0.0f || !std::isfinite(determinant)) continue;
-			const glm::vec3 normal = glm::inverseTranspose(linear) * original.normal;
-			const float lengthSquared = glm::dot(normal, normal);
-			if (lengthSquared > 0.0f && std::isfinite(lengthSquared)) vertex.normal = normal / std::sqrt(lengthSquared);
+	bool DeformSkinnedModel(const ImportedSkinnedModel& model, ozz::span<const ozz::math::Float4x4> modelSpacePose,
+	                        MeshData& output)
+	{
+		const auto& parts = model.GetMeshParts();
+		const auto& skins = model.GetSkeleton().GetMeshSkins();
+		if (skins.empty() || modelSpacePose.empty()) return false;
+
+		eastl::vector<glm::mat4> matrices(modelSpacePose.size());
+		const std::span<glm::mat4> matrixSpan{matrices.data(), matrices.size()};
+		MeshData deformed;
+		for (const auto& skin : skins)
+		{
+			if (skin.meshIndex >= parts.size() || !BuildSkinningMatrices(modelSpacePose, skin, matrixSpan))
+				return false;
+			MeshData part;
+			if (!DeformSkinnedMesh(parts[skin.meshIndex], matrixSpan, part)) return false;
+			if (deformed.vertices.empty())
+				deformed = std::move(part);
+			else
+				AppendMesh(part, deformed);
+		}
+
+		if (parts.size() != skins.size())
+		{
+			eastl::vector<glm::mat4> nodeMatrices;
+			nodeMatrices.reserve(model.GetNodes().size());
+			for (const auto& node : model.GetNodes())
+			{
+				const glm::mat4 transform = node.parentIndex < 0 ? node.localTransform
+				                                                 : nodeMatrices[node.parentIndex] * node.localTransform;
+				nodeMatrices.push_back(transform);
+				for (uint32_t index : node.meshIndices)
+				{
+					const auto& part = parts[index];
+					if (part.HasSkin()) continue;
+					const size_t firstVertex = deformed.vertices.size();
+					AppendMesh(part.geometry.data, deformed);
+					for (size_t vertex = firstVertex; vertex < deformed.vertices.size(); ++vertex)
+						TransformVertex(deformed.vertices[vertex], transform);
+				}
+			}
 		}
 		output = std::move(deformed);
 		return true;

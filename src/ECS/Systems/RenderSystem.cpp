@@ -9,6 +9,7 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
 #include "ECS/RenderSettings.h"
@@ -383,6 +384,15 @@ namespace NeneEngine::ECS
 			++m_stats.selectedObjectCount;
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
+			const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
+			if (skin != nullptr && skin->geometry && skin->Matches(meshRenderer))
+			{
+				record.frameMesh = skin->geometry;
+				record.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
+				record.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
+				m_drawRecords.push_back(std::move(record));
+				continue;
+			}
 			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
 			{
 				const RenderAssetKey key{{meshRenderer.meshPath.data(), meshRenderer.meshPath.size()},
@@ -430,6 +440,7 @@ namespace NeneEngine::ECS
 				             item.materialId = {};
 				             item.shaderId = record.shaderId;
 				             item.textureId = record.textureId;
+				             item.frameMesh = record.frameMesh;
 				             item.objectCount = 1;
 			             }
 		             });
