@@ -4,20 +4,14 @@
 
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Entity.h"
+#include "Editor/GroupTranslation.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
-#include <EASTL/vector.h>
-
 namespace NeneEngine
 {
 	class IRenderAdapter;
-
-	namespace ECS
-	{
-		class World;
-	}
 
 	enum class GizmoOperation
 	{
@@ -51,24 +45,15 @@ namespace NeneEngine
 		{
 			m_wasUsingGizmo = false;
 			m_dragEntity = ECS::NullEntity;
-			m_groupDrag.clear();
+			m_groupDrag.Clear();
 		}
 
 	  private:
-		struct GroupDragTarget
-		{
-			ECS::Entity entity;
-			glm::vec3 positionBeforeDrag;
-			glm::mat3 worldToParent;
-		};
-
 		void DrawViewport(EditorContext& context, bool showToolbar);
 		void HandleShortcuts(const EditorContext& context);
 		void DrawToolbar(const EditorContext& context);
 		void DrawGizmo(EditorContext& context);
 		[[nodiscard]] bool IsGroupTranslation(const EditorContext& context) const;
-		bool PrepareGroupDrag(const EditorContext& context);
-		void TranslateGroup(ECS::World& world, const glm::vec3& worldOffset) const;
 		void TrackGizmoUndo(EditorContext& context, bool isUsing);
 
 		GizmoOperation m_operation = GizmoOperation::Translate;
@@ -78,7 +63,7 @@ namespace NeneEngine
 		bool m_wasUsingGizmo = false;
 		ECS::Entity m_dragEntity = ECS::NullEntity;
 		ECS::TransformComponent m_transformBeforeDrag{};
-		eastl::vector<GroupDragTarget> m_groupDrag;
+		GroupTranslation m_groupDrag;
 		glm::vec3 m_groupDragOrigin{};
 		IRenderAdapter* m_renderer = nullptr;
 		RenderTarget m_target{};

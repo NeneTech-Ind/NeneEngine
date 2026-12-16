@@ -39,6 +39,8 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorLayer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSceneSnapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSelection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GroupTranslation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/GroupTranslation.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Panels/HierarchyPanel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Panels/InspectorPanel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Panels/StatisticsPanel.cpp"

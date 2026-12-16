@@ -3,9 +3,7 @@
 #include "Editor/Panels/ViewportPanel.h"
 
 #include "ECS/Components/CameraComponent.h"
-#include "ECS/Components/HierarchyComponent.h"
 #include "ECS/World.h"
-#include "Editor/Commands/GroupTransformCommand.h"
 #include "Editor/EditorAssetActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
@@ -22,38 +20,11 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr int kMaxHierarchyDepth = 64;
 		constexpr float kMinAxisScale = 1e-6f;
 
 		constexpr float kTranslateSnap = 0.5f;
 		constexpr float kRotateSnapDegrees = 15.0f;
 		constexpr float kScaleSnap = 0.1f;
-
-		glm::mat4 ComputeWorldMatrix(const ECS::World& world, ECS::Entity entity)
-		{
-			const entt::registry& registry = world.GetRegistry();
-			glm::mat4 worldMatrix(1.0f);
-
-			for (int depth = 0; depth < kMaxHierarchyDepth && registry.valid(entity); ++depth)
-			{
-				if (const auto* transform = registry.try_get<ECS::TransformComponent>(entity))
-					worldMatrix = transform->GetModelMatrix() * worldMatrix;
-
-				const auto* hierarchy = registry.try_get<ECS::HierarchyComponent>(entity);
-				if (hierarchy == nullptr) break;
-				entity = hierarchy->parent;
-			}
-
-			return worldMatrix;
-		}
-
-		glm::mat4 ComputeParentWorldMatrix(const ECS::World& world, ECS::Entity entity)
-		{
-			const auto* hierarchy = world.GetRegistry().try_get<ECS::HierarchyComponent>(entity);
-			if (hierarchy == nullptr || hierarchy->parent == ECS::NullEntity) return glm::mat4(1.0f);
-
-			return ComputeWorldMatrix(world, hierarchy->parent);
-		}
 
 		void DecomposeTransform(const glm::mat4& matrix, glm::vec3& position, glm::quat& rotation, glm::vec3& scale)
 		{
@@ -196,7 +167,7 @@ namespace NeneEngine
 					glm::vec3 position(0.0f);
 					if (const auto* camera = context.world.GetComponent<ECS::CameraComponent>(context.cameraEntity))
 					{
-						const glm::vec3 origin = glm::vec3(ComputeWorldMatrix(context.world, context.cameraEntity)[3]);
+						const glm::vec3 origin = glm::vec3(GroupTranslation::ComputeWorldMatrix(context.world, context.cameraEntity)[3]);
 						const glm::mat4 view =
 						    glm::lookAt(origin, origin + glm::normalize(camera->forward), glm::normalize(camera->up));
 						const ImVec2 mouse = ImGui::GetMousePos();
@@ -289,54 +260,7 @@ namespace NeneEngine
 
 	bool ViewportPanel::IsGroupTranslation(const EditorContext& context) const
 	{
-		return m_wasUsingGizmo ? !m_groupDrag.empty() : context.selection.GetCount() > 1;
-	}
-
-	bool ViewportPanel::PrepareGroupDrag(const EditorContext& context)
-	{
-		const auto& registry = context.world.GetRegistry();
-		const auto roots = context.selection.GetRoots(registry);
-		ECS::Entity cameraAncestor = context.cameraEntity;
-		for (int depth = 0; depth < kMaxHierarchyDepth && registry.valid(cameraAncestor); ++depth)
-		{
-			if (eastl::find(roots.begin(), roots.end(), cameraAncestor) != roots.end()) return false;
-			const auto* node = registry.try_get<ECS::HierarchyComponent>(cameraAncestor);
-			if (node == nullptr) break;
-			cameraAncestor = node->parent;
-		}
-
-		for (const ECS::Entity root : roots)
-		{
-			const auto* transform = registry.try_get<ECS::TransformComponent>(root);
-			const glm::mat3 parentToWorld(ComputeParentWorldMatrix(context.world, root));
-			const float determinant = glm::determinant(parentToWorld);
-			if (transform == nullptr || determinant == 0.0f || !std::isfinite(determinant))
-			{
-				m_groupDrag.clear();
-				return false;
-			}
-			m_groupDrag.push_back({root, transform->position, glm::inverse(parentToWorld)});
-		}
-		return !m_groupDrag.empty();
-	}
-
-	void ViewportPanel::TranslateGroup(ECS::World& world, const glm::vec3& worldOffset) const
-	{
-		auto& registry = world.GetRegistry();
-		for (const auto& target : m_groupDrag)
-		{
-			const glm::vec3 position = target.positionBeforeDrag + target.worldToParent * worldOffset;
-			if (!registry.valid(target.entity) || !registry.all_of<ECS::TransformComponent>(target.entity) ||
-			    !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
-				return;
-		}
-		for (const auto& target : m_groupDrag)
-		{
-			registry.patch<ECS::TransformComponent>(target.entity, [&](ECS::TransformComponent& transform)
-			{
-				transform.position = target.positionBeforeDrag + target.worldToParent * worldOffset;
-			});
-		}
+		return m_wasUsingGizmo ? !m_groupDrag.IsEmpty() : context.selection.GetCount() > 1;
 	}
 
 	void ViewportPanel::DrawGizmo(EditorContext& context)
@@ -358,12 +282,12 @@ namespace NeneEngine
 
 		if (!m_wasUsingGizmo)
 		{
-			m_groupDrag.clear();
-			if (group && !PrepareGroupDrag(context)) return;
+			m_groupDrag.Clear();
+			if (group && !m_groupDrag.Begin(world, context.selection, context.cameraEntity)) return;
 		}
 
 		const auto& camera = registry.get<ECS::CameraComponent>(context.cameraEntity);
-		const glm::vec3 cameraPosition = glm::vec3(ComputeWorldMatrix(world, context.cameraEntity)[3]);
+		const glm::vec3 cameraPosition = glm::vec3(GroupTranslation::ComputeWorldMatrix(world, context.cameraEntity)[3]);
 		const glm::mat4 view =
 		    glm::lookAt(cameraPosition, cameraPosition + glm::normalize(camera.forward), glm::normalize(camera.up));
 		const glm::mat4 projection = camera.GetProjectionMatrix();
@@ -376,7 +300,7 @@ namespace NeneEngine
 		ImGuizmo::SetDrawlist(drawList);
 		ImGuizmo::SetRect(m_imagePosition.x, m_imagePosition.y, m_imageSize.x, m_imageSize.y);
 
-		const glm::mat4 parentWorld = ComputeParentWorldMatrix(world, entity);
+		const glm::mat4 parentWorld = GroupTranslation::ComputeParentWorldMatrix(world, entity);
 		auto* transform = context.world.GetComponent<ECS::TransformComponent>(entity);
 		glm::mat4 worldMatrix = parentWorld * transform->GetModelMatrix();
 		if (!m_wasUsingGizmo)
@@ -401,7 +325,7 @@ namespace NeneEngine
 		                         glm::value_ptr(worldMatrix), nullptr, m_useSnap ? snap : nullptr);
 		ClipDrawCommands(drawList, firstGizmoCommand, clipMin, clipMax);
 		if (isManipulated && group)
-			TranslateGroup(context.world, glm::vec3(worldMatrix[3]) - m_groupDragOrigin);
+			m_groupDrag.Apply(context.world, glm::vec3(worldMatrix[3]) - m_groupDragOrigin);
 		else if (isManipulated)
 		{
 			glm::vec3 position;
@@ -433,7 +357,7 @@ namespace NeneEngine
 		{
 			if (context.mode == EditorMode::Edit)
 			{
-				if (m_groupDrag.empty())
+				if (m_groupDrag.IsEmpty())
 				{
 					if (context.world.GetRegistry().valid(m_dragEntity))
 						if (const auto* transform = context.world.GetComponent<ECS::TransformComponent>(m_dragEntity))
@@ -442,19 +366,10 @@ namespace NeneEngine
 				}
 				else
 				{
-					eastl::vector<GroupTransformCommand::Change> changes;
-					for (const auto& target : m_groupDrag)
-					{
-						if (!context.world.GetRegistry().valid(target.entity)) continue;
-						const auto* transform = context.world.GetComponent<ECS::TransformComponent>(target.entity);
-						if (transform != nullptr && transform->position != target.positionBeforeDrag)
-							changes.push_back({target.entity, target.positionBeforeDrag, transform->position});
-					}
-					if (!changes.empty())
-						context.history.Record(eastl::make_unique<GroupTransformCommand>(std::move(changes)));
+					m_groupDrag.Record(context.world, context.history);
 				}
 			}
-			m_groupDrag.clear();
+			m_groupDrag.Clear();
 			m_dragEntity = ECS::NullEntity;
 		}
 
