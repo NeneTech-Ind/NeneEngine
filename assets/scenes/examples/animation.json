@@ -43,15 +43,15 @@
         "Transform": {
           "position": { "x": 0.0, "y": 0.0, "z": 0.0 },
           "rotation": { "x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0 },
-          "scale": { "x": 1.0, "y": 1.0, "z": 1.0 }
+          "scale": { "x": 1.8, "y": 1.8, "z": 1.8 }
         },
         "MeshRenderer": {
           "primitiveType": "Cube",
           "visible": true,
-          "meshPath": "assets/models/momosuzu_nene_posed/momosuzu_nene.gltf",
+          "meshPath": "assets/models/chibi_princess/chibi_princess.glb",
           "material": {
             "tint": { "x": 1.0, "y": 1.0, "z": 1.0, "w": 1.0 },
-            "texturePath": "assets/models/momosuzu_nene_posed/momosuzu_nene_posed_base_color.png",
+            "texturePath": "assets/models/chibi_princess/material_palette.png",
             "shaderPath": "assets/engine/shaders/textured_mesh.shader"
           }
         },
@@ -59,14 +59,14 @@
         "RigidbodyComponent": { "useGravity": false, "freezeRotation": true },
         "ColliderComponent": {
           "type": "Box",
-          "halfExtents": { "x": 0.5, "y": 0.9, "z": 0.5 },
-          "offset": { "x": 0.0, "y": 0.95, "z": 0.0 }
+          "halfExtents": { "x": 0.4, "y": 0.51, "z": 0.28 },
+          "offset": { "x": 0.0, "y": 0.51, "z": 0.0 }
         },
         "AnimationSceneClipsComponent": {
-          "modelPath": "assets/models/momosuzu_nene_posed/momosuzu_nene.gltf",
+          "modelPath": "assets/models/chibi_princess/chibi_princess.glb",
           "idle": "Idle",
-          "move": "Move",
-          "action": "Action",
+          "move": "Walk",
+          "action": "Run",
           "actionTint": { "x": 1.0, "y": 0.35, "z": 0.25, "w": 1.0 },
           "liveControls": true
         }

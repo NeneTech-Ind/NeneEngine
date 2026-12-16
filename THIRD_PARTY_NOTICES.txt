@@ -216,6 +216,19 @@ INCLUDED COMPONENTS
    licenses/ozz-animation/LICENSE.md
 
 
+23. Chibi Princess 3D model
+   Purpose:
+   Skinned character and animation clips for the animation example scene
+   Author:
+   vinish.dev
+   Source:
+   https://vinish.dev/free-3d-models/chibi-characters
+   License:
+   Creative Commons Attribution 4.0 International (CC BY 4.0)
+   Local license file:
+   assets/models/chibi_princess/LICENSE.txt
+
+
 NOTES
 =====
 
