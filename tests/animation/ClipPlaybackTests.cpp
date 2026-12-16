@@ -8,6 +8,7 @@
 #include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/Systems/PhysicsSystem.h"
@@ -657,7 +658,7 @@ namespace
 		resources.RegisterLoader<ImportedAnimatedModel>(LoadAnimatedModelFromFile);
 		World world;
 		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
-		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_stress_scene.json");
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/stress/animation.json");
 		SceneSerializer::Deserialize(scene, world);
 
 		constexpr std::uint32_t characterCount = 20;
@@ -666,7 +667,7 @@ namespace
 		Expect(characters.size() == characterCount, "Expected 20 animation configurations in the stress scene");
 
 		const auto model = resources.Load<ImportedAnimatedModel>(
-		    NENE_TEST_ASSET_DIR "/models/momosuzu_nene_posed/momosuzu_nene.gltf");
+		    NENE_TEST_ASSET_DIR "/models/chibi_princess/chibi_princess.glb");
 		const auto* idle = model ? model->GetData().FindClip("Idle") : nullptr;
 		Expect(idle && idle->GetDurationSeconds() > 0.0, "Expected a looping Idle clip for the stress scene");
 		const double duration = idle->GetDurationSeconds();
@@ -675,21 +676,24 @@ namespace
 		for (int session = 0; session < 2; ++session)
 		{
 			world.NotifyPlayStarted();
-			std::array<bool, characterCount> phasesSeen{};
+			std::array<eastl::shared_ptr<const MeshData>, characterCount> initialGeometry{};
 			for (const auto [entity, clips] : characters.each())
 			{
 				const auto phaseIndex = std::lround(clips.startPhase * characterCount);
 				Expect(phaseIndex >= 0 && phaseIndex < characterCount &&
 				           std::abs(clips.startPhase - static_cast<double>(phaseIndex) / characterCount) < 1e-6,
 				       "Expected the stress scene start phases to be evenly spaced");
-				Expect(!phasesSeen[phaseIndex], "Expected each stress character to start at a distinct phase");
-				phasesSeen[phaseIndex] = true;
+				Expect(!initialGeometry[phaseIndex], "Expected each stress character to start at a distinct phase");
 
 				const auto* playback = registry.try_get<AnimationPlaybackComponent>(entity);
 				Expect(playback && playback->GetState() == AnimationPlaybackComponent::State::Idle &&
 				           !playback->GetLocalPose().empty() && playback->player.GetSpeed() == 1.0 &&
 				           std::abs(playback->player.GetTimeSeconds() - clips.startPhase * duration) < 1e-6,
 				       "Expected every stress character to sample Idle at its configured start phase");
+				const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
+				Expect(skin && skin->geometry && !skin->geometry->vertices.empty(),
+				       "Expected each stress character to have deformed geometry at its starting phase");
+				initialGeometry[phaseIndex] = skin->geometry;
 			}
 
 			world.Update(step);
@@ -701,10 +705,23 @@ namespace
 				const double expectedTime = std::fmod(clips.startPhase * duration + step, duration);
 				Expect(std::abs(playback.player.GetTimeSeconds() - expectedTime) < 1e-6,
 				       "Expected every stress character to advance from its own Idle phase");
+				const auto phaseIndex = std::lround(clips.startPhase * characterCount);
+				const auto& before = initialGeometry[phaseIndex]->vertices;
+				const auto& geometry = registry.get<SkinnedMeshComponent>(entity).geometry;
+				Expect(geometry && geometry->vertices.size() == before.size(),
+				       "Expected the updated skin to preserve the mesh vertex count");
+				const bool moved = !std::equal(before.begin(), before.end(), geometry->vertices.begin(),
+				                               [](const Vertex& a, const Vertex& b)
+				                               {
+					                               const auto delta = a.position - b.position;
+					                               return glm::dot(delta, delta) < 1e-10f;
+				                               });
+				Expect(moved, "Expected skinning to move vertices on every stress character");
 			}
 
 			world.NotifyPlayStopping();
 			Expect(registry.view<AnimationPlaybackComponent>().empty(), "Expected Stop to release stress playback");
+			Expect(registry.view<SkinnedMeshComponent>().empty(), "Expected Stop to release stress skinning");
 			Expect(!registry.ctx().find<AnimationPlaybackStats>(), "Expected Stop to clear stress animation stats");
 		}
 	}
