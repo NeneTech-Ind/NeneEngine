@@ -280,7 +280,6 @@ set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/GeometryBounds.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/SceneAssetResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/EntitySerializer.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/Prefab/PrefabLibrary.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/EntityBindings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/ScriptEntity.cpp"

@@ -27,7 +27,7 @@ Run
    hold the right mouse button, and press W, A, S, or D to check that the
    camera moves. Press Ctrl+P again to leave Play mode.
 
-A stress scene with ten thousand cubes, assets/scenes/stress_scene.json,
+A stress scene with ten thousand cubes, assets/scenes/stress/cube_hierarchy.json,
 can be opened from the File menu.
 
 Each run writes a separate nene_engine-<date>-<time>-<timestamp>-<pid>.log

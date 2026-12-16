@@ -90,7 +90,7 @@ cpack --config out/build/x64-release/CPackConfig.cmake
 
 ### Run
 
-Start `NeneEngine.exe`. The editor opens the demo scene from `assets/scenes/demo_scene.json` in Edit mode. A stress scene with ten thousand cubes, `assets/scenes/stress_scene.json`, can be opened from the File menu. Each run writes a separate `nene_engine-<date>-<time>-<timestamp>-<pid>.log` file in `%LOCALAPPDATA%/NeneEngine/logs/`.
+Start `NeneEngine.exe`. The editor opens the demo scene from `assets/scenes/demo.json` in Edit mode. A stress scene with ten thousand cubes, `assets/scenes/stress/cube_hierarchy.json`, can be opened from the File menu. Each run writes a separate `nene_engine-<date>-<time>-<timestamp>-<pid>.log` file in `%LOCALAPPDATA%/NeneEngine/logs/`.
 
 | Option                | Effect                                                                  |
 | --------------------- | ----------------------------------------------------------------------- |
@@ -174,7 +174,7 @@ When VS Code pauses at the breakpoint, select the callback in **Call Stack**.
 
 <img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_peek.png">
 
-Editor artwork, fonts and built-in shaders live in `assets/engine/`. Demo scenes are in `assets/scenes/`, models in `assets/models/` and scripts in `assets/scripts/`. The Asset Browser skips `assets/engine/`, `assets/readme/` and `assets/icons/`.
+Editor artwork, fonts and built-in shaders live in `assets/engine/`. The startup demo is in `assets/scenes/`, with feature examples in `assets/scenes/examples/` and stress scenes in `assets/scenes/stress/`. Models are in `assets/models/` and scripts in `assets/scripts/`. The Asset Browser skips `assets/engine/`, `assets/readme/` and `assets/icons/`.
 
 The editor saves the theme to `%LOCALAPPDATA%/NeneEngine/editor_theme.json` and the window layout to `%LOCALAPPDATA%/NeneEngine/imgui.ini`. Logs are in `%LOCALAPPDATA%/NeneEngine/logs/`. At startup, the editor keeps the 20 most recent logs. Older logs that are still open are kept until a later startup.
 

@@ -511,7 +511,7 @@ namespace
 		auto& playbackSystem = *animationSystem;
 		world.AddSystem(std::move(animationSystem));
 		world.AddSystem(eastl::make_unique<PhysicsSystem>(jobs));
-		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_demo_scene.json");
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/examples/animation.json");
 		SceneSerializer::Apply(SceneSerializer::Prepare(scene), world);
 		const auto snapshot = SceneSerializer::Serialize(world);
 		const auto checkStats = [&](std::uint32_t expectedCount, const char* phase)
@@ -635,7 +635,7 @@ namespace
 
 		World world;
 		world.AddSystem(eastl::make_unique<AnimationPlaybackSystem>());
-		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/animation_demo_scene.json");
+		const auto scene = SceneSerializer::ReadFromFile(NENE_TEST_ASSET_DIR "/scenes/examples/animation.json");
 		SceneSerializer::Apply(SceneSerializer::Prepare(scene), world);
 		auto& registry = world.GetRegistry();
 		const auto character = registry.view<AnimationSceneClipsComponent>().front();
