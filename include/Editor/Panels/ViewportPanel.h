@@ -4,6 +4,7 @@
 
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Entity.h"
+#include "Editor/GroupTranslation.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Graphics/Runtime/RenderTypes.h"
@@ -38,11 +39,13 @@ namespace NeneEngine
 		}
 
 		void Draw(EditorContext& context) override;
+		void CommitPendingEdits(EditorContext& context) override;
 		void DrawPlayPreview(EditorContext& context);
 		void OnSceneLoaded() override
 		{
 			m_wasUsingGizmo = false;
 			m_dragEntity = ECS::NullEntity;
+			m_groupDrag.Clear();
 		}
 
 	  private:
@@ -50,6 +53,7 @@ namespace NeneEngine
 		void HandleShortcuts(const EditorContext& context);
 		void DrawToolbar(const EditorContext& context);
 		void DrawGizmo(EditorContext& context);
+		[[nodiscard]] bool IsGroupTranslation(const EditorContext& context) const;
 		void TrackGizmoUndo(EditorContext& context, bool isUsing);
 
 		GizmoOperation m_operation = GizmoOperation::Translate;
@@ -59,6 +63,8 @@ namespace NeneEngine
 		bool m_wasUsingGizmo = false;
 		ECS::Entity m_dragEntity = ECS::NullEntity;
 		ECS::TransformComponent m_transformBeforeDrag{};
+		GroupTranslation m_groupDrag;
+		glm::vec3 m_groupDragOrigin{};
 		IRenderAdapter* m_renderer = nullptr;
 		RenderTarget m_target{};
 		ImVec2 m_imagePosition{};

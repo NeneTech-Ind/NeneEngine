@@ -1,0 +1,365 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "components": {
+        "Tag": {
+          "name": "MainCamera"
+        },
+        "Transform": {
+          "position": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 11.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "CameraComponent": {
+          "fovDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 100.0,
+          "aspectRatio": 1.7777778,
+          "isPrimary": true
+        },
+        "CameraControllerComponent": {
+          "moveSpeed": 4.0,
+          "sprintMultiplier": 2.5,
+          "lookSensitivity": 0.003,
+          "yawRadians": 0.0,
+          "pitchRadians": 0.0,
+          "maxPitchRadians": 1.5,
+          "rotateWithRightMouse": true
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Tag": {
+          "name": "Parent A"
+        },
+        "Transform": {
+          "position": {
+            "x": -4.2,
+            "y": 1.8,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": null,
+          "children": [
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Tag": {
+          "name": "Cube A1"
+        },
+        "Transform": {
+          "position": {
+            "x": -0.75,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": 2,
+          "children": []
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": {
+            "tint": {
+              "x": 0.25,
+              "y": 0.65,
+              "z": 0.95,
+              "w": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Tag": {
+          "name": "Cube A2"
+        },
+        "Transform": {
+          "position": {
+            "x": 0.75,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": 2,
+          "children": []
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": {
+            "tint": {
+              "x": 0.25,
+              "y": 0.8,
+              "z": 0.95,
+              "w": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "Tag": {
+          "name": "Parent B"
+        },
+        "Transform": {
+          "position": {
+            "x": 0.0,
+            "y": 1.8,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.21643961393810288,
+            "w": 0.9762960071199334
+          },
+          "scale": {
+            "x": 1.25,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": null,
+          "children": [
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "Tag": {
+          "name": "Cube B1"
+        },
+        "Transform": {
+          "position": {
+            "x": -0.75,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": 5,
+          "children": []
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": {
+            "tint": {
+              "x": 0.35,
+              "y": 0.85,
+              "z": 0.45,
+              "w": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "Tag": {
+          "name": "Cube B2"
+        },
+        "Transform": {
+          "position": {
+            "x": 0.75,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": 5,
+          "children": []
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": {
+            "tint": {
+              "x": 0.55,
+              "y": 0.95,
+              "z": 0.4,
+              "w": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "Tag": {
+          "name": "Cube C"
+        },
+        "Transform": {
+          "position": {
+            "x": -2.5,
+            "y": -1.6,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": null,
+          "children": []
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": {
+            "tint": {
+              "x": 0.95,
+              "y": 0.65,
+              "z": 0.2,
+              "w": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "components": {
+        "Tag": {
+          "name": "Cube D"
+        },
+        "Transform": {
+          "position": {
+            "x": 3.0,
+            "y": -1.6,
+            "z": 0.0
+          },
+          "rotation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0,
+            "w": 1.0
+          },
+          "scale": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        "HierarchyComponent": {
+          "parent": null,
+          "children": []
+        },
+        "MeshRenderer": {
+          "primitiveType": "Cube",
+          "visible": true,
+          "material": {
+            "tint": {
+              "x": 0.95,
+              "y": 0.35,
+              "z": 0.55,
+              "w": 1.0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -6,6 +6,8 @@
 #include "Core/PathResolver.h"
 #include "ECS/Events/SceneRestoredEvent.h"
 #include "ECS/World.h"
+#include "Editor/Commands/DuplicateEntitiesCommand.h"
+#include "Editor/EditorEntityActions.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
 #include "Editor/Panels/ConsolePanel.h"
 #include "Editor/Panels/HierarchyPanel.h"
@@ -196,7 +198,7 @@ namespace NeneEngine
 		    [this](const ECS::SceneRestoredEvent& event)
 		    {
 			    if (event.registryReplaced && m_context->mode == EditorMode::Play)
-				    m_context->selectedEntity = ECS::NullEntity;
+				    m_context->selection.Clear();
 		    });
 		m_context->cameraEntity = cameraEntity;
 		m_context->assets.Refresh();
@@ -664,7 +666,7 @@ namespace NeneEngine
 					        m_context->pendingAssets.clear();
 					        m_history.Clear();
 					        m_sceneSnapshot.Clear();
-					        m_context->selectedEntity = ECS::NullEntity;
+					        m_context->selection.Clear();
 					        for (auto& entry : m_panels) entry.panel->OnSceneLoaded();
 					        m_scenePath = path;
 					        m_context->SetStatus(EditorStatusKind::Success, "Loaded: " + ToUtf8(path.filename()));
@@ -1085,7 +1087,7 @@ namespace NeneEngine
 			m_runtimeLevelLoader->EndPlay();
 			world.NotifyPlayStopping();
 			m_sceneSnapshot.Restore(world);
-			if (!world.GetRegistry().valid(m_context->selectedEntity)) m_context->selectedEntity = ECS::NullEntity;
+			m_context->selection.RemoveInvalid(world.GetRegistry());
 			m_focusPlayViewport = false;
 			m_showPlayConsole = false;
 		}
@@ -1107,6 +1109,19 @@ namespace NeneEngine
 			TogglePlayMode();
 
 		if (!m_context->CanEdit()) return;
+		if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing())
+		{
+			if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_D, ImGuiInputFlags_RouteGlobal))
+			{
+				CommitPendingEdits();
+				DuplicateSelection(*m_context);
+			}
+			else if (ImGui::Shortcut(ImGuiKey_Delete, ImGuiInputFlags_RouteGlobal))
+			{
+				CommitPendingEdits();
+				DeleteSelection(*m_context);
+			}
+		}
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, ImGuiInputFlags_RouteGlobal))
 			ReloadScripts();
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, ImGuiInputFlags_RouteGlobal))
@@ -1238,6 +1253,7 @@ namespace NeneEngine
 
 	void EditorLayer::DrawPanels()
 	{
+		m_context->selection.RemoveInvalid(m_context->world.GetRegistry());
 		for (auto& entry : m_panels) entry.panel->Update(*m_context);
 		if (m_focusPlayViewport)
 		{

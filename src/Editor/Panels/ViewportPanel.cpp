@@ -3,7 +3,6 @@
 #include "Editor/Panels/ViewportPanel.h"
 
 #include "ECS/Components/CameraComponent.h"
-#include "ECS/Components/HierarchyComponent.h"
 #include "ECS/World.h"
 #include "Editor/EditorAssetActions.h"
 #include "Editor/EditorContext.h"
@@ -21,38 +20,11 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr int kMaxHierarchyDepth = 64;
 		constexpr float kMinAxisScale = 1e-6f;
 
 		constexpr float kTranslateSnap = 0.5f;
 		constexpr float kRotateSnapDegrees = 15.0f;
 		constexpr float kScaleSnap = 0.1f;
-
-		glm::mat4 ComputeWorldMatrix(const ECS::World& world, ECS::Entity entity)
-		{
-			const entt::registry& registry = world.GetRegistry();
-			glm::mat4 worldMatrix(1.0f);
-
-			for (int depth = 0; depth < kMaxHierarchyDepth && registry.valid(entity); ++depth)
-			{
-				if (const auto* transform = registry.try_get<ECS::TransformComponent>(entity))
-					worldMatrix = transform->GetModelMatrix() * worldMatrix;
-
-				const auto* hierarchy = registry.try_get<ECS::HierarchyComponent>(entity);
-				if (hierarchy == nullptr) break;
-				entity = hierarchy->parent;
-			}
-
-			return worldMatrix;
-		}
-
-		glm::mat4 ComputeParentWorldMatrix(const ECS::World& world, ECS::Entity entity)
-		{
-			const auto* hierarchy = world.GetRegistry().try_get<ECS::HierarchyComponent>(entity);
-			if (hierarchy == nullptr || hierarchy->parent == ECS::NullEntity) return glm::mat4(1.0f);
-
-			return ComputeWorldMatrix(world, hierarchy->parent);
-		}
 
 		void DecomposeTransform(const glm::mat4& matrix, glm::vec3& position, glm::quat& rotation, glm::vec3& scale)
 		{
@@ -123,6 +95,13 @@ namespace NeneEngine
 		DrawViewport(context, true);
 	}
 
+	void ViewportPanel::CommitPendingEdits(EditorContext& context)
+	{
+		if (!m_wasUsingGizmo) return;
+		TrackGizmoUndo(context, false);
+		ImGuizmo::Enable(false);
+	}
+
 	void ViewportPanel::DrawPlayPreview(EditorContext& context)
 	{
 		DrawViewport(context, false);
@@ -133,6 +112,7 @@ namespace NeneEngine
 		context.isViewportFocused = ImGui::IsWindowFocused();
 		if (context.renderer == nullptr)
 		{
+			CommitPendingEdits(context);
 			DrawEmptyState(context.GetMascot(EditorMascotPose::Sleep), "Viewport is unavailable");
 			return;
 		}
@@ -146,7 +126,11 @@ namespace NeneEngine
 		}
 		m_imagePosition = ImGui::GetCursorScreenPos();
 		m_imageSize = ImGui::GetContentRegionAvail();
-		if (m_imageSize.x < 1.0f || m_imageSize.y < 1.0f) return;
+		if (m_imageSize.x < 1.0f || m_imageSize.y < 1.0f)
+		{
+			CommitPendingEdits(context);
+			return;
+		}
 
 		m_renderer = context.renderer;
 		const auto width = static_cast<uint32_t>(m_imageSize.x);
@@ -162,6 +146,7 @@ namespace NeneEngine
 		}
 		if (!m_target.IsValid())
 		{
+			CommitPendingEdits(context);
 			DrawEmptyState(context.GetMascot(EditorMascotPose::Scared), "Could not create the render target");
 			return;
 		}
@@ -182,7 +167,7 @@ namespace NeneEngine
 					glm::vec3 position(0.0f);
 					if (const auto* camera = context.world.GetComponent<ECS::CameraComponent>(context.cameraEntity))
 					{
-						const glm::vec3 origin = glm::vec3(ComputeWorldMatrix(context.world, context.cameraEntity)[3]);
+						const glm::vec3 origin = glm::vec3(GroupTranslation::ComputeWorldMatrix(context.world, context.cameraEntity)[3]);
 						const glm::mat4 view =
 						    glm::lookAt(origin, origin + glm::normalize(camera->forward), glm::normalize(camera->up));
 						const ImVec2 mouse = ImGui::GetMousePos();
@@ -213,15 +198,18 @@ namespace NeneEngine
 
 	void ViewportPanel::HandleShortcuts(const EditorContext& context)
 	{
-		if (!context.CanEdit() || !context.isViewportHovered || ImGui::GetIO().WantTextInput ||
+		if (!context.CanEdit() || m_wasUsingGizmo || !context.isViewportHovered || ImGui::GetIO().WantTextInput ||
 		    ImGui::IsMouseDown(ImGuiMouseButton_Right))
 			return;
 
 		if (ImGui::IsKeyPressed(ImGuiKey_W, false)) m_operation = GizmoOperation::Translate;
-		if (ImGui::IsKeyPressed(ImGuiKey_E, false)) m_operation = GizmoOperation::Rotate;
 		const ImGuiIO& io = ImGui::GetIO();
-		if (!(io.KeyCtrl && io.KeyShift) && ImGui::IsKeyPressed(ImGuiKey_R, false))
-			m_operation = GizmoOperation::Scale;
+		if (!IsGroupTranslation(context))
+		{
+			if (ImGui::IsKeyPressed(ImGuiKey_E, false)) m_operation = GizmoOperation::Rotate;
+			if (!(io.KeyCtrl && io.KeyShift) && ImGui::IsKeyPressed(ImGuiKey_R, false))
+				m_operation = GizmoOperation::Scale;
+		}
 		if (ImGui::IsKeyPressed(ImGuiKey_X, false))
 			m_space = m_space == GizmoSpace::World ? GizmoSpace::Local : GizmoSpace::World;
 	}
@@ -229,23 +217,26 @@ namespace NeneEngine
 	void ViewportPanel::DrawToolbar(const EditorContext& context)
 	{
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
+		const bool group = IsGroupTranslation(context);
 		ImGui::BeginGroup();
-		ImGui::BeginDisabled(!context.CanEdit());
+		ImGui::BeginDisabled(!context.CanEdit() || m_wasUsingGizmo);
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
-		if (ToolbarToggle(NENE_ICON_MOVE "##Move", m_operation == GizmoOperation::Translate))
+		if (ToolbarToggle(NENE_ICON_MOVE "##Move", group || m_operation == GizmoOperation::Translate))
 			m_operation = GizmoOperation::Translate;
 		ImGui::SetItemTooltip("Translate gizmo (W)");
 		PlaceToolbarButton(NENE_ICON_ROTATE "##Rotate", 0.0f);
-		if (ToolbarToggle(NENE_ICON_ROTATE "##Rotate", m_operation == GizmoOperation::Rotate))
+		ImGui::BeginDisabled(group);
+		if (ToolbarToggle(NENE_ICON_ROTATE "##Rotate", !group && m_operation == GizmoOperation::Rotate))
 			m_operation = GizmoOperation::Rotate;
 		ImGui::SetItemTooltip("Rotate gizmo (E)");
 		PlaceToolbarButton(NENE_ICON_SCALE "##Scale", 0.0f);
-		if (ToolbarToggle(NENE_ICON_SCALE "##Scale", m_operation == GizmoOperation::Scale))
+		if (ToolbarToggle(NENE_ICON_SCALE "##Scale", !group && m_operation == GizmoOperation::Scale))
 			m_operation = GizmoOperation::Scale;
 		ImGui::SetItemTooltip("Scale gizmo (R)");
+		ImGui::EndDisabled();
 
-		const bool isScale = m_operation == GizmoOperation::Scale;
+		const bool isScale = !group && m_operation == GizmoOperation::Scale;
 		const bool isLocal = isScale || m_space == GizmoSpace::Local;
 		const char* spaceLabel = isLocal ? NENE_ICON_LOCAL "##Space" : NENE_ICON_WORLD "##Space";
 		PlaceToolbarButton(spaceLabel, spacing * 2.0f);
@@ -267,11 +258,17 @@ namespace NeneEngine
 		ImGui::EndGroup();
 	}
 
+	bool ViewportPanel::IsGroupTranslation(const EditorContext& context) const
+	{
+		return m_wasUsingGizmo ? !m_groupDrag.IsEmpty() : context.selection.GetCount() > 1;
+	}
+
 	void ViewportPanel::DrawGizmo(EditorContext& context)
 	{
 		const ECS::World& world = context.world;
 		const entt::registry& registry = world.GetRegistry();
-		const ECS::Entity entity = context.selectedEntity;
+		const ECS::Entity entity = m_wasUsingGizmo ? m_dragEntity : context.selection.GetActiveEntity();
+		const bool group = IsGroupTranslation(context);
 
 		const bool canManipulate = context.CanEdit() && entity != ECS::NullEntity && registry.valid(entity) &&
 		                           entity != context.cameraEntity && registry.all_of<ECS::TransformComponent>(entity) &&
@@ -279,12 +276,18 @@ namespace NeneEngine
 		                           registry.all_of<ECS::TransformComponent, ECS::CameraComponent>(context.cameraEntity);
 		if (!canManipulate)
 		{
-			TrackGizmoUndo(context, false);
+			CommitPendingEdits(context);
 			return;
 		}
 
+		if (!m_wasUsingGizmo)
+		{
+			m_groupDrag.Clear();
+			if (group && !m_groupDrag.Begin(world, context.selection, context.cameraEntity)) return;
+		}
+
 		const auto& camera = registry.get<ECS::CameraComponent>(context.cameraEntity);
-		const glm::vec3 cameraPosition = glm::vec3(ComputeWorldMatrix(world, context.cameraEntity)[3]);
+		const glm::vec3 cameraPosition = glm::vec3(GroupTranslation::ComputeWorldMatrix(world, context.cameraEntity)[3]);
 		const glm::mat4 view =
 		    glm::lookAt(cameraPosition, cameraPosition + glm::normalize(camera.forward), glm::normalize(camera.up));
 		const glm::mat4 projection = camera.GetProjectionMatrix();
@@ -297,36 +300,40 @@ namespace NeneEngine
 		ImGuizmo::SetDrawlist(drawList);
 		ImGuizmo::SetRect(m_imagePosition.x, m_imagePosition.y, m_imageSize.x, m_imageSize.y);
 
-		const glm::mat4 parentWorld = ComputeParentWorldMatrix(world, entity);
+		const glm::mat4 parentWorld = GroupTranslation::ComputeParentWorldMatrix(world, entity);
 		auto* transform = context.world.GetComponent<ECS::TransformComponent>(entity);
+		glm::mat4 worldMatrix = parentWorld * transform->GetModelMatrix();
 		if (!m_wasUsingGizmo)
 		{
 			m_dragEntity = entity;
 			m_transformBeforeDrag = *transform;
+			m_groupDragOrigin = glm::vec3(worldMatrix[3]);
 		}
-		glm::mat4 worldMatrix = parentWorld * transform->GetModelMatrix();
 
-		const ImGuizmo::OPERATION operation = ToImGuizmo(m_operation);
+		const GizmoOperation gizmoOperation = group ? GizmoOperation::Translate : m_operation;
+		const ImGuizmo::OPERATION operation = ToImGuizmo(gizmoOperation);
 		const ImGuizmo::MODE space =
-		    m_space == GizmoSpace::Local || m_operation == GizmoOperation::Scale ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+		    m_space == GizmoSpace::Local || gizmoOperation == GizmoOperation::Scale ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
 
 		float snapValue = kTranslateSnap;
-		if (m_operation == GizmoOperation::Rotate) snapValue = kRotateSnapDegrees;
-		if (m_operation == GizmoOperation::Scale) snapValue = kScaleSnap;
+		if (gizmoOperation == GizmoOperation::Rotate) snapValue = kRotateSnapDegrees;
+		if (gizmoOperation == GizmoOperation::Scale) snapValue = kScaleSnap;
 		const float snap[3] = {snapValue, snapValue, snapValue};
 
 		const bool isManipulated =
 		    ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), operation, space,
 		                         glm::value_ptr(worldMatrix), nullptr, m_useSnap ? snap : nullptr);
 		ClipDrawCommands(drawList, firstGizmoCommand, clipMin, clipMax);
-		if (isManipulated)
+		if (isManipulated && group)
+			m_groupDrag.Apply(context.world, glm::vec3(worldMatrix[3]) - m_groupDragOrigin);
+		else if (isManipulated)
 		{
 			glm::vec3 position;
 			glm::quat rotation;
 			glm::vec3 scale;
 			DecomposeTransform(glm::inverse(parentWorld) * worldMatrix, position, rotation, scale);
 
-			switch (m_operation)
+			switch (gizmoOperation)
 			{
 			case GizmoOperation::Translate:
 				transform->position = position;
@@ -348,12 +355,21 @@ namespace NeneEngine
 	{
 		if (!isUsing && m_wasUsingGizmo && m_dragEntity != ECS::NullEntity)
 		{
-			const auto* transform = context.world.GetRegistry().valid(m_dragEntity)
-			                            ? context.world.GetComponent<ECS::TransformComponent>(m_dragEntity)
-			                            : nullptr;
-			if (transform != nullptr && context.mode == EditorMode::Edit)
-				context.history.RecordComponentChange<ECS::TransformComponent>("Gizmo Transform", m_dragEntity,
-				                                                               m_transformBeforeDrag, *transform);
+			if (context.mode == EditorMode::Edit)
+			{
+				if (m_groupDrag.IsEmpty())
+				{
+					if (context.world.GetRegistry().valid(m_dragEntity))
+						if (const auto* transform = context.world.GetComponent<ECS::TransformComponent>(m_dragEntity))
+							context.history.RecordComponentChange("Gizmo Transform", m_dragEntity,
+							                                      m_transformBeforeDrag, *transform);
+				}
+				else
+				{
+					m_groupDrag.Record(context.world, context.history);
+				}
+			}
+			m_groupDrag.Clear();
 			m_dragEntity = ECS::NullEntity;
 		}
 

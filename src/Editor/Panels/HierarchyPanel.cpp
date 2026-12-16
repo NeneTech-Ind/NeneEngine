@@ -9,7 +9,9 @@
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
+#include "Editor/Commands/DuplicateEntitiesCommand.h"
 #include "Editor/EditorContext.h"
+#include "Editor/EditorEntityActions.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
@@ -80,8 +82,17 @@ namespace NeneEngine
 	{
 		const ECS::World& world = context.world;
 		const entt::registry& registry = world.GetRegistry();
-		if (context.selectedEntity != ECS::NullEntity && !registry.valid(context.selectedEntity))
-			context.selectedEntity = ECS::NullEntity;
+		context.selection.RemoveInvalid(registry);
+		if (m_sceneGeneration != context.sceneGeneration)
+		{
+			m_sceneGeneration = context.sceneGeneration;
+			m_revealedEntity = ECS::NullEntity;
+			m_revealPath.clear();
+			m_selectionAnchor = ECS::NullEntity;
+		}
+		if (context.selection.GetActiveEntity() != m_revealedEntity)
+			m_selectionAnchor = context.selection.GetActiveEntity();
+		UpdateRevealPath(context);
 
 		UpdateMotionTracking(context);
 
@@ -93,8 +104,18 @@ namespace NeneEngine
 		size_t entityCount = 0;
 		for ([[maybe_unused]] const ECS::Entity entity : registry.view<entt::entity>()) ++entityCount;
 		ImGui::TextDisabled("%zu entities", entityCount);
+		if (context.selection.GetCount() > 1)
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("(%zu selected)", context.selection.GetCount());
+		}
 		ImGui::Separator();
 
+		m_clickedEntity = ECS::NullEntity;
+		m_duplicateEntity = ECS::NullEntity;
+		m_deleteEntity = ECS::NullEntity;
+		m_treeRows.clear();
+		bool clearSelection = false;
 		if (ImGui::BeginChild("##EntityTree"))
 		{
 			if (entityCount == 0)
@@ -108,15 +129,63 @@ namespace NeneEngine
 			else
 			{
 				CollectRoots(world);
-				UpdateRevealPath(context);
 				for (const ECS::Entity root : m_roots) DrawEntityTree(context, root, 0);
 			}
 
-			if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
-				context.selectedEntity = ECS::NullEntity;
+			clearSelection = ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+			                 !ImGui::IsAnyItemHovered();
 		}
 		ImGui::EndChild();
+
+		const auto& rows = entityCount != 0 && m_filter.IsActive() ? m_matches : m_treeRows;
+		if (m_clickedEntity != ECS::NullEntity)
+			SelectRow(context, rows, m_clickedEntity);
+		else if (clearSelection)
+		{
+			context.selection.Clear();
+			m_selectionAnchor = ECS::NullEntity;
+		}
+		else if (!rows.empty() && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) &&
+		         !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+		         ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A))
+		{
+			context.selection.Clear();
+			for (const ECS::Entity entity : rows) context.selection.Add(entity);
+			m_selectionAnchor = context.selection.GetActiveEntity();
+		}
+
+		if (m_clickedEntity != ECS::NullEntity || clearSelection || context.selection.GetActiveEntity() != m_revealedEntity)
+		{
+			m_revealedEntity = context.selection.GetActiveEntity();
+			m_revealPath.clear();
+		}
+		if (m_duplicateEntity != ECS::NullEntity) DuplicateSelection(context, m_duplicateEntity);
+		if (m_deleteEntity != ECS::NullEntity) DeleteSelection(context, m_deleteEntity);
 		DrawPrefabDialog(context);
+	}
+
+	void HierarchyPanel::SelectRow(EditorContext& context, const eastl::vector<ECS::Entity>& rows, ECS::Entity entity)
+	{
+		const auto& io = ImGui::GetIO();
+		if (io.KeyShift)
+		{
+			const auto anchor = eastl::find(rows.begin(), rows.end(), m_selectionAnchor);
+			const auto target = eastl::find(rows.begin(), rows.end(), entity);
+			if (anchor != rows.end() && target != rows.end())
+			{
+				context.selection.Clear();
+				const int step = anchor <= target ? 1 : -1;
+				for (auto row = anchor; row != target; row += step) context.selection.Add(*row);
+				context.selection.Add(entity);
+				return;
+			}
+		}
+
+		if (io.KeyCtrl && !io.KeyShift)
+			context.selection.Toggle(entity);
+		else
+			context.selection.Select(entity);
+		m_selectionAnchor = entity;
 	}
 
 	void HierarchyPanel::UpdateMotionTracking(const EditorContext& context)
@@ -174,9 +243,10 @@ namespace NeneEngine
 
 	void HierarchyPanel::UpdateRevealPath(const EditorContext& context)
 	{
-		if (context.selectedEntity == m_revealedEntity) return;
+		const ECS::Entity activeEntity = context.selection.GetActiveEntity();
+		if (activeEntity == m_revealedEntity) return;
 
-		m_revealedEntity = context.selectedEntity;
+		m_revealedEntity = activeEntity;
 		m_revealPath.clear();
 		if (m_revealedEntity == ECS::NullEntity) return;
 
@@ -191,6 +261,7 @@ namespace NeneEngine
 
 	void HierarchyPanel::DrawEntityTree(EditorContext& context, ECS::Entity entity, int depth)
 	{
+		m_treeRows.push_back(entity);
 		const entt::registry& registry = context.world.GetRegistry();
 		const auto* hierarchy = registry.try_get<ECS::HierarchyComponent>(entity);
 
@@ -204,7 +275,8 @@ namespace NeneEngine
 		ImGuiTreeNodeFlags flags =
 		    ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
 		if (!hasChildren) flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-		if (entity == context.selectedEntity) flags |= ImGuiTreeNodeFlags_Selected;
+		const bool isSelected = context.selection.Contains(entity);
+		if (isSelected) flags |= ImGuiTreeNodeFlags_Selected;
 
 		const auto revealIt = eastl::find(m_revealPath.begin(), m_revealPath.end(), entity);
 		if (revealIt != m_revealPath.end())
@@ -215,9 +287,9 @@ namespace NeneEngine
 
 		const std::string label = GetRowLabel(registry, entity);
 		const bool isOpen = ImGui::TreeNodeEx(ToTreeId(entity), flags, "%s", label.c_str());
-		if (entity == context.selectedEntity) DrawSelectionMarker(context.themeColors->accent);
+		if (isSelected) DrawSelectionMarker(context.themeColors->accent);
 		DrawMotionDot(context, entity);
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) context.selectedEntity = entity;
+		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) m_clickedEntity = entity;
 		DrawEntityContextMenu(context, entity);
 
 		if (!hasChildren || !isOpen) return;
@@ -255,8 +327,8 @@ namespace NeneEngine
 				const ECS::Entity entity = m_matches[static_cast<size_t>(row)];
 				ImGui::PushID(ToTreeId(entity));
 				const std::string label = GetRowLabel(registry, entity);
-				const bool isSelected = entity == context.selectedEntity;
-				if (ImGui::Selectable(label.c_str(), isSelected)) context.selectedEntity = entity;
+				const bool isSelected = context.selection.Contains(entity);
+				if (ImGui::Selectable(label.c_str(), isSelected)) m_clickedEntity = entity;
 				if (isSelected) DrawSelectionMarker(context.themeColors->accent);
 				DrawMotionDot(context, entity);
 				DrawEntityContextMenu(context, entity);
@@ -268,6 +340,8 @@ namespace NeneEngine
 	void HierarchyPanel::DrawEntityContextMenu(EditorContext& context, ECS::Entity entity)
 	{
 		if (!ImGui::BeginPopupContextItem()) return;
+		if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, context.CanEdit())) m_duplicateEntity = entity;
+		if (ImGui::MenuItem("Delete", "Delete", false, context.CanEdit())) m_deleteEntity = entity;
 		if (ImGui::MenuItem("Create Prefab from Entity...", nullptr, false, context.CanEdit() && context.prefabs != nullptr))
 			m_prefabDraft = PrefabDraft{entity, context.sceneGeneration, {}, {}};
 		ImGui::EndPopup();
