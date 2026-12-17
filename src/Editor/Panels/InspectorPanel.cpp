@@ -77,9 +77,9 @@ namespace NeneEngine
 
 		void TrackItem(FieldEdits& edits)
 		{
-			edits.activated |= ImGui::IsItemActivated();
+			edits.component.activated |= ImGui::IsItemActivated();
 			edits.active |= ImGui::IsItemActive();
-			edits.deactivatedAfterEdit |= ImGui::IsItemDeactivatedAfterEdit();
+			edits.component.deactivatedAfterEdit |= ImGui::IsItemDeactivatedAfterEdit();
 		}
 
 		template <typename DrawWidget>
@@ -108,9 +108,9 @@ namespace NeneEngine
 		{
 			const ImVec4 axisColors[3] = {edits.colors->axisX, edits.colors->axisY, edits.colors->axisZ};
 			const AxisDragResult result = DragFloat3Axes(label, values, speed, min, max, flags, axisColors, edits.valueFont);
-			edits.activated |= result.activated;
+			edits.component.activated |= result.activated;
 			edits.active |= result.active;
-			edits.deactivatedAfterEdit |= result.deactivatedAfterEdit;
+			edits.component.deactivatedAfterEdit |= result.deactivatedAfterEdit;
 			return result.changed;
 		}
 
@@ -305,7 +305,7 @@ namespace NeneEngine
 			if (!ImGui::Combo(label, &index, names, static_cast<int>(Count))) return false;
 
 			value = static_cast<Enum>(index);
-			edits.changedInstantly = true;
+			edits.component.changedInstantly = true;
 			return true;
 		}
 
@@ -385,40 +385,8 @@ namespace NeneEngine
 			ImGui::PopID();
 		}
 
-		if (!isEditMode) return;
-
-		if constexpr (std::is_same_v<Component, ECS::TransformComponent>)
-		{
-			if (before.position != component->position || before.rotation != component->rotation ||
-			    before.scale != component->scale)
-				context.world.GetRegistry().patch<Component>(entity);
-		}
-		if constexpr (std::is_same_v<Component, ECS::MeshRendererComponent>)
-		{
-			if (before.visible != component->visible || before.primitiveType != component->primitiveType)
-				context.world.GetRegistry().patch<Component>(entity);
-		}
-
-		const std::string commandName = std::string("Edit ") + label;
-		if (edits.changedInstantly) context.history.RecordComponentChange(commandName, entity, before, *component);
-
-		if (edits.activated)
-		{
-			m_pendingEditLabel = label;
-			m_commitPendingEdit = [entity, before, commandName](EditorContext& editorContext)
-			{
-				if (!editorContext.world.GetRegistry().valid(entity)) return;
-				if (const Component* current = editorContext.world.GetComponent<Component>(entity))
-					editorContext.history.RecordComponentChange(commandName, entity, before, *current);
-			};
-		}
-
-		if (edits.deactivatedAfterEdit && m_pendingEditLabel == label && m_commitPendingEdit)
-		{
-			m_commitPendingEdit(context);
-			m_commitPendingEdit = nullptr;
-			m_pendingEditLabel = nullptr;
-		}
+		if (isEditMode)
+			m_componentEdits.RecordFrame(context.world, context.history, entity, label, before, *component, edits.component);
 	}
 
 	template <typename Component> void InspectorPanel::DrawRemoveMenu(EditorContext& context, const char* label)
@@ -554,8 +522,7 @@ namespace NeneEngine
 		if (context.selection.GetActiveEntity() == ECS::NullEntity)
 		{
 			FinishScriptFieldEdit(context);
-			m_commitPendingEdit = nullptr;
-			m_pendingEditLabel = nullptr;
+			m_componentEdits.Clear();
 			m_colorEntity = ECS::NullEntity;
 			m_materialError.clear();
 			DrawEmptyState(context.GetMascot(EditorMascotPose::Search), "Select an entity to inspect it");

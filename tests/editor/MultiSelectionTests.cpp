@@ -11,6 +11,7 @@
 #include "Editor/EditorEntityActions.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/GroupTranslation.h"
+#include "Editor/InspectorComponentEdits.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -66,6 +67,56 @@ namespace
 		Check(selection.GetActiveEntity() == parent, "Removing the active entity must update the active selection");
 		selection.Clear();
 		Check(selection.IsEmpty() && selection.GetActiveEntity() == NullEntity, "Clear must reset the active entity");
+	}
+
+	void TestInspectorComponentEdits()
+	{
+		World world;
+		EditorHistory history;
+		InspectorComponentEdits edits;
+		auto& registry = world.GetRegistry();
+		const Entity entity = AddEntity(world, "Edited entity");
+		auto& transform = registry.get<TransformComponent>(entity);
+		auto& mesh = world.AddComponent<MeshRendererComponent>(entity);
+		struct UpdateCounter
+		{
+			int count = 0;
+			void OnUpdate(entt::registry&, Entity) { ++count; }
+		};
+		UpdateCounter transformUpdates, meshUpdates;
+		auto transformConnection = registry.on_update<TransformComponent>().connect<&UpdateCounter::OnUpdate>(transformUpdates);
+		auto meshConnection = registry.on_update<MeshRendererComponent>().connect<&UpdateCounter::OnUpdate>(meshUpdates);
+		const char* transformLabel = "Transform";
+
+		const auto beforeDrag = transform;
+		transform.position.x = 2.0f;
+		edits.RecordFrame(world, history, entity, transformLabel, beforeDrag, transform, {.activated = true});
+		const auto beforeNextFrame = transform;
+		transform.position.x = 4.0f;
+		edits.RecordFrame(world, history, entity, transformLabel, beforeNextFrame, transform, {});
+		Check(transformUpdates.count == 2 && !history.CanUndo(), "Inspector drag must patch each frame without recording undo yet");
+		edits.RecordFrame(world, history, entity, transformLabel, transform, transform, {.deactivatedAfterEdit = true});
+		Check(transformUpdates.count == 2, "Ending an unchanged drag frame must not patch the transform again");
+		Check(history.Undo(world) && !history.CanUndo() && transform.position == beforeDrag.position,
+		      "A drag must undo to the value before activation in one step");
+		Check(history.Redo(world) && transform.position.x == 4.0f, "Redo must restore the final drag value");
+
+		const auto beforeToggle = mesh;
+		mesh.visible = false;
+		edits.RecordFrame(world, history, entity, "Mesh", beforeToggle, mesh, {.changedInstantly = true});
+		Check(meshUpdates.count == 1 && history.Undo(world) && mesh.visible,
+		      "A visibility toggle must patch the mesh and immediately support undo");
+		Check(history.Redo(world) && !mesh.visible, "Redo must reapply the visibility change");
+
+		const auto beforeClear = transform;
+		transform.position.x = 8.0f;
+		edits.RecordFrame(world, history, entity, transformLabel, beforeClear, transform, {.activated = true});
+		edits.Clear();
+		edits.RecordFrame(world, history, entity, transformLabel, transform, transform, {.deactivatedAfterEdit = true});
+		Check(history.Undo(world) && mesh.visible && transform.position.x == 8.0f,
+		      "Clearing a pending inspector edit must discard its snapshot");
+		transformConnection.release();
+		meshConnection.release();
 	}
 
 	void TestTranslation()
@@ -371,6 +422,7 @@ namespace
 int main()
 {
 	TestSelection();
+	TestInspectorComponentEdits();
 	TestTranslation();
 	TestDuplication();
 	TestDeletion();

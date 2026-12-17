@@ -29,6 +29,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorSceneSnapshot.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorSelection.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/IEditorPanel.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/InspectorComponentEdits.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Panels/HierarchyPanel.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Panels/InspectorPanel.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Panels/StatisticsPanel.h"
