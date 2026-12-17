@@ -20,6 +20,7 @@
 #include <EASTL/algorithm.h>
 #include <EASTL/sort.h>
 #include <cstdint>
+#include <cstring>
 #include <glm/common.hpp>
 #include <glm/vector_relational.hpp>
 #include <imgui.h>
@@ -35,6 +36,13 @@ namespace NeneEngine
 		constexpr double kMotionHoldSeconds = 0.3;
 		constexpr float kMotionDotRadius = 3.5f;
 		constexpr const char* kCreatePrefabDialog = "Create Prefab from Entity";
+		constexpr const char* kHierarchyDragPayload = "NENE_HIERARCHY_ENTITY";
+
+		struct HierarchyDrag
+		{
+			ECS::Entity entity;
+			uint64_t sceneGeneration;
+		};
 
 		bool HasChanged(const glm::vec3& current, const glm::vec3& previous)
 		{
@@ -89,7 +97,9 @@ namespace NeneEngine
 			m_revealedEntity = ECS::NullEntity;
 			m_revealPath.clear();
 			m_selectionAnchor = ECS::NullEntity;
+			m_parentDrag.reset();
 		}
+		if (!context.CanEdit() || ImGui::IsKeyPressed(ImGuiKey_Escape)) m_parentDrag.reset();
 		if (context.selection.GetActiveEntity() != m_revealedEntity)
 			m_selectionAnchor = context.selection.GetActiveEntity();
 		UpdateRevealPath(context);
@@ -114,6 +124,7 @@ namespace NeneEngine
 		m_clickedEntity = ECS::NullEntity;
 		m_duplicateEntity = ECS::NullEntity;
 		m_deleteEntity = ECS::NullEntity;
+		m_parentChange.reset();
 		m_treeRows.clear();
 		bool clearSelection = false;
 		if (ImGui::BeginChild("##EntityTree"))
@@ -136,6 +147,7 @@ namespace NeneEngine
 			                 !ImGui::IsAnyItemHovered();
 		}
 		ImGui::EndChild();
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_parentDrag.reset();
 
 		const auto& rows = entityCount != 0 && m_filter.IsActive() ? m_matches : m_treeRows;
 		if (m_clickedEntity != ECS::NullEntity)
@@ -161,6 +173,7 @@ namespace NeneEngine
 		}
 		if (m_duplicateEntity != ECS::NullEntity) DuplicateSelection(context, m_duplicateEntity);
 		if (m_deleteEntity != ECS::NullEntity) DeleteSelection(context, m_deleteEntity);
+		if (m_parentChange) ReparentEntity(context, m_parentChange->entity, m_parentChange->parent);
 		DrawPrefabDialog(context);
 	}
 
@@ -290,6 +303,7 @@ namespace NeneEngine
 		if (isSelected) DrawSelectionMarker(context.themeColors->accent);
 		DrawMotionDot(context, entity);
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) m_clickedEntity = entity;
+		DrawParentDropTarget(context, entity);
 		DrawEntityContextMenu(context, entity);
 
 		if (!hasChildren || !isOpen) return;
@@ -331,9 +345,48 @@ namespace NeneEngine
 				if (ImGui::Selectable(label.c_str(), isSelected)) m_clickedEntity = entity;
 				if (isSelected) DrawSelectionMarker(context.themeColors->accent);
 				DrawMotionDot(context, entity);
+				DrawParentDropTarget(context, entity);
 				DrawEntityContextMenu(context, entity);
 				ImGui::PopID();
 			}
+		}
+	}
+
+	void HierarchyPanel::DrawParentDropTarget(const EditorContext& context, ECS::Entity entity)
+	{
+		if (!context.CanEdit()) return;
+		const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen())
+			m_parentDrag = ParentDrag{entity, ImGui::GetMousePos()};
+		if (ImGui::BeginDragDropSource())
+		{
+			const HierarchyDrag drag{entity, context.sceneGeneration};
+			ImGui::SetDragDropPayload(kHierarchyDragPayload, &drag, sizeof(drag), ImGuiCond_Once);
+			ImGui::TextUnformatted(GetDisplayName(context.world.GetRegistry(), entity).c_str());
+			ImGui::EndDragDropSource();
+		}
+		if (ImGui::BeginDragDropTarget())
+		{
+			const auto* payload = ImGui::AcceptDragDropPayload(kHierarchyDragPayload);
+			if (payload && payload->IsDelivery() && payload->DataSize == static_cast<int>(sizeof(HierarchyDrag)))
+			{
+				HierarchyDrag drag{};
+				std::memcpy(&drag, payload->Data, sizeof(drag));
+				if (drag.sceneGeneration == context.sceneGeneration)
+					m_parentChange = ParentChange{drag.entity, entity};
+			}
+			ImGui::EndDragDropTarget();
+		}
+
+		if (!m_parentChange && hovered && m_parentDrag && m_parentDrag->entity != entity &&
+		    ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		{
+			const auto* payload = ImGui::GetDragDropPayload();
+			if (payload && !payload->IsDataType(kHierarchyDragPayload)) return;
+			const ImVec2 delta = ImGui::GetMousePos() - m_parentDrag->start;
+			const float threshold = ImGui::GetIO().MouseDragThreshold;
+			if (delta.x * delta.x + delta.y * delta.y >= threshold * threshold)
+				m_parentChange = ParentChange{m_parentDrag->entity, entity};
 		}
 	}
 
@@ -342,6 +395,9 @@ namespace NeneEngine
 		if (!ImGui::BeginPopupContextItem()) return;
 		if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, context.CanEdit())) m_duplicateEntity = entity;
 		if (ImGui::MenuItem("Delete", "Delete", false, context.CanEdit())) m_deleteEntity = entity;
+		const bool hasParent = GetValidParent(context.world.GetRegistry(), entity) != ECS::NullEntity;
+		if (ImGui::MenuItem("Move to Root", nullptr, false, context.CanEdit() && hasParent))
+			m_parentChange = ParentChange{entity, ECS::NullEntity};
 		if (ImGui::MenuItem("Create Prefab from Entity...", nullptr, false, context.CanEdit() && context.prefabs != nullptr))
 			m_prefabDraft = PrefabDraft{entity, context.sceneGeneration, {}, {}};
 		ImGui::EndPopup();
