@@ -19,6 +19,7 @@
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
 #include "Editor/Commands/ComponentPresenceCommand.h"
+#include "Editor/EditorAssetActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/Theme/EditorIcons.h"
@@ -48,7 +49,6 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr const char* kTexturedMeshShaderPath = "assets/engine/shaders/textured_mesh.shader";
 		using FieldEdits = InspectorPanel::FieldEdits;
 
 		constexpr float kPositionDragSpeed = 0.05f;
@@ -858,53 +858,27 @@ namespace NeneEngine
 		    });
 	}
 
-	void InspectorPanel::SetMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material,
-	                                      const std::string& path, bool texture)
-	{
-		const ECS::Entity entity = context.selection.GetActiveEntity();
-		if (!path.empty())
-		{
-			if (texture)
-				context.assetResolver.Texture(path, *context.renderer);
-			else
-				context.assetResolver.Shader(path, *context.renderer);
-			const auto state = texture ? context.assetResolver.GetTextureState(path, *context.renderer)
-			                           : context.assetResolver.GetShaderState(path, *context.renderer);
-			if (state == ResourceLoadState::Failed)
-			{
-				m_materialError = texture ? "Could not load texture" : "Could not compile shader";
-				return;
-			}
-		}
-		const auto before = material;
-		(texture ? material.texturePath : material.shaderPath) = path;
-		if (texture && !path.empty() && material.shaderPath.empty())
-			material.shaderPath = kTexturedMeshShaderPath;
-		const bool usedMeshPrimitive = !before.texturePath.empty() || !before.shaderPath.empty();
-		const bool usesMeshPrimitive = !material.texturePath.empty() || !material.shaderPath.empty();
-		if (material.meshPath.empty() && usedMeshPrimitive != usesMeshPrimitive)
-			context.world.GetRegistry().patch<ECS::MeshRendererComponent>(entity);
-		context.history.RecordComponentChange("Edit Material", entity, before, material);
-		m_materialError.clear();
-	}
-
-	void InspectorPanel::DrawMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, bool texture)
+	void InspectorPanel::DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
+	                                       const ECS::MeshRendererComponent& material, bool texture)
 	{
 		const auto& path = texture ? material.texturePath : material.shaderPath;
 		const auto kind = texture ? AssetKind::Texture : AssetKind::Shader;
 		const std::string label =
 		    path.empty() ? (texture ? "None" : "Default") : GenericPathToUtf8(PathFromUtf8(path).filename());
 
+		const auto selectAsset = [&](const std::string& selectedPath)
+		{ m_materialError = SetMaterialAsset(context, entity, selectedPath, texture); };
+
 		if (context.monospaceFont != nullptr) ImGui::PushFont(context.monospaceFont, 0.0f);
 		if (ImGui::BeginCombo(texture ? "##Texture" : "##Shader", label.c_str()))
 		{
 			if (ImGui::Selectable(texture ? "None" : "Default", path.empty()))
-				SetMaterialAsset(context, material, "", texture);
+				selectAsset("");
 			if (!texture && ImGui::Selectable("Textured Mesh", path == kTexturedMeshShaderPath))
-				SetMaterialAsset(context, material, kTexturedMeshShaderPath, false);
+				selectAsset(kTexturedMeshShaderPath);
 			for (const auto& entry : context.assets.Entries())
 				if (entry.kind == kind && ImGui::Selectable(entry.path.c_str(), entry.path == path))
-					SetMaterialAsset(context, material, entry.path, texture);
+					selectAsset(entry.path);
 			ImGui::EndCombo();
 		}
 		if (context.monospaceFont != nullptr) ImGui::PopFont();
@@ -912,7 +886,7 @@ namespace NeneEngine
 		if (ImGui::BeginDragDropTarget())
 		{
 			if (const auto* payload = ImGui::AcceptDragDropPayload(texture ? TextureAssetPayload : ShaderAssetPayload))
-				SetMaterialAsset(context, material, static_cast<const char*>(payload->Data), texture);
+				selectAsset(static_cast<const char*>(payload->Data));
 			ImGui::EndDragDropTarget();
 		}
 		if (!path.empty()) ImGui::SetItemTooltip("%s", path.c_str());
@@ -971,8 +945,8 @@ namespace NeneEngine
 		if (!material->meshPath.empty() ||
 		    (material->primitiveType != PrimitiveType::Line && material->primitiveType != PrimitiveType::DebugLine))
 		{
-			DrawMaterialAsset(context, *material, true);
-			DrawMaterialAsset(context, *material, false);
+			DrawMaterialAsset(context, entity, *material, true);
+			DrawMaterialAsset(context, entity, *material, false);
 		}
 		else
 			StatusText(colors, EditorStatusKind::Muted, "Line material uses the built-in shader");

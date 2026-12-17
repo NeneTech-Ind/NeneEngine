@@ -71,6 +71,34 @@ namespace NeneEngine
 		};
 	} // namespace
 
+	std::string SetMaterialAsset(EditorContext& context, ECS::Entity entity, const std::string& path, bool texture)
+	{
+		if (!context.CanEdit() || !context.renderer) return {};
+		auto* material = context.world.GetComponent<ECS::MeshRendererComponent>(entity);
+		if (material == nullptr) return {};
+		if (!path.empty())
+		{
+			if (texture)
+				context.assetResolver.Texture(path, *context.renderer);
+			else
+				context.assetResolver.Shader(path, *context.renderer);
+			const auto state = texture ? context.assetResolver.GetTextureState(path, *context.renderer)
+			                           : context.assetResolver.GetShaderState(path, *context.renderer);
+			if (state == ResourceLoadState::Failed)
+				return texture ? "Could not load texture" : "Could not compile shader";
+		}
+		const auto before = *material;
+		(texture ? material->texturePath : material->shaderPath) = path;
+		if (texture && !path.empty() && material->shaderPath.empty())
+			material->shaderPath = kTexturedMeshShaderPath;
+		const bool usedMeshPrimitive = !before.texturePath.empty() || !before.shaderPath.empty();
+		const bool usesMeshPrimitive = !material->texturePath.empty() || !material->shaderPath.empty();
+		if (material->meshPath.empty() && usedMeshPrimitive != usesMeshPrimitive)
+			context.world.GetRegistry().patch<ECS::MeshRendererComponent>(entity);
+		context.history.RecordComponentChange("Edit Material", entity, before, *material);
+		return {};
+	}
+
 	bool CreateScenePrefab(EditorContext& context, const std::string& path, const glm::vec3& position)
 	{
 		if (!context.CanEdit() || !context.prefabs) return false;
@@ -107,7 +135,7 @@ namespace NeneEngine
 		if (isTexture)
 		{
 			rootEntry.mesh.texturePath = path;
-			rootEntry.mesh.shaderPath = "assets/engine/shaders/textured_mesh.shader";
+			rootEntry.mesh.shaderPath = kTexturedMeshShaderPath;
 		}
 		created->push_back(rootEntry);
 		context.history.Execute(eastl::make_unique<CreateAssetCommand>(created), context.world);
@@ -159,7 +187,7 @@ namespace NeneEngine
 						    entry.mesh.meshPath = path;
 						    entry.mesh.meshPart = static_cast<int>(index);
 						    entry.mesh.texturePath = PortableAssetPath(parts[index].diffuseTexturePath);
-						    entry.mesh.shaderPath = "assets/engine/shaders/textured_mesh.shader";
+						    entry.mesh.shaderPath = kTexturedMeshShaderPath;
 						    if (const auto* part = FindPartOverride(config, parts[index].name))
 						    {
 							    entry.transform.position = part->positionOffset;

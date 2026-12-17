@@ -95,10 +95,9 @@ namespace NeneEngine
 		bool DrawAddScript(EditorContext& context);
 		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
-		void DrawMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, bool texture);
+		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
+		                       const ECS::MeshRendererComponent& material, bool texture);
 		void DrawMaterialPreview(EditorContext& context, const ECS::MeshRendererComponent& material);
-		void SetMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, const std::string& path,
-		                      bool texture);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
 		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
