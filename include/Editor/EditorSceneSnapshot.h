@@ -31,6 +31,14 @@ namespace NeneEngine
 		class World;
 	}
 
+	template <template <typename...> class Tuple, template <typename> class Store>
+	using EditorSceneComponents =
+	    Tuple<Store<ECS::TagComponent>, Store<ECS::TransformComponent>, Store<ECS::CameraComponent>,
+	          Store<ECS::CameraControllerComponent>, Store<ECS::HierarchyComponent>, Store<ECS::MeshRendererComponent>,
+	          Store<ECS::ColliderComponent>, Store<ECS::RigidbodyComponent>, Store<ECS::ContactStateComponent>,
+	          Store<ECS::MovementComponent>, Store<ECS::PlayerControllerComponent>, Store<ECS::PrimitiveControlComponent>,
+	          Store<ECS::ScriptComponent>, Store<ECS::AnimationSceneClipsComponent>>;
+
 	class EditorSceneSnapshot final
 	{
 	  public:
@@ -44,14 +52,7 @@ namespace NeneEngine
 			eastl::vector<eastl::pair<ECS::Entity, Component>> values;
 		};
 
-		using ComponentStores =
-		    eastl::tuple<ComponentStore<ECS::TagComponent>, ComponentStore<ECS::TransformComponent>,
-		                 ComponentStore<ECS::CameraComponent>, ComponentStore<ECS::CameraControllerComponent>,
-		                 ComponentStore<ECS::HierarchyComponent>, ComponentStore<ECS::MeshRendererComponent>,
-		                 ComponentStore<ECS::ColliderComponent>, ComponentStore<ECS::RigidbodyComponent>,
-		                 ComponentStore<ECS::ContactStateComponent>, ComponentStore<ECS::MovementComponent>,
-		                 ComponentStore<ECS::PlayerControllerComponent>, ComponentStore<ECS::PrimitiveControlComponent>,
-		                 ComponentStore<ECS::ScriptComponent>, ComponentStore<ECS::AnimationSceneClipsComponent>>;
+		using ComponentStores = EditorSceneComponents<eastl::tuple, ComponentStore>;
 
 		[[nodiscard]] bool WasCaptured(ECS::Entity entity) const;
 

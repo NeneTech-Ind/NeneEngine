@@ -169,9 +169,16 @@ namespace
 		EditorContext context{world, history};
 		auto& registry = world.GetRegistry();
 		const Entity externalParent = AddEntity(world, "External parent");
+		const Entity first = AddEntity(world, "First sibling", externalParent);
 		const Entity parent = AddEntity(world, "Parent", externalParent);
 		const Entity child = AddEntity(world, "Child", parent);
-		const Entity peer = AddEntity(world, "Peer");
+		const Entity middle = AddEntity(world, "Middle sibling", externalParent);
+		const Entity peer = AddEntity(world, "Peer", externalParent);
+		const Entity last = AddEntity(world, "Last sibling", externalParent);
+		auto& script = world.AddComponent<ScriptComponent>(child);
+		script.fields.emplace("internal", ScriptEntityReference{peer});
+		script.fields.emplace("external", ScriptEntityReference{middle});
+		world.AddComponent<ScriptComponent>(middle).fields.emplace("deleted", ScriptEntityReference{child});
 		struct DestructionCount
 		{
 			void OnDestroy() { ++value; }
@@ -179,18 +186,72 @@ namespace
 		} destroyed;
 		entt::scoped_connection observer =
 		    registry.on_destroy<TagComponent>().connect<&DestructionCount::OnDestroy>(destroyed);
-		context.selection.Select(parent);
+		context.selection.Select(peer);
 		context.selection.Add(child);
-		context.selection.Add(peer);
+		context.selection.Add(parent);
 		TransformComponent before{}, after{};
 		after.position.x = 2;
+		registry.replace<TransformComponent>(peer, after);
 		history.RecordComponentChange("Move", peer, before, after);
+		history.MarkSaved();
 		DeleteSelection(context);
 		Check(destroyed.value == 3 && !registry.valid(parent) && !registry.valid(child) && !registry.valid(peer),
 		      "Every selected subtree must be removed exactly once");
-		Check(registry.get<HierarchyComponent>(externalParent).children.empty(), "Deleted root must be detached");
-		Check(context.selection.IsEmpty() && history.IsDirty() && !history.Undo(world) && !history.Redo(world),
-		      "Deletion must clear the removed selection, discard history and invalidate the saved state");
+		Check(registry.get<HierarchyComponent>(externalParent).children == eastl::vector<Entity>{first, middle, last},
+		      "Deleted roots must be detached");
+		Check(context.selection.IsEmpty() && history.IsDirty(), "Deletion must clear the removed selection and dirty the scene");
+		Check(history.Undo(world) && !history.IsDirty(), "Undo must restore the saved position");
+		Check(registry.valid(parent) && registry.valid(child) && registry.valid(peer),
+		      "Undo must restore the original entity handles");
+		Check(registry.get<HierarchyComponent>(externalParent).children ==
+		          eastl::vector<Entity>{first, parent, middle, peer, last},
+		      "Undo must restore sibling order independently of selection order");
+		Check(registry.get<HierarchyComponent>(parent).children == eastl::vector<Entity>{child} &&
+		          registry.get<HierarchyComponent>(child).parent == parent &&
+		          registry.get<HierarchyComponent>(parent).parent == externalParent,
+		      "Undo must restore both sides of hierarchy links");
+		const auto& fields = registry.get<ScriptComponent>(child).fields;
+		Check(eastl::get<ScriptEntityReference>(fields.at("internal")).target == peer &&
+		          eastl::get<ScriptEntityReference>(fields.at("external")).target == middle &&
+		          eastl::get<ScriptEntityReference>(registry.get<ScriptComponent>(middle).fields.at("deleted")).target ==
+		              child,
+		      "Undo must restore internal, outgoing and incoming references");
+		Check(registry.get<TransformComponent>(peer).position == after.position,
+		      "Undo must restore the component values at deletion");
+		Check(history.Undo(world) && registry.get<TransformComponent>(peer).position == before.position,
+		      "Undo must also apply the earlier component edit to the restored handle");
+		Check(history.Redo(world) && registry.get<TransformComponent>(peer).position == after.position,
+		      "Redo must apply the earlier component edit to the restored handle");
+		Check(history.Redo(world) && destroyed.value == 6 && !registry.valid(parent) && !registry.valid(child) &&
+		          !registry.valid(peer),
+		      "Redo must remove the same subtrees exactly once");
+		Check(history.Undo(world) && registry.valid(child) && !history.IsDirty(),
+		      "A second undo must restore the same subtree and saved position");
+	}
+
+	void TestDeletionUndoWithReusedHandle()
+	{
+		World world;
+		EditorHistory history;
+		EditorContext context{world, history};
+		auto& registry = world.GetRegistry();
+		const Entity parent = AddEntity(world, "Parent");
+		const Entity root = AddEntity(world, "Root", parent);
+		const Entity child = AddEntity(world, "Child", root);
+		context.selection.Select(root);
+		DeleteSelection(context);
+
+		const auto hint = entt::entt_traits<Entity>::construct(entt::to_entity(child), registry.current(child));
+		const Entity occupant = registry.create(hint);
+		Check(occupant == hint && occupant != child, "Test must reuse the deleted slot with a new version");
+		Check(!history.Undo(world) && history.CanUndo() && !history.CanRedo(),
+		      "A failed undo must keep the deletion in the undo stack");
+		Check(registry.valid(occupant) && !registry.valid(root) && !registry.valid(child) &&
+		          registry.get<HierarchyComponent>(parent).children.empty(),
+		      "A failed undo must preserve the occupant and leave the subtree detached");
+		world.DestroyEntity(occupant);
+		Check(history.Undo(world) && registry.valid(root) && registry.valid(child),
+		      "Undo must succeed once the slot becomes available");
 	}
 
 	void TestEmptySelection()
@@ -216,5 +277,6 @@ int main()
 	TestTranslation();
 	TestDuplication();
 	TestDeletion();
+	TestDeletionUndoWithReusedHandle();
 	TestEmptySelection();
 }

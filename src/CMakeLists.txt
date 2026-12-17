@@ -431,6 +431,7 @@ add_custom_command(TARGET NeneRenderTests POST_BUILD
 )
 add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/tests/editor/MultiSelectionTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/DeleteEntitiesCommand.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/DuplicateEntitiesCommand.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/GroupTransformCommand.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorEntityActions.cpp"
