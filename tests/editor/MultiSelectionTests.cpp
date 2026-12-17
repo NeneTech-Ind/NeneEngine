@@ -1,6 +1,7 @@
 // MultiSelectionTests.cpp
 
 #include "ECS/Components/HierarchyComponent.h"
+#include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
@@ -13,6 +14,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <imgui.h>
 
 namespace
 {
@@ -269,6 +271,101 @@ namespace
 		Check(world.GetRegistry().valid(existing) && !history.IsDirty() && !history.CanUndo(),
 		      "Actions on an empty selection must leave the scene and history intact");
 	}
+
+	void TestReparenting()
+	{
+		World world;
+		EditorHistory history;
+		EditorContext context{world, history};
+		auto& registry = world.GetRegistry();
+		const Entity parent = AddEntity(world, "Parent");
+		const Entity first = AddEntity(world, "First sibling", parent);
+		const Entity moved = AddEntity(world, "Moved", parent);
+		const Entity last = AddEntity(world, "Last sibling", parent);
+		const Entity descendant = AddEntity(world, "Descendant", moved);
+		const Entity target = AddEntity(world, "Target");
+		const Entity targetChild = AddEntity(world, "Target child", target);
+		registry.get<TransformComponent>(target).position.x = 20;
+		registry.get<TransformComponent>(moved).position.x = 2;
+		registry.get<TransformComponent>(descendant).position.x = 3;
+		world.AddComponent<MeshRendererComponent>(descendant);
+		const auto& visibility = world.GetVisibilityRegistry();
+		const auto checkPosition = [&](float x)
+		{
+			world.SyncVisibility();
+			const auto* bounds = visibility.FindBounds(descendant);
+			Check(bounds && bounds->has_value() && ((*bounds)->min.x + (*bounds)->max.x) * 0.5f == x,
+			      "Descendant bounds must reflect the current parent transform");
+			Check(registry.get<TransformComponent>(moved).position.x == 2, "Reparenting must preserve local transforms");
+		};
+		const auto checkParent = [&](Entity expected)
+		{
+			Check(registry.get<HierarchyComponent>(moved).parent == expected &&
+			          registry.get<HierarchyComponent>(descendant).parent == moved,
+			      "Only the moved root must change parent");
+		};
+
+		checkPosition(5);
+		ReparentEntity(context, moved, target);
+		checkParent(target);
+		checkPosition(25);
+		Check(registry.get<HierarchyComponent>(parent).children == eastl::vector<Entity>{first, last} &&
+		          registry.get<HierarchyComponent>(target).children == eastl::vector<Entity>{targetChild, moved},
+		      "The move must update both parent lists");
+
+		context.selection.Select(moved);
+		DeleteSelection(context);
+		Check(history.Undo(world) && registry.valid(descendant), "Undo must restore the moved subtree after deletion");
+		checkParent(target);
+		Check(history.Undo(world) && !history.CanUndo(), "Undo must then restore the original parent");
+		checkParent(parent);
+		checkPosition(5);
+		Check(registry.get<HierarchyComponent>(parent).children == eastl::vector<Entity>{first, moved, last} &&
+		          registry.get<HierarchyComponent>(target).children == eastl::vector<Entity>{targetChild},
+		      "Undo must restore the original sibling position");
+		ReparentEntity(context, moved, parent);
+		Check(history.CanRedo() && !history.CanUndo() && !history.IsDirty(), "A no-op must keep the redo chain");
+		Check(history.Redo(world) && history.Redo(world) && !registry.valid(moved) && !registry.valid(descendant),
+		      "Redo must move the subtree and delete it again");
+		Check(history.Undo(world), "Undo deletion before moving the subtree to the root");
+		ReparentEntity(context, moved, NullEntity);
+		checkParent(NullEntity);
+		Check(history.Undo(world), "Move to Root must be undoable");
+		checkParent(target);
+		Check(history.Redo(world), "Move to Root must be redoable");
+		checkParent(NullEntity);
+	}
+
+	void TestReparentingWithoutHierarchy()
+	{
+		World world;
+		EditorHistory history;
+		EditorContext context{world, history};
+		auto& registry = world.GetRegistry();
+		const Entity child = world.CreateEntity();
+		const Entity parent = world.CreateEntity();
+		ReparentEntity(context, child, parent);
+		Check(registry.get<HierarchyComponent>(child).parent == parent &&
+		          registry.get<HierarchyComponent>(parent).children == eastl::vector<Entity>{child},
+		      "A valid move must add missing hierarchy components");
+		Check(history.Undo(world) && !registry.all_of<HierarchyComponent>(child) &&
+		          !registry.all_of<HierarchyComponent>(parent),
+		      "Undo must remove hierarchy components created by the move");
+		Check(history.Redo(world), "Redo must support entities that originally had no hierarchy component");
+		ReparentEntity(context, parent, child);
+		Check(context.status.kind == EditorStatusKind::Danger && registry.get<HierarchyComponent>(child).parent == parent &&
+		          registry.get<HierarchyComponent>(parent).parent == NullEntity,
+		      "A move to a descendant must be rejected before any changes");
+		ReparentEntity(context, child, child);
+		Check(registry.get<HierarchyComponent>(child).parent == parent, "An entity cannot be its own parent");
+		ReparentEntity(context, child, world.CreateEntity());
+		Check(history.Undo(world), "A second valid move must append one history entry");
+		context.mode = EditorMode::Play;
+		ReparentEntity(context, child, NullEntity);
+		Check(history.CanRedo() && registry.get<HierarchyComponent>(child).parent == parent,
+		      "A move in Play mode must preserve the hierarchy and the redo stack");
+		Check(history.Undo(world) && !history.CanUndo(), "Rejected changes must not create history entries");
+	}
 }
 
 int main()
@@ -279,4 +376,8 @@ int main()
 	TestDeletion();
 	TestDeletionUndoWithReusedHandle();
 	TestEmptySelection();
+	TestReparenting();
+	ImGui::CreateContext();
+	TestReparentingWithoutHierarchy();
+	ImGui::DestroyContext();
 }

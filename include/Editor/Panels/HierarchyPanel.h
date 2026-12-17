@@ -48,6 +48,18 @@ namespace NeneEngine
 			std::string error;
 		};
 
+		struct ParentChange
+		{
+			ECS::Entity entity;
+			ECS::Entity parent;
+		};
+
+		struct ParentDrag
+		{
+			ECS::Entity entity;
+			ImVec2 start;
+		};
+
 		void UpdateMotionTracking(const EditorContext& context);
 		void DrawMotionDot(const EditorContext& context, ECS::Entity entity) const;
 		void CollectRoots(const ECS::World& world);
@@ -55,11 +67,14 @@ namespace NeneEngine
 		void DrawEntityTree(EditorContext& context, ECS::Entity entity, int depth);
 		void DrawFilteredList(EditorContext& context);
 		void SelectRow(EditorContext& context, const eastl::vector<ECS::Entity>& rows, ECS::Entity entity);
+		void DrawParentDropTarget(const EditorContext& context, ECS::Entity entity);
 		void DrawEntityContextMenu(EditorContext& context, ECS::Entity entity);
 		void DrawPrefabDialog(EditorContext& context);
 
 		ImGuiTextFilter m_filter;
 		eastl::optional<PrefabDraft> m_prefabDraft;
+		eastl::optional<ParentChange> m_parentChange;
+		eastl::optional<ParentDrag> m_parentDrag;
 		eastl::vector<ECS::Entity> m_roots;
 		eastl::vector<ECS::Entity> m_matches;
 		eastl::vector<ECS::Entity> m_treeRows;
