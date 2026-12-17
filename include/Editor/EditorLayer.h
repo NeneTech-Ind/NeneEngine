@@ -22,6 +22,7 @@
 
 namespace NeneEngine
 {
+	class EditorDockLayout;
 	class GameStateMachine;
 	class IImGuiBackend;
 	class InputDevice;
@@ -104,8 +105,7 @@ namespace NeneEngine
 		[[nodiscard]] WindowHitArea HitTestTitleBar(int32_t x, int32_t y) const;
 		void TogglePlayMode();
 		void SetMode(EditorMode mode);
-		void DrawDockSpace();
-		void BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size);
+		[[nodiscard]] auto CollectDockPanels() const;
 		bool* GetSideDockVisibility(EditorDockSlot slot);
 		void DrawPanels();
 		void DrawFocusedPlayPanels();
@@ -138,7 +138,7 @@ namespace NeneEngine
 		std::filesystem::path m_scenePath;
 		ResourceLoadQueue* m_resourceLoads = nullptr;
 		uint64_t m_sceneLoadGeneration = 0;
-		bool m_layoutInitialized = false;
+		eastl::unique_ptr<EditorDockLayout> m_dockLayout;
 		bool m_showLeftDock = true;
 		bool m_showRightDock = true;
 		bool m_focusPlayViewport = false;
