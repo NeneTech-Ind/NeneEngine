@@ -6,11 +6,11 @@
 #include "ECS/Entity.h"
 #include "Editor/Commands/IEditorCommand.h"
 #include "Editor/IEditorPanel.h"
+#include "Editor/InspectorComponentEdits.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Scripting/ScriptFieldSchema.h"
 
-#include <EASTL/functional.h>
 #include <EASTL/optional.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
@@ -46,8 +46,7 @@ namespace NeneEngine
 		void CommitPendingEdits(EditorContext& context) override { FinishScriptFieldEdit(context); }
 		void OnSceneLoaded() override
 		{
-			m_commitPendingEdit = nullptr;
-			m_pendingEditLabel = nullptr;
+			m_componentEdits.Clear();
 			m_eulerEntity = ECS::NullEntity;
 			m_colorEntity = ECS::NullEntity;
 			m_materialError.clear();
@@ -56,17 +55,13 @@ namespace NeneEngine
 
 		struct FieldEdits
 		{
-			bool activated = false;
+			InspectorComponentEdits::FrameEvents component;
 			bool active = false;
-			bool deactivatedAfterEdit = false;
-			bool changedInstantly = false;
 			ImFont* valueFont = nullptr;
 			const EditorThemeColorsConfig* colors = nullptr;
 		};
 
 	  private:
-		using PendingEditCommit = eastl::function<void(EditorContext&)>;
-
 		struct SectionNavigation
 		{
 			bool listing = false;
@@ -100,17 +95,15 @@ namespace NeneEngine
 		bool DrawAddScript(EditorContext& context);
 		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
-		void DrawMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, bool texture);
+		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
+		                       const ECS::MeshRendererComponent& material, bool texture);
 		void DrawMaterialPreview(EditorContext& context, const ECS::MeshRendererComponent& material);
-		void SetMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, const std::string& path,
-		                      bool texture);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
 		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
 		void FinishScriptFieldEdit(EditorContext& context);
 
-		PendingEditCommit m_commitPendingEdit;
-		const char* m_pendingEditLabel = nullptr;
+		InspectorComponentEdits m_componentEdits;
 
 		ScriptEngine& m_scriptEngine;
 		eastl::vector<std::string> m_scriptChoices;
