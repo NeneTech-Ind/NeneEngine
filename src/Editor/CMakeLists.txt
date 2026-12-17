@@ -39,6 +39,8 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Theme/EditorThemeService.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Theme/EditorWidgets.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorAboutWindow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorDockLayout.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorDockLayout.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorLayer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSceneSnapshot.cpp"
