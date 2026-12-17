@@ -2,9 +2,11 @@
 
 #include "EditorDockLayout.h"
 
+#include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
 
 #include <EASTL/algorithm.h>
+#include <cmath>
 #include <imgui_internal.h>
 
 namespace NeneEngine
@@ -22,6 +24,22 @@ namespace NeneEngine
 		constexpr float kMaxSideDockRatio = 0.35f;
 		constexpr float kMinSideDockWidth = 234.0f;
 		constexpr float kBottomDockRatio = 0.25f;
+
+		constexpr int kCornerMaskSegments = 8;
+
+		void FillCornerMask(ImDrawList* drawList, const ImVec2& corner, float directionX, float directionY,
+		                    float radius, ImU32 color)
+		{
+			const ImVec2 center(corner.x + directionX * radius, corner.y + directionY * radius);
+			drawList->PathLineTo(corner);
+			for (int segment = 0; segment <= kCornerMaskSegments; ++segment)
+			{
+				const float angle = IM_PI * 0.5f * static_cast<float>(segment) / kCornerMaskSegments;
+				drawList->PathLineTo(ImVec2(center.x - directionX * radius * std::cos(angle),
+				                            center.y - directionY * radius * std::sin(angle)));
+			}
+			drawList->PathFillConcave(color);
+		}
 	}
 
 	ImVec2 EditorDockLayout::ComputeSize()
@@ -144,6 +162,47 @@ namespace NeneEngine
 		if (ImGuiDockNode* leftNode = ImGui::DockBuilderGetNode(leftId);
 		    leftNode != nullptr && firstLeftPanel != panels.end())
 			leftNode->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr(firstLeftPanel->windowTitle));
+	}
+
+	bool EditorDockLayout::BeginStatusBar(const char* windowTitle, ImGuiWindowFlags flags)
+	{
+		return ImGui::BeginViewportSideBar(windowTitle, ImGui::GetMainViewport(), ImGuiDir_Down,
+		                                  ImGui::GetFrameHeight(), flags);
+	}
+
+	bool EditorDockLayout::IsVisibleTab(const char* windowTitle)
+	{
+		const ImGuiWindow* window = ImGui::FindWindowByName(windowTitle);
+		return window && window->DockNode && window->DockNode->VisibleWindow == window;
+	}
+
+	void EditorDockLayout::DrawPanelCorners(const EditorThemeColorsConfig& colors, float baseBorderSize, float dpiScale)
+	{
+		const ImGuiWindow* window = ImGui::GetCurrentWindow();
+		const float radius = ImGui::GetStyle().WindowRounding;
+		if (!window->DockIsActive || window->DockNode == nullptr || radius <= 0.0f) return;
+
+		const ImRect rect = window->DockNode->Rect();
+		const ImU32 color = ImGui::GetColorU32(colors.backgroundSunken);
+		ImDrawList* drawList = window->DrawList;
+		drawList->PushClipRect(rect.Min, rect.Max, false);
+		FillCornerMask(drawList, rect.Min, 1.0f, 1.0f, radius, color);
+		FillCornerMask(drawList, ImVec2(rect.Max.x, rect.Min.y), -1.0f, 1.0f, radius, color);
+		FillCornerMask(drawList, ImVec2(rect.Min.x, rect.Max.y), 1.0f, -1.0f, radius, color);
+		FillCornerMask(drawList, rect.Max, -1.0f, -1.0f, radius, color);
+
+		const float borderSize =
+		    baseBorderSize > 0.0f ? (eastl::max)(1.0f, std::trunc(baseBorderSize * dpiScale)) : 0.0f;
+		if (borderSize > 0.0f)
+		{
+			const bool isFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+			const ImVec4& borderColor = isFocused ? colors.accentPlay : colors.border;
+			const float inset = borderSize * 0.5f;
+			drawList->AddRect(ImVec2(rect.Min.x + inset, rect.Min.y + inset),
+			                  ImVec2(rect.Max.x - inset, rect.Max.y - inset), ImGui::GetColorU32(borderColor), radius,
+			                  0, borderSize);
+		}
+		drawList->PopClipRect();
 	}
 
 } // namespace NeneEngine

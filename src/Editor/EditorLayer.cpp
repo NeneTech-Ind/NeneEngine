@@ -26,15 +26,15 @@
 #include "Scene/SceneSerializer.h"
 #include "Scripting/ScriptEngine.h"
 #include <EASTL/algorithm.h>
+#include <EASTL/fixed_vector.h>
 #include <Windows.h>
 #include <commdlg.h>
 
 #include <EASTL/string.h>
 #include <ImGuizmo.h>
+#include <cmath>
 #include <exception>
 #include <imgui.h>
-#include <EASTL/fixed_vector.h>
-#include <imgui_internal.h>
 #include <iterator>
 
 namespace NeneEngine
@@ -77,22 +77,6 @@ namespace NeneEngine
 		constexpr float kStatusBarBorderSize = 1.0f;
 		constexpr const char* kSaveChangesDialog = "Save changes?";
 		constexpr float kSaveChangesTextWidth = 320.0f;
-
-		constexpr int kCornerMaskSegments = 8;
-
-		void FillCornerMask(ImDrawList* drawList, const ImVec2& corner, float directionX, float directionY,
-		                    float radius, ImU32 color)
-		{
-			const ImVec2 center(corner.x + directionX * radius, corner.y + directionY * radius);
-			drawList->PathLineTo(corner);
-			for (int segment = 0; segment <= kCornerMaskSegments; ++segment)
-			{
-				const float angle = IM_PI * 0.5f * static_cast<float>(segment) / kCornerMaskSegments;
-				drawList->PathLineTo(ImVec2(center.x - directionX * radius * ImCos(angle),
-				                            center.y - directionY * radius * ImSin(angle)));
-			}
-			drawList->PathFillConcave(color);
-		}
 
 		ImVec4 Mix(const ImVec4& from, const ImVec4& to, float amount)
 		{
@@ -388,7 +372,7 @@ namespace NeneEngine
 		m_titleBarInteractiveRects.clear();
 		if (m_window != nullptr && !m_window->IsWindowMaximized())
 		{
-			const float borderThickness = (eastl::max)(1.0f, ImFloor(m_themeService.GetDpiScale()));
+			const float borderThickness = (eastl::max)(1.0f, std::floor(m_themeService.GetDpiScale()));
 			ImGui::GetForegroundDrawList()->AddRectFilled(
 			    m_titleBar.min, ImVec2(m_titleBar.max.x, m_titleBar.min.y + borderThickness),
 			    ImGui::GetColorU32(colors.border));
@@ -480,8 +464,7 @@ namespace NeneEngine
 			for (auto& entry : m_panels)
 			{
 				if (!entry.isOpen || entry.panel->GetDefaultDockSlot() != EditorDockSlot::Left) continue;
-				const ImGuiWindow* window = ImGui::FindWindowByName(entry.windowTitle.c_str());
-				entry.focusRequested = window && window->DockNode && window->DockNode->VisibleWindow == window;
+				entry.focusRequested = EditorDockLayout::IsVisibleTab(entry.windowTitle.c_str());
 			}
 		}
 		if (ImGui::MenuItem("Right Sidebar", nullptr, &m_showRightDock) && !m_showRightDock) CommitPendingEdits();
@@ -731,15 +714,14 @@ namespace NeneEngine
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, isPlaying ? colors.accentPlay : colors.backgroundSunken);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.FramePadding.x, 0.0f));
-		const bool isVisible = ImGui::BeginViewportSideBar(kStatusBarName, ImGui::GetMainViewport(), ImGuiDir_Down,
-		                                                   ImGui::GetFrameHeight(), kStatusBarFlags);
+		const bool isVisible = EditorDockLayout::BeginStatusBar(kStatusBarName, kStatusBarFlags);
 		ImGui::PopStyleVar(2);
 		ImGui::PopStyleColor();
 		if (isVisible)
 		{
 			const ImVec2 windowMin = ImGui::GetWindowPos();
 			const ImVec2 windowMax(windowMin.x + ImGui::GetWindowWidth(), windowMin.y + ImGui::GetWindowHeight());
-			const float borderSize = (eastl::max)(1.0f, ImTrunc(ScaledSize(kStatusBarBorderSize)));
+			const float borderSize = (eastl::max)(1.0f, std::trunc(ScaledSize(kStatusBarBorderSize)));
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
 			drawList->PushClipRect(windowMin, windowMax, false);
 			drawList->AddRectFilled(windowMin, ImVec2(windowMax.x, windowMin.y + borderSize),
@@ -948,9 +930,9 @@ namespace NeneEngine
 
 		const EditorThemeColorsConfig& colors = m_themeService.GetColors();
 		const float height = m_titleBar.max.y - m_titleBar.min.y;
-		const float width = ImFloor(height * kWindowButtonAspect);
-		const float halfGlyph = ImFloor(height * kWindowButtonGlyphScale * 0.5f);
-		const float thickness = (eastl::max)(1.0f, ImFloor(m_themeService.GetDpiScale()));
+		const float width = std::floor(height * kWindowButtonAspect);
+		const float halfGlyph = std::floor(height * kWindowButtonGlyphScale * 0.5f);
+		const float thickness = (eastl::max)(1.0f, std::floor(m_themeService.GetDpiScale()));
 		const bool isMaximized = m_window->IsWindowMaximized();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 
@@ -982,7 +964,7 @@ namespace NeneEngine
 				                        ImGui::GetColorU32(isHeld ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered));
 
 			const ImU32 glyphColor = ImGui::GetColorU32(isCloseHighlighted ? kWindowCloseGlyphHovered : colors.text);
-			const ImVec2 center(ImFloor((min.x + max.x) * 0.5f) + 0.5f, ImFloor((min.y + max.y) * 0.5f) + 0.5f);
+			const ImVec2 center(std::floor((min.x + max.x) * 0.5f) + 0.5f, std::floor((min.y + max.y) * 0.5f) + 0.5f);
 			const ImVec2 glyphMin(center.x - halfGlyph, center.y - halfGlyph);
 			const ImVec2 glyphMax(center.x + halfGlyph, center.y + halfGlyph);
 
@@ -996,7 +978,7 @@ namespace NeneEngine
 			case WindowButton::Maximize:
 				if (isMaximized)
 				{
-					const float offset = ImFloor(halfGlyph * kWindowButtonRestoreOffset);
+					const float offset = std::floor(halfGlyph * kWindowButtonRestoreOffset);
 					drawList->AddRect(ImVec2(glyphMin.x, glyphMin.y + offset), ImVec2(glyphMax.x - offset, glyphMax.y),
 					                  glyphColor, 0.0f, 0, thickness);
 					drawList->PathLineTo(ImVec2(glyphMin.x + offset, glyphMin.y + offset));
@@ -1164,7 +1146,8 @@ namespace NeneEngine
 			if (ImGui::Begin(entry.windowTitle.c_str(), &entry.isOpen, entry.panel->GetWindowFlags()))
 			{
 				entry.panel->Draw(*m_context);
-				DrawDockedPanelCorners();
+				EditorDockLayout::DrawPanelCorners(m_themeService.GetColors(), m_themeService.GetMetrics().panelBorderSize,
+				                                   m_themeService.GetDpiScale());
 			}
 			ImGui::End();
 		}
@@ -1203,37 +1186,6 @@ namespace NeneEngine
 				if (!m_showPlayConsole) ImGui::SetWindowFocus(kFocusedViewportName);
 			}
 		}
-	}
-
-	void EditorLayer::DrawDockedPanelCorners() const
-	{
-		const ImGuiWindow* window = ImGui::GetCurrentWindow();
-		const float radius = ImGui::GetStyle().WindowRounding;
-		if (!window->DockIsActive || window->DockNode == nullptr || radius <= 0.0f) return;
-
-		const EditorThemeColorsConfig& colors = m_themeService.GetColors();
-		const ImRect rect = window->DockNode->Rect();
-		const ImU32 color = ImGui::GetColorU32(colors.backgroundSunken);
-		ImDrawList* drawList = window->DrawList;
-		drawList->PushClipRect(rect.Min, rect.Max, false);
-		FillCornerMask(drawList, rect.Min, 1.0f, 1.0f, radius, color);
-		FillCornerMask(drawList, ImVec2(rect.Max.x, rect.Min.y), -1.0f, 1.0f, radius, color);
-		FillCornerMask(drawList, ImVec2(rect.Min.x, rect.Max.y), 1.0f, -1.0f, radius, color);
-		FillCornerMask(drawList, rect.Max, -1.0f, -1.0f, radius, color);
-
-		const float baseBorderSize = m_themeService.GetMetrics().panelBorderSize;
-		const float borderSize =
-		    baseBorderSize > 0.0f ? (eastl::max)(1.0f, ImTrunc(baseBorderSize * m_themeService.GetDpiScale())) : 0.0f;
-		if (borderSize > 0.0f)
-		{
-			const bool isFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-			const ImVec4& borderColor = isFocused ? colors.accentPlay : colors.border;
-			const float inset = borderSize * 0.5f;
-			drawList->AddRect(ImVec2(rect.Min.x + inset, rect.Min.y + inset),
-			                  ImVec2(rect.Max.x - inset, rect.Max.y - inset), ImGui::GetColorU32(borderColor), radius,
-			                  0, borderSize);
-		}
-		drawList->PopClipRect();
 	}
 
 	void EditorLayer::ApplyInputCapture()

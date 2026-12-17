@@ -8,6 +8,8 @@
 
 namespace NeneEngine
 {
+	struct EditorThemeColorsConfig;
+
 	class EditorDockLayout final
 	{
 	  public:
@@ -23,6 +25,9 @@ namespace NeneEngine
 		void Clear() { m_initialized = false; }
 
 		[[nodiscard]] static ImVec2 ComputeSize();
+		[[nodiscard]] static bool BeginStatusBar(const char* windowTitle, ImGuiWindowFlags flags);
+		[[nodiscard]] static bool IsVisibleTab(const char* windowTitle);
+		static void DrawPanelCorners(const EditorThemeColorsConfig& colors, float baseBorderSize, float dpiScale);
 
 	  private:
 		static void BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size, std::span<const Panel> panels);

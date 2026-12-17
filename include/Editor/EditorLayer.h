@@ -109,7 +109,6 @@ namespace NeneEngine
 		bool* GetSideDockVisibility(EditorDockSlot slot);
 		void DrawPanels();
 		void DrawFocusedPlayPanels();
-		void DrawDockedPanelCorners() const;
 		void ApplyInputCapture();
 		void LoadMascots();
 		void ReleaseMascots();
