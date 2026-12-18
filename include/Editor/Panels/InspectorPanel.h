@@ -5,6 +5,7 @@
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Entity.h"
 #include "Editor/Commands/IEditorCommand.h"
+#include "Editor/EditorScriptActions.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/Theme/EditorIcons.h"
@@ -17,7 +18,6 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include <cstdint>
 #include <string>
 
 namespace NeneEngine
@@ -69,16 +69,6 @@ namespace NeneEngine
 			const char* target = nullptr;
 
 			bool DrawHeader(const char* icon, const char* label);
-		};
-
-		struct ScriptFieldEdit
-		{
-			ECS::Entity entity;
-			std::string path;
-			std::uint64_t scriptRevision;
-			std::string field;
-			ScriptFieldValue before;
-			ScriptFieldValue value;
 		};
 
 		template <typename Component, typename DrawFields>

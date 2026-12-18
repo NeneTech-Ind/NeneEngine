@@ -26,7 +26,6 @@
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IRenderAdapter.h"
-#include "Scene/Prefab/PrefabLibrary.h"
 #include "Scripting/ScriptEngine.h"
 
 #include <EASTL/algorithm.h>
@@ -660,18 +659,7 @@ namespace NeneEngine
 					FinishScriptFieldEdit(context);
 					if (m_scriptFieldEdit && m_scriptFieldEdit->entity == entity)
 						throw std::runtime_error("Correct the invalid script field before saving");
-					const auto& script = *context.world.GetComponent<ECS::ScriptComponent>(entity);
-					ECS::ScriptComponent saved{script.scriptPath, {}};
-					for (const auto& field : schema)
-					{
-						const auto override = script.fields.find(field.name);
-						const auto& value = override == script.fields.end() ? field.defaultValue : override->second;
-						if (!IsValidScriptFieldValue(field, value))
-							throw std::runtime_error("Invalid script field: " + field.name);
-						saved.fields.emplace(field.name, value);
-					}
-					context.prefabs->SaveScriptFields(name, saved);
-					context.SetStatus(EditorStatusKind::Success, "Script fields saved to " + name);
+					SaveScriptFieldsToPrefab(context, entity, name, schema);
 				}
 				catch (const std::exception& exception)
 				{
@@ -692,42 +680,10 @@ namespace NeneEngine
 	void InspectorPanel::FinishScriptFieldEdit(EditorContext& context)
 	{
 		if (!m_scriptFieldEdit) return;
-		auto& pending = *m_scriptFieldEdit;
-		if (!context.world.GetRegistry().valid(pending.entity))
-		{
+		if (!context.CanEdit() ||
+		    ApplyScriptFieldEdit(context.world, context.history, m_scriptEngine, *m_scriptFieldEdit) ==
+		        ScriptFieldEditResult::ClearDraft)
 			m_scriptFieldEdit.reset();
-			return;
-		}
-		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(pending.entity);
-		if (!context.CanEdit() || pending.before == pending.value || script == nullptr ||
-		    script->scriptPath != pending.path)
-		{
-			m_scriptFieldEdit.reset();
-			return;
-		}
-
-		const auto path = PathFromUtf8(pending.path);
-		const auto* schema = m_scriptEngine.GetFieldSchema(path);
-		if (schema == nullptr)
-		{
-			m_scriptFieldEdit.reset();
-			return;
-		}
-		const auto field =
-		    eastl::find_if(schema->begin(), schema->end(), [&](const auto& item) { return item.name == pending.field; });
-		if (field == schema->end() || !IsValidScriptFieldValue(*field, pending.value))
-		{
-			if (field == schema->end() || pending.scriptRevision != m_scriptEngine.GetScriptRevision(path))
-				m_scriptFieldEdit.reset();
-			return;
-		}
-
-		auto after = *script;
-		after.fields.insert_or_assign(pending.field, std::move(pending.value));
-		auto command = eastl::make_unique<ComponentChangeCommand<ECS::ScriptComponent>>(
-		    "Edit Script Field", pending.entity, *script, std::move(after));
-		m_scriptFieldEdit.reset();
-		context.history.Execute(std::move(command), context.world);
 	}
 
 	void InspectorPanel::DrawEntityHeader(EditorContext& context)
