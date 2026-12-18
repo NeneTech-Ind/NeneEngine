@@ -305,6 +305,8 @@ target_link_libraries(NeneVisibilityTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIB
 add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../tests/scripting/LuaSandboxTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/ScriptSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorScriptActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/GameStateMachine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/PauseState.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/PlayState.cpp"

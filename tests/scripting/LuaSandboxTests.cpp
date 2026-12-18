@@ -13,6 +13,8 @@
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
+#include "Editor/EditorHistory.h"
+#include "Editor/EditorScriptActions.h"
 #include "GameStates/GameStateMachine.h"
 #include "GameStates/PlayState.h"
 #include "Input/IInputHandler.h"
@@ -653,6 +655,53 @@ namespace
 		Check(test.Position(actor).x == 20, "Changes to a module under a Unicode path must reload");
 	}
 
+	void TestInspectorScriptFieldEdit()
+	{
+		ScriptTest test;
+		test.assets.Write("editable_fields.lua", R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3 }
+			Demo.field_metadata = { count = { type = "int", min = 0, max = 10 } }
+			return Demo
+		)lua");
+		const auto entity = test.Actor("Editable fields", "editable_fields.lua");
+		auto& script = test.world.GetRegistry().get<ECS::ScriptComponent>(entity);
+		const auto path = PathFromUtf8(script.scriptPath);
+		const auto* schema = test.engine.LoadFieldSchema(path);
+		Check(schema && schema->size() == 1 && schema->front().name == "count", "Initial field schema must load");
+		EditorHistory history;
+		ScriptFieldEdit edit{entity, script.scriptPath, test.engine.GetScriptRevision(path), "count", 3, 99};
+		Check(ApplyScriptFieldEdit(test.world, history, test.engine, edit) == ScriptFieldEditResult::KeepDraft &&
+		          script.fields.empty() && !history.CanUndo(),
+		      "Invalid input against an unchanged schema must leave the draft editable");
+
+		edit.value = 7;
+		Check(ApplyScriptFieldEdit(test.world, history, test.engine, edit) == ScriptFieldEditResult::ClearDraft &&
+		          eastl::get<int>(script.fields.at("count")) == 7,
+		      "A valid script field edit must apply its override and clear the draft");
+		Check(history.Undo(test.world) && script.fields.empty() && !history.CanUndo(),
+		      "Undo must restore the default in one step");
+		Check(history.Redo(test.world) && eastl::get<int>(script.fields.at("count")) == 7,
+		      "Redo must restore the override");
+		history.Clear();
+
+		edit.before = 7;
+		edit.value = 8;
+		test.assets.Write("editable_fields.lua", R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { replacement = true }
+			return Demo
+		)lua");
+		test.Reload();
+		schema = test.engine.GetFieldSchema(path);
+		Check(schema && schema->size() == 1 && schema->front().name == "replacement" &&
+		          test.engine.GetScriptRevision(path) != edit.scriptRevision,
+		      "Hot reload must replace the schema");
+		Check(ApplyScriptFieldEdit(test.world, history, test.engine, edit) == ScriptFieldEditResult::ClearDraft &&
+		          eastl::get<int>(script.fields.at("count")) == 7 && !history.CanUndo(),
+		      "A draft for a removed field must be discarded without changing history or the existing override");
+	}
+
 	void TestScriptFieldsAndTagsSerialization()
 	{
 		const auto components = nlohmann::json::parse(R"json({
@@ -967,6 +1016,7 @@ int main()
 		TestLuaLevelLoad();
 		TestModules();
 		TestUnicodeScriptPaths();
+		TestInspectorScriptFieldEdit();
 		TestScriptFieldsAndTagsSerialization();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();
