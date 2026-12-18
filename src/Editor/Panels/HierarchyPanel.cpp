@@ -2,7 +2,6 @@
 
 #include "Editor/Panels/HierarchyPanel.h"
 
-#include "Core/PathResolver.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
@@ -10,12 +9,12 @@
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
 #include "Editor/Commands/DuplicateEntitiesCommand.h"
+#include "Editor/EditorAssetActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorEntityActions.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
-#include "Scene/Prefab/PrefabLibrary.h"
 
 #include <EASTL/algorithm.h>
 #include <EASTL/sort.h>
@@ -398,7 +397,8 @@ namespace NeneEngine
 		const bool hasParent = GetValidParent(context.world.GetRegistry(), entity) != ECS::NullEntity;
 		if (ImGui::MenuItem("Move to Root", nullptr, false, context.CanEdit() && hasParent))
 			m_parentChange = ParentChange{entity, ECS::NullEntity};
-		if (ImGui::MenuItem("Create Prefab from Entity...", nullptr, false, context.CanEdit() && context.prefabs != nullptr))
+		if (ImGui::MenuItem("Create Prefab from Entity...", nullptr, false,
+		                    CanCreatePrefabFromEntity(context, entity, context.sceneGeneration)))
 			m_prefabDraft = PrefabDraft{entity, context.sceneGeneration, {}, {}};
 		ImGui::EndPopup();
 	}
@@ -408,8 +408,7 @@ namespace NeneEngine
 		if (!m_prefabDraft) return;
 		auto& draft = *m_prefabDraft;
 		const auto& registry = context.world.GetRegistry();
-		const bool canSave = context.CanEdit() && context.prefabs != nullptr &&
-		                     draft.sceneGeneration == context.sceneGeneration && registry.valid(draft.entity);
+		const bool canSave = CanCreatePrefabFromEntity(context, draft.entity, draft.sceneGeneration);
 		if (canSave && !ImGui::IsPopupOpen(kCreatePrefabDialog)) ImGui::OpenPopup(kCreatePrefabDialog);
 		const auto* viewport = ImGui::GetMainViewport();
 		ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
@@ -439,29 +438,18 @@ namespace NeneEngine
 		const bool submitted =
 		    ImGui::InputTextWithHint("##PrefabName", "Prefab name", &draft.name, ImGuiInputTextFlags_EnterReturnsTrue);
 		if (ImGui::IsItemEdited()) draft.error.clear();
-		const auto first = draft.name.find_first_not_of(" \t");
-		ImGui::BeginDisabled(first == std::string::npos);
+		const bool hasName = draft.name.find_first_not_of(" \t") != std::string::npos;
+		ImGui::BeginDisabled(!hasName);
 		const bool save = ImGui::Button("Create") || submitted;
 		ImGui::EndDisabled();
 		ImGui::SameLine();
 		const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 
 		bool saved = false;
-		if (save && !cancel && first != std::string::npos)
+		if (save && !cancel && hasName)
 		{
-			try
-			{
-				const auto name = draft.name.substr(first, draft.name.find_last_not_of(" \t") - first + 1);
-				const auto path = context.prefabs->CreateFromEntity(name, draft.entity);
-				context.assets.Refresh();
-				context.SetStatus(EditorStatusKind::Success, "Created prefab: " + name,
-				                  GenericPathToUtf8("assets/prefabs" / path));
-				saved = true;
-			}
-			catch (const std::exception& exception)
-			{
-				draft.error = exception.what();
-			}
+			draft.error = CreatePrefabFromEntity(context, draft.entity, draft.sceneGeneration, draft.name);
+			saved = draft.error.empty();
 		}
 		if (saved || cancel) ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();

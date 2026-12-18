@@ -99,6 +99,36 @@ namespace NeneEngine
 		return {};
 	}
 
+	bool CanCreatePrefabFromEntity(const EditorContext& context, ECS::Entity entity, std::uint64_t sceneGeneration)
+	{
+		return context.CanEdit() && context.prefabs != nullptr && sceneGeneration == context.sceneGeneration &&
+		       context.world.GetRegistry().valid(entity);
+	}
+
+	std::string CreatePrefabFromEntity(EditorContext& context, ECS::Entity entity, std::uint64_t sceneGeneration,
+	                                   const std::string& name)
+	{
+		if (!CanCreatePrefabFromEntity(context, entity, sceneGeneration))
+			return "The entity is no longer available for prefab creation";
+
+		const auto first = name.find_first_not_of(" \t");
+		if (first == std::string::npos) return "Enter a prefab name";
+
+		try
+		{
+			const auto trimmedName = name.substr(first, name.find_last_not_of(" \t") - first + 1);
+			const auto path = context.prefabs->CreateFromEntity(trimmedName, entity);
+			context.assets.Refresh();
+			context.SetStatus(EditorStatusKind::Success, "Created prefab: " + trimmedName,
+			                  GenericPathToUtf8("assets/prefabs" / path));
+			return {};
+		}
+		catch (const std::exception& exception)
+		{
+			return exception.what();
+		}
+	}
+
 	bool CreateScenePrefab(EditorContext& context, const std::string& path, const glm::vec3& position)
 	{
 		if (!context.CanEdit() || !context.prefabs) return false;
