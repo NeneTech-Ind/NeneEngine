@@ -12,6 +12,7 @@
 #include "Editor/EditorHistory.h"
 #include "Editor/GroupTranslation.h"
 #include "Editor/InspectorComponentEdits.h"
+#include "Editor/ViewportTransformEdit.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -117,6 +118,79 @@ namespace
 		      "Clearing a pending inspector edit must discard its snapshot");
 		transformConnection.release();
 		meshConnection.release();
+	}
+
+	void TestViewportTransformEdit()
+	{
+		World world;
+		EditorSelection selection;
+		EditorHistory history;
+		ViewportTransformEdit edit;
+		const Entity parent = AddEntity(world, "Parent");
+		const Entity child = AddEntity(world, "Child", parent);
+		auto& parentTransform = world.GetRegistry().get<TransformComponent>(parent);
+		auto& childTransform = world.GetRegistry().get<TransformComponent>(child);
+		parentTransform.position = {2, 0, 0};
+		parentTransform.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, 1));
+		parentTransform.scale = {2, 2, 2};
+		selection.Select(child);
+
+		auto frame = edit.PrepareFrame(world, selection, NullEntity);
+		Check(frame.has_value(), "A selected child transform must support manipulation");
+		frame->worldMatrix[3] += glm::vec4(0, 4, 0, 0);
+		edit.Apply(world, *frame, GizmoOperation::Translate);
+		edit.UpdateUsage(world, history, true, true);
+		selection.Select(parent);
+		frame = edit.PrepareFrame(world, selection, NullEntity);
+		Check(frame && edit.IsActive() && !history.CanUndo(), "Ongoing gestures must retain their target and defer undo");
+		frame->worldMatrix[3] += glm::vec4(0, 2, 0, 0);
+		edit.Apply(world, *frame, GizmoOperation::Translate);
+		Check(glm::length(childTransform.position - glm::vec3(3, 0, 0)) < 0.001f &&
+		          parentTransform.position == glm::vec3(2, 0, 0),
+		      "World translation must convert to parent-local coordinates and keep the original target");
+		edit.UpdateUsage(world, history, false, true);
+		edit.UpdateUsage(world, history, false, true);
+		Check(history.Undo(world) && !history.CanUndo() && childTransform.position == glm::vec3(0),
+		      "Finishing a multi-frame gesture must record exactly one undo");
+		Check(history.Redo(world) && glm::length(childTransform.position - glm::vec3(3, 0, 0)) < 0.001f,
+		      "Redo must restore the final position");
+
+		selection.Select(child);
+		auto local = childTransform;
+		local.rotation = glm::angleAxis(glm::radians(30.0f), glm::vec3(0, 1, 0));
+		frame = edit.PrepareFrame(world, selection, NullEntity);
+		Check(frame.has_value(), "Rotation must prepare a frame for the child");
+		frame->worldMatrix = frame->parentWorld * local.GetModelMatrix();
+		edit.Apply(world, *frame, GizmoOperation::Rotate);
+		edit.UpdateUsage(world, history, true, true);
+		edit.UpdateUsage(world, history, false, true);
+		Check(glm::abs(glm::dot(childTransform.rotation, local.rotation)) > 0.999f &&
+		          childTransform.scale == glm::vec3(1),
+		      "Rotation must apply only the local rotation");
+		local.scale = {2, 3, 4};
+		frame = edit.PrepareFrame(world, selection, NullEntity);
+		Check(frame.has_value(), "Scaling must prepare a frame for the child");
+		frame->worldMatrix = frame->parentWorld * local.GetModelMatrix();
+		edit.Apply(world, *frame, GizmoOperation::Scale);
+		edit.UpdateUsage(world, history, true, true);
+		edit.UpdateUsage(world, history, false, true);
+		Check(glm::length(childTransform.scale - local.scale) < 0.001f && history.Undo(world) &&
+		          childTransform.scale == glm::vec3(1),
+		      "Scaling must apply local scale and undo it independently");
+
+		history.Clear();
+		selection.Add(parent);
+		frame = edit.PrepareFrame(world, selection, NullEntity);
+		Check(frame && edit.IsGroupTranslation(selection), "Selecting parent and child must enable group translation");
+		const auto childPosition = childTransform.position;
+		frame->worldMatrix[3] += glm::vec4(4, 0, 0, 0);
+		edit.Apply(world, *frame, GizmoOperation::Translate);
+		edit.UpdateUsage(world, history, true, true);
+		edit.UpdateUsage(world, history, false, true);
+		Check(parentTransform.position == glm::vec3(6, 0, 0) && childTransform.position == childPosition,
+		      "Group translation must move a selected hierarchy only once");
+		Check(history.Undo(world) && !history.CanUndo() && parentTransform.position == glm::vec3(2, 0, 0),
+		      "Group translation must undo in one step");
 	}
 
 	void TestTranslation()
@@ -424,6 +498,7 @@ int main()
 	TestSelection();
 	TestInspectorComponentEdits();
 	TestTranslation();
+	TestViewportTransformEdit();
 	TestDuplication();
 	TestDeletion();
 	TestDeletionUndoWithReusedHandle();
