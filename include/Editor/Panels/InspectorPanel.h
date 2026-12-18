@@ -43,7 +43,7 @@ namespace NeneEngine
 		}
 
 		void Draw(EditorContext& context) override;
-		void CommitPendingEdits(EditorContext& context) override { FinishScriptFieldEdit(context); }
+		void CommitPendingEdits(EditorContext& context) override;
 		void OnSceneLoaded() override
 		{
 			m_componentEdits.Clear();
@@ -88,6 +88,7 @@ namespace NeneEngine
 		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
 		                       const ECS::MeshRendererComponent& material, bool texture);
 		void DrawMaterialPreview(EditorContext& context, const ECS::MeshRendererComponent& material);
+		void CommitPendingTint(EditorContext& context);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
 		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
@@ -106,7 +107,7 @@ namespace NeneEngine
 		glm::vec3 m_eulerDegrees = {0.0f, 0.0f, 0.0f};
 
 		ECS::Entity m_colorEntity = ECS::NullEntity;
-		ECS::MeshRendererComponent m_colorBefore;
+		glm::vec4 m_tintBefore{};
 		std::string m_materialError;
 	};
 

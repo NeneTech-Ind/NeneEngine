@@ -21,6 +21,7 @@ namespace NeneEngine
 			bool activated = false;
 			bool deactivatedAfterEdit = false;
 			bool changedInstantly = false;
+			bool changed = false;
 		};
 
 		template <typename Component>
@@ -44,31 +45,49 @@ namespace NeneEngine
 
 			if (events.activated)
 			{
+				m_pendingEntity = entity;
 				m_pendingLabel = label;
-				m_commitPending = [entity, before, name = std::string("Edit ") + label](
-				                      ECS::World& editWorld, EditorHistory& editHistory)
+				m_pendingChanged = false;
+				m_commitPending = [entity, baseline = Component(before), name = std::string("Edit ") + label](
+				                      ECS::World& editWorld, EditorHistory& editHistory) mutable
 				{
 					if (!editWorld.GetRegistry().valid(entity)) return;
 					if (const auto* current = editWorld.GetComponent<Component>(entity))
-						editHistory.RecordComponentChange(name, entity, before, *current);
+					{
+						editHistory.RecordComponentChange(name, entity, baseline, *current);
+						baseline = *current;
+					}
 				};
 			}
 
-			if (events.deactivatedAfterEdit && m_pendingLabel == label && m_commitPending)
+			if (m_pendingEntity != entity || m_pendingLabel != label) return;
+			m_pendingChanged |= events.changed;
+			if (events.deactivatedAfterEdit)
 			{
-				m_commitPending(world, history);
+				CommitPending(world, history);
 				Clear();
 			}
+		}
+
+		void CommitPending(ECS::World& world, EditorHistory& history)
+		{
+			if (!m_pendingChanged || !m_commitPending) return;
+			m_commitPending(world, history);
+			m_pendingChanged = false;
 		}
 
 		void Clear()
 		{
 			m_commitPending = nullptr;
 			m_pendingLabel = nullptr;
+			m_pendingEntity = ECS::NullEntity;
+			m_pendingChanged = false;
 		}
 
 	  private:
 		eastl::function<void(ECS::World&, EditorHistory&)> m_commitPending;
 		const char* m_pendingLabel = nullptr;
+		ECS::Entity m_pendingEntity = ECS::NullEntity;
+		bool m_pendingChanged = false;
 	};
 } // namespace NeneEngine
