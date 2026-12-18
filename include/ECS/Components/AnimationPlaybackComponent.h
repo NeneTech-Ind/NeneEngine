@@ -41,6 +41,8 @@ namespace NeneEngine::ECS
 		bool ToggleMovementTransition() noexcept;
 		void RequestAction() noexcept { m_actionRequested = true; }
 		[[nodiscard]] std::optional<State> GetState() const noexcept { return m_state; }
+		[[nodiscard]] const AnimationClip* GetCurrentClip() const noexcept { return m_clip.get(); }
+		[[nodiscard]] double GetNormalizedTime() const noexcept;
 		[[nodiscard]] double GetTransitionTargetWeight() const noexcept { return m_poseTransition.GetTargetWeight(); }
 		[[nodiscard]] bool IsBlending() const noexcept { return m_poseTransition.IsBlending(); }
 
