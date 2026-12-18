@@ -4,6 +4,7 @@
 
 #include "Core/NeneLogger.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
@@ -78,6 +79,14 @@ namespace NeneEngine::ECS
 		    {&StateClips::action, ClipPlayer::Mode::OneShot},
 		};
 	} // namespace
+
+	double AnimationPlaybackComponent::GetNormalizedTime() const noexcept
+	{
+		if (!m_clip) return 0.0;
+		const double duration = m_clip->GetDurationSeconds();
+		if (!std::isfinite(duration) || duration <= 0.0) return 0.0;
+		return std::clamp(player.GetTimeSeconds() / duration, 0.0, 1.0);
+	}
 
 	bool AnimationPlaybackComponent::BindSkeleton(eastl::shared_ptr<const ozz::animation::Skeleton> skeleton)
 	{

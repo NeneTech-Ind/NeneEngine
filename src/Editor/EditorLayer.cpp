@@ -10,6 +10,7 @@
 #include "ECS/World.h"
 #include "Editor/Commands/DuplicateEntitiesCommand.h"
 #include "Editor/EditorEntityActions.h"
+#include "Editor/Panels/AnimationPanel.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
 #include "Editor/Panels/ConsolePanel.h"
 #include "Editor/Panels/HierarchyPanel.h"
@@ -186,6 +187,7 @@ namespace NeneEngine
 		m_panels.push_back({eastl::make_unique<InspectorPanel>(scriptEngine)});
 		m_panels.push_back({eastl::make_unique<AssetBrowserPanel>()});
 		m_panels.push_back({eastl::make_unique<ConsolePanel>(scriptEngine), false});
+		m_panels.push_back({eastl::make_unique<AnimationPanel>(), false});
 		m_panels.push_back({eastl::make_unique<StatisticsPanel>(), false});
 		m_panels.push_back({eastl::make_unique<ViewportPanel>()});
 
