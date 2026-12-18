@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ECS/Entity.h"
+#include "Scripting/ScriptFieldSchema.h"
 
 #include <glm/vec3.hpp>
 #include <cstdint>
@@ -22,4 +23,6 @@ namespace NeneEngine
 	                                             std::uint64_t sceneGeneration);
 	[[nodiscard]] std::string CreatePrefabFromEntity(EditorContext& context, ECS::Entity entity,
 	                                                 std::uint64_t sceneGeneration, const std::string& name);
+	void SaveScriptFieldsToPrefab(EditorContext& context, ECS::Entity entity, const std::string& name,
+	                              const ScriptFieldSchema& schema);
 } // namespace NeneEngine

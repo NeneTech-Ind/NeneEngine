@@ -7,6 +7,7 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "Editor/Commands/CreatePrefabCommand.h"
@@ -17,6 +18,7 @@
 #include "Scene/Prefab/PrefabLibrary.h"
 
 #include <EASTL/vector.h>
+#include <stdexcept>
 
 namespace NeneEngine
 {
@@ -127,6 +129,27 @@ namespace NeneEngine
 		{
 			return exception.what();
 		}
+	}
+
+	void SaveScriptFieldsToPrefab(EditorContext& context, ECS::Entity entity, const std::string& name,
+	                              const ScriptFieldSchema& schema)
+	{
+		if (!context.CanEdit() || !context.prefabs) throw std::runtime_error("Prefab editing is unavailable");
+
+		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(entity);
+		if (script == nullptr) throw std::runtime_error("The entity has no script fields to save");
+
+		ECS::ScriptComponent saved{script->scriptPath, {}};
+		for (const auto& field : schema)
+		{
+			const auto override = script->fields.find(field.name);
+			const auto& value = override == script->fields.end() ? field.defaultValue : override->second;
+			if (!IsValidScriptFieldValue(field, value))
+				throw std::runtime_error("Invalid script field: " + field.name);
+			saved.fields.emplace(field.name, value);
+		}
+		context.prefabs->SaveScriptFields(name, saved);
+		context.SetStatus(EditorStatusKind::Success, "Script fields saved to " + name);
 	}
 
 	bool CreateScenePrefab(EditorContext& context, const std::string& path, const glm::vec3& position)

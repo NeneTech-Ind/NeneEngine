@@ -26,7 +26,6 @@
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IRenderAdapter.h"
-#include "Scene/Prefab/PrefabLibrary.h"
 #include "Scripting/ScriptEngine.h"
 
 #include <EASTL/algorithm.h>
@@ -660,18 +659,7 @@ namespace NeneEngine
 					FinishScriptFieldEdit(context);
 					if (m_scriptFieldEdit && m_scriptFieldEdit->entity == entity)
 						throw std::runtime_error("Correct the invalid script field before saving");
-					const auto& script = *context.world.GetComponent<ECS::ScriptComponent>(entity);
-					ECS::ScriptComponent saved{script.scriptPath, {}};
-					for (const auto& field : schema)
-					{
-						const auto override = script.fields.find(field.name);
-						const auto& value = override == script.fields.end() ? field.defaultValue : override->second;
-						if (!IsValidScriptFieldValue(field, value))
-							throw std::runtime_error("Invalid script field: " + field.name);
-						saved.fields.emplace(field.name, value);
-					}
-					context.prefabs->SaveScriptFields(name, saved);
-					context.SetStatus(EditorStatusKind::Success, "Script fields saved to " + name);
+					SaveScriptFieldsToPrefab(context, entity, name, schema);
 				}
 				catch (const std::exception& exception)
 				{
