@@ -1136,7 +1136,12 @@ namespace NeneEngine
 		for (auto& entry : m_panels)
 		{
 			const bool* sideVisible = GetSideDockVisibility(entry.panel->GetDefaultDockSlot());
-			if (!entry.isOpen || (sideVisible != nullptr && !*sideVisible)) continue;
+			if (!entry.isOpen || (sideVisible != nullptr && !*sideVisible))
+			{
+				if (entry.wasDrawn) entry.panel->CommitPendingEdits(*m_context);
+				entry.wasDrawn = false;
+				continue;
+			}
 			if (entry.focusRequested)
 			{
 				ImGui::SetNextWindowCollapsed(false);
@@ -1145,13 +1150,17 @@ namespace NeneEngine
 				entry.focusRequested = false;
 			}
 
-			if (ImGui::Begin(entry.windowTitle.c_str(), &entry.isOpen, entry.panel->GetWindowFlags()))
+			const bool draw = ImGui::Begin(entry.windowTitle.c_str(), &entry.isOpen, entry.panel->GetWindowFlags());
+			if (draw)
 			{
 				entry.panel->Draw(*m_context);
 				EditorDockLayout::DrawPanelCorners(m_themeService.GetColors(), m_themeService.GetMetrics().panelBorderSize,
 				                                   m_themeService.GetDpiScale());
 			}
 			ImGui::End();
+			if ((!draw || !entry.isOpen) && (draw || entry.wasDrawn))
+				entry.panel->CommitPendingEdits(*m_context);
+			entry.wasDrawn = draw && entry.isOpen;
 		}
 
 		// A later tab can take focus as it reappears. Apply the explicit request after all panels are submitted.

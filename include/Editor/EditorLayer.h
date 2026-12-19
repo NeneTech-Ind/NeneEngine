@@ -81,6 +81,7 @@ namespace NeneEngine
 			bool isOpen = isOpenByDefault;
 			eastl::string windowTitle;
 			bool focusRequested = false;
+			bool wasDrawn = false;
 		};
 
 		void HandleShortcuts();

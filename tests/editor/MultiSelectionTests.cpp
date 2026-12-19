@@ -91,10 +91,11 @@ namespace
 
 		const auto beforeDrag = transform;
 		transform.position.x = 2.0f;
-		edits.RecordFrame(world, history, entity, transformLabel, beforeDrag, transform, {.activated = true});
+		edits.RecordFrame(world, history, entity, transformLabel, beforeDrag, transform,
+		                  {.activated = true, .changed = true});
 		const auto beforeNextFrame = transform;
 		transform.position.x = 4.0f;
-		edits.RecordFrame(world, history, entity, transformLabel, beforeNextFrame, transform, {});
+		edits.RecordFrame(world, history, entity, transformLabel, beforeNextFrame, transform, {.changed = true});
 		Check(transformUpdates.count == 2 && !history.CanUndo(), "Inspector drag must patch each frame without recording undo yet");
 		edits.RecordFrame(world, history, entity, transformLabel, transform, transform, {.deactivatedAfterEdit = true});
 		Check(transformUpdates.count == 2, "Ending an unchanged drag frame must not patch the transform again");
@@ -111,13 +112,48 @@ namespace
 
 		const auto beforeClear = transform;
 		transform.position.x = 8.0f;
-		edits.RecordFrame(world, history, entity, transformLabel, beforeClear, transform, {.activated = true});
+		edits.RecordFrame(world, history, entity, transformLabel, beforeClear, transform,
+		                  {.activated = true, .changed = true});
 		edits.Clear();
 		edits.RecordFrame(world, history, entity, transformLabel, transform, transform, {.deactivatedAfterEdit = true});
 		Check(history.Undo(world) && mesh.visible && transform.position.x == 8.0f,
 		      "Clearing a pending inspector edit must discard its snapshot");
 		transformConnection.release();
 		meshConnection.release();
+	}
+
+	void TestInspectorPendingEditCommit()
+	{
+		World world;
+		EditorHistory history;
+		InspectorComponentEdits edits;
+		const Entity entity = AddEntity(world, "Edited entity");
+		auto& tag = world.GetRegistry().get<TagComponent>(entity);
+		const char* label = "Tag";
+		const auto before = tag;
+
+		edits.RecordFrame(world, history, entity, label, before, tag, {.activated = true});
+		edits.CommitPending(world, history);
+		Check(!history.CanUndo(), "Committing an activated but unchanged field must not add history");
+
+		tag.name = "Saved name";
+		edits.RecordFrame(world, history, entity, label, before, tag, {.changed = true});
+		edits.CommitPending(world, history);
+		history.MarkSaved();
+		edits.CommitPending(world, history);
+		Check(history.CanUndo() && !history.IsDirty(), "Repeated commits must not dirty the saved scene");
+
+		const auto saved = tag;
+		tag.name = "Continued edit";
+		edits.RecordFrame(world, history, entity, label, saved, tag, {.changed = true});
+		edits.CommitPending(world, history);
+		edits.RecordFrame(world, history, entity, label, tag, tag, {.deactivatedAfterEdit = true});
+		Check(history.Undo(world) && tag.name == saved.name && !history.IsDirty(),
+		      "Editing after a save must undo to the saved value without a duplicate entry on deactivation");
+		Check(history.Undo(world) && tag.name == before.name && !history.CanUndo(),
+		      "An edit committed while active must still undo to its original value");
+		Check(history.Redo(world) && history.Redo(world) && tag.name == "Continued edit",
+		      "Redo must restore both committed segments");
 	}
 
 	void TestViewportTransformEdit()
@@ -497,6 +533,7 @@ int main()
 {
 	TestSelection();
 	TestInspectorComponentEdits();
+	TestInspectorPendingEditCommit();
 	TestTranslation();
 	TestViewportTransformEdit();
 	TestDuplication();

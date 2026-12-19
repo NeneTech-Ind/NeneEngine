@@ -78,6 +78,7 @@ namespace NeneEngine
 		{
 			edits.component.activated |= ImGui::IsItemActivated();
 			edits.active |= ImGui::IsItemActive();
+			edits.component.changed |= ImGui::IsItemEdited();
 			edits.component.deactivatedAfterEdit |= ImGui::IsItemDeactivatedAfterEdit();
 		}
 
@@ -109,6 +110,7 @@ namespace NeneEngine
 			const AxisDragResult result = DragFloat3Axes(label, values, speed, min, max, flags, axisColors, edits.valueFont);
 			edits.component.activated |= result.activated;
 			edits.active |= result.active;
+			edits.component.changed |= result.changed;
 			edits.component.deactivatedAfterEdit |= result.deactivatedAfterEdit;
 			return result.changed;
 		}
@@ -514,13 +516,28 @@ namespace NeneEngine
 		return true;
 	}
 
+	void InspectorPanel::CommitPendingEdits(EditorContext& context)
+	{
+		if (context.CanEdit())
+		{
+			m_componentEdits.CommitPending(context.world, context.history);
+			CommitPendingTint(context);
+		}
+		else
+		{
+			m_componentEdits.Clear();
+			m_colorEntity = ECS::NullEntity;
+		}
+		FinishScriptFieldEdit(context);
+	}
+
 	void InspectorPanel::Draw(EditorContext& context)
 	{
 		context.selection.RemoveInvalid(context.world.GetRegistry());
 
 		if (context.selection.GetActiveEntity() == ECS::NullEntity)
 		{
-			FinishScriptFieldEdit(context);
+			CommitPendingEdits(context);
 			m_componentEdits.Clear();
 			m_colorEntity = ECS::NullEntity;
 			m_materialError.clear();
@@ -886,16 +903,18 @@ namespace NeneEngine
 		ComponentCardScope card;
 		ImGui::PushID("Material");
 		ImGui::BeginDisabled(!context.CanEdit());
-		const auto before = *material;
-		ImGui::ColorEdit4("Tint", glm::value_ptr(material->tint));
-		if (ImGui::IsItemActivated())
+		const auto beforeTint = material->tint;
+		const bool tintChanged = ImGui::ColorEdit4("Tint", glm::value_ptr(material->tint));
+		if (context.CanEdit() && tintChanged && m_colorEntity != entity)
 		{
-			m_colorBefore = before;
+			CommitPendingTint(context);
+			m_tintBefore = beforeTint;
 			m_colorEntity = entity;
 		}
-		if (ImGui::IsItemDeactivatedAfterEdit() && m_colorEntity == entity)
+		if (context.CanEdit() && m_colorEntity == entity &&
+		    (ImGui::IsItemDeactivatedAfterEdit() || (tintChanged && !ImGui::IsItemActive())))
 		{
-			context.history.RecordComponentChange("Change Tint", entity, m_colorBefore, *material);
+			CommitPendingTint(context);
 			m_colorEntity = ECS::NullEntity;
 		}
 		if (!material->meshPath.empty() ||
@@ -917,6 +936,18 @@ namespace NeneEngine
 		    context.assetResolver.GetShaderState(material->shaderPath, *context.renderer) == ResourceLoadState::Failed)
 			StatusText(colors, EditorStatusKind::Danger, "Shader loading failed. Refresh assets to retry.");
 		ImGui::PopID();
+	}
+
+	void InspectorPanel::CommitPendingTint(EditorContext& context)
+	{
+		if (!context.world.GetRegistry().valid(m_colorEntity)) return;
+		const auto* material = context.world.GetComponent<ECS::MeshRendererComponent>(m_colorEntity);
+		if (material == nullptr || material->tint == m_tintBefore) return;
+
+		auto before = *material;
+		before.tint = m_tintBefore;
+		context.history.RecordComponentChange("Change Tint", m_colorEntity, before, *material);
+		m_tintBefore = material->tint;
 	}
 
 	void InspectorPanel::DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits)
