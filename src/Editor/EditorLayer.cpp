@@ -10,6 +10,7 @@
 #include "ECS/World.h"
 #include "Editor/Commands/DuplicateEntitiesCommand.h"
 #include "Editor/EditorEntityActions.h"
+#include "Editor/EditorSceneActions.h"
 #include "Editor/Panels/AnimationPanel.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
 #include "Editor/Panels/ConsolePanel.h"
@@ -629,12 +630,7 @@ namespace NeneEngine
 			    {
 				    if (token.expired() || !m_context) return;
 				    m_context->isSceneLoading = false;
-				    SceneSerializer::Apply(scene, m_context->world);
-				    ++m_context->sceneGeneration;
-				    m_context->pendingAssets.clear();
-				    m_history.Clear();
-				    m_sceneSnapshot.Clear();
-				    m_context->selection.Clear();
+				    ApplyEditorScene(scene, *m_context, m_sceneSnapshot);
 				    for (auto& entry : m_panels) entry.panel->OnSceneLoaded();
 				    m_scenePath = path;
 				    m_context->SetStatus(EditorStatusKind::Success, "Loaded: " + ToUtf8(path.filename()));
