@@ -14,6 +14,7 @@
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorSceneLoader.h"
 #include "Editor/EditorScriptActions.h"
 #include "GameStates/GameStateMachine.h"
 #include "GameStates/PlayState.h"
@@ -341,6 +342,84 @@ namespace
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 1), "New on_start must run before the first on_update");
 		test.Tick();
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 2), "New on_start must run only once");
+	}
+
+	void TestEditorSceneLoading()
+	{
+		TestAssets assets("assets/scenes");
+		ECS::World world;
+		const auto original = world.CreateEntity("Original scene");
+		ECS::World fixture;
+		const auto actor = fixture.CreateEntity("Older scene");
+		const auto olderPath = assets.Path() / "older.json";
+		const auto latestPath = assets.Path() / "latest.json";
+		const auto brokenPath = assets.Path() / "broken.json";
+		SceneSerializer::SaveToFile(fixture, olderPath);
+		fixture.GetComponent<ECS::TagComponent>(actor)->name = "Latest scene";
+		SceneSerializer::SaveToFile(fixture, latestPath);
+		assets.Write("broken.json", "{");
+
+		JobSystem jobs;
+		jobs.Initialize(1);
+		ResourceLoadQueue loads(jobs);
+		EditorSceneLoader loader;
+		EditorSceneLoader::RequestToken readyToken;
+		PreparedScene prepared;
+		std::thread::id readyThread;
+		int readyCount = 0;
+		int errorCount = 0;
+		std::string lastError;
+		const auto onReady = [&](EditorSceneLoader::RequestToken token, PreparedScene scene)
+		{
+			++readyCount;
+			readyThread = std::this_thread::get_id();
+			readyToken = std::move(token);
+			prepared = std::move(scene);
+		};
+		const auto onError = [&](const std::string& error)
+		{
+			++errorCount;
+			lastError = error;
+		};
+		const auto drain = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+			{
+				loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(loads.GetPendingCount() == 0, "Editor scene load queue did not drain");
+		};
+
+		loader.Request(loads, brokenPath, world, onReady, onError);
+		drain();
+		Check(readyCount == 0 && errorCount == 1 && !lastError.empty(), "Invalid JSON must report a load error");
+
+		loader.Request(loads, olderPath, world, onReady, onError);
+		loader.Request(loads, brokenPath, world, onReady, onError);
+		loader.Request(loads, latestPath, world, onReady, onError);
+		drain();
+		Check(readyCount == 1 && errorCount == 1 && prepared.world && !readyToken.expired(),
+		      "Only the latest request may deliver a prepared scene or report an error");
+		Check(readyThread == std::this_thread::get_id(), "The prepared scene must be delivered on the main thread");
+		const auto tags = prepared.world->GetRegistry().view<const ECS::TagComponent>();
+		Check(tags.size() == 1 && tags.get<const ECS::TagComponent>(tags.front()).name == "Latest scene",
+		      "The prepared scene must contain the entity from the latest file");
+		Check(world.GetComponent<ECS::TagComponent>(original)->name == "Original scene",
+		      "Preparing a scene must leave the active world intact");
+
+		loader.Request(loads, olderPath, world, onReady, onError);
+		Check(readyToken.expired(), "A newer request must invalidate a token held for deferred application");
+		loads.Pump(0);
+		loader.Invalidate();
+		drain();
+		Check(readyCount == 1 && errorCount == 1, "Invalidating the loader must suppress queued completion");
+
+		loads.Shutdown();
+		loader.Request(loads, latestPath, world, onReady, onError);
+		Check(readyCount == 1 && errorCount == 2 && lastError == "Resource loader is stopping",
+		      "A stopped queue must report rejection without delivering a scene");
 	}
 
 	void TestRuntimeLevelLoading()
@@ -1012,6 +1091,7 @@ int main()
 		TestEnvironments();
 		TestPausedFrameStepping();
 		TestSceneReplacementLifecycle();
+		TestEditorSceneLoading();
 		TestRuntimeLevelLoading();
 		TestLuaLevelLoad();
 		TestModules();
