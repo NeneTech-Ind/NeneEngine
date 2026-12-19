@@ -6,7 +6,6 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/TagComponent.h"
-#include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
 #include "Editor/Commands/DuplicateEntitiesCommand.h"
 #include "Editor/EditorAssetActions.h"
@@ -21,8 +20,6 @@
 #include <EASTL/sort.h>
 #include <cstdint>
 #include <cstring>
-#include <glm/common.hpp>
-#include <glm/vector_relational.hpp>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <string>
@@ -31,8 +28,6 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr float kMotionEpsilon = 1.0e-4f;
-		constexpr double kMotionHoldSeconds = 0.3;
 		constexpr float kMotionDotRadius = 3.5f;
 		constexpr const char* kCreatePrefabDialog = "Create Prefab from Entity";
 		constexpr const char* kHierarchyDragPayload = "NENE_HIERARCHY_ENTITY";
@@ -42,11 +37,6 @@ namespace NeneEngine
 			ECS::Entity entity;
 			uint64_t sceneGeneration;
 		};
-
-		bool HasChanged(const glm::vec3& current, const glm::vec3& previous)
-		{
-			return glm::any(glm::greaterThan(glm::abs(current - previous), glm::vec3(kMotionEpsilon)));
-		}
 
 		std::string GetDisplayName(const entt::registry& registry, ECS::Entity entity)
 		{
@@ -93,7 +83,7 @@ namespace NeneEngine
 			m_selectionAnchor = context.selection.GetActiveEntity();
 		UpdateRevealPath(context);
 
-		UpdateMotionTracking(context);
+		m_motionTracker.Update(registry, context.mode == EditorMode::Play, ImGui::GetTime());
 
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (ImGui::InputTextWithHint("##Filter", NENE_ICON_SEARCH " Filter by name", m_filter.InputBuf,
@@ -178,38 +168,9 @@ namespace NeneEngine
 		m_selectionAnchor = entity;
 	}
 
-	void HierarchyPanel::UpdateMotionTracking(const EditorContext& context)
-	{
-		if (context.mode != EditorMode::Play)
-		{
-			m_motionSamples.clear();
-			return;
-		}
-
-		const double now = ImGui::GetTime();
-		eastl::unordered_map<uint32_t, MotionSample> samples;
-		for (const auto [entity, transform] : context.world.GetRegistry().view<ECS::TransformComponent>().each())
-		{
-			MotionSample sample{transform.position, transform.rotation, transform.scale, -kMotionHoldSeconds};
-			const uint32_t key = static_cast<uint32_t>(entt::to_integral(entity));
-			if (const auto previous = m_motionSamples.find(key); previous != m_motionSamples.end())
-			{
-				const MotionSample& last = previous->second;
-				const bool hasMoved = HasChanged(transform.position, last.position) ||
-				                      HasChanged(transform.scale, last.scale) ||
-				                      glm::abs(glm::dot(transform.rotation, last.rotation)) < 1.0f - kMotionEpsilon;
-				sample.lastChangeTime = hasMoved ? now : last.lastChangeTime;
-			}
-			samples.emplace(key, sample);
-		}
-		m_motionSamples = std::move(samples);
-	}
-
 	void HierarchyPanel::DrawMotionDot(const EditorContext& context, ECS::Entity entity) const
 	{
-		const auto sample = m_motionSamples.find(static_cast<uint32_t>(entt::to_integral(entity)));
-		if (sample == m_motionSamples.end() || ImGui::GetTime() - sample->second.lastChangeTime > kMotionHoldSeconds)
-			return;
+		if (!m_motionTracker.IsMoving(entity, ImGui::GetTime())) return;
 
 		const float radius = ScaledSize(kMotionDotRadius);
 		const ImVec2 itemMin = ImGui::GetItemRectMin();
