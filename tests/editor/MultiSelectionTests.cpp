@@ -11,6 +11,7 @@
 #include "Editor/EditorEntityActions.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/GroupTranslation.h"
+#include "Editor/HierarchyTreeQueries.h"
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/ViewportTransformEdit.h"
 
@@ -102,6 +103,53 @@ namespace
 		Check(!selection.SelectRange(rows, first, hidden), "A range with a hidden target must fail");
 		Check(selection.GetEntities() == eastl::vector<Entity>{middle, last} && selection.GetActiveEntity() == last,
 		      "A missing target must preserve the selection and its active entity");
+	}
+
+	void TestHierarchyRoots()
+	{
+		World world;
+		auto& registry = world.GetRegistry();
+		const Entity root = AddEntity(world, "Root");
+		const Entity child = AddEntity(world, "Child", root);
+		const Entity withoutHierarchy = world.CreateEntity("Without hierarchy");
+		const Entity removedParent = AddEntity(world, "Removed parent");
+		const Entity orphan = AddEntity(world, "Orphan");
+		registry.destroy(removedParent);
+		registry.get<HierarchyComponent>(orphan).parent = removedParent;
+
+		Check(GetValidParent(registry, child) == root, "A live parent must be returned");
+		Check(GetValidParent(registry, orphan) == NullEntity, "A destroyed parent must be treated as absent");
+
+		eastl::vector<Entity> roots{child};
+		CollectHierarchyRoots(registry, roots);
+		Check(roots == eastl::vector<Entity>{root, withoutHierarchy, orphan},
+		      "Root collection must replace prior results and sort roots by entity, including orphaned entities");
+	}
+
+	void TestHierarchyAncestors()
+	{
+		World world;
+		const auto& registry = world.GetRegistry();
+		const Entity root = AddEntity(world, "Root");
+		const Entity parent = AddEntity(world, "Parent", root);
+		const Entity child = AddEntity(world, "Child", parent);
+
+		eastl::vector<Entity> ancestors;
+		CollectHierarchyAncestors(registry, child, ancestors);
+		Check(ancestors == eastl::vector<Entity>{parent, root}, "Ancestors must be ordered from nearest to farthest");
+
+		CollectHierarchyAncestors(registry, root, ancestors);
+		Check(ancestors.empty(), "Collecting ancestors of a root must clear prior results");
+
+		constexpr size_t expectedDepth = 64;
+		eastl::vector<Entity> chain{root};
+		for (size_t depth = 0; depth <= expectedDepth; ++depth)
+			chain.push_back(AddEntity(world, "Nested entity", chain.back()));
+
+		CollectHierarchyAncestors(registry, chain.back(), ancestors);
+		Check(ancestors.size() == expectedDepth, "Ancestor collection must stop at 64 levels");
+		for (size_t i = 0; i < ancestors.size(); ++i)
+			Check(ancestors[i] == chain[chain.size() - 2 - i], "The depth limit must retain the nearest ancestors");
 	}
 
 	void TestInspectorComponentEdits()
@@ -567,6 +615,8 @@ int main()
 {
 	TestSelection();
 	TestSelectionRange();
+	TestHierarchyRoots();
+	TestHierarchyAncestors();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();

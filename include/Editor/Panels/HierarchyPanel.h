@@ -16,11 +16,6 @@
 
 namespace NeneEngine
 {
-	namespace ECS
-	{
-		class World;
-	}
-
 	class HierarchyPanel final : public IEditorPanel
 	{
 	  public:
@@ -62,7 +57,6 @@ namespace NeneEngine
 
 		void UpdateMotionTracking(const EditorContext& context);
 		void DrawMotionDot(const EditorContext& context, ECS::Entity entity) const;
-		void CollectRoots(const ECS::World& world);
 		void UpdateRevealPath(const EditorContext& context);
 		void DrawEntityTree(EditorContext& context, ECS::Entity entity, int depth);
 		void DrawFilteredList(EditorContext& context);

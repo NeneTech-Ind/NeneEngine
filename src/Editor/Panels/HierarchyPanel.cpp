@@ -12,6 +12,7 @@
 #include "Editor/EditorAssetActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorEntityActions.h"
+#include "Editor/HierarchyTreeQueries.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
@@ -30,7 +31,6 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr int kMaxHierarchyDepth = 64;
 		constexpr float kMotionEpsilon = 1.0e-4f;
 		constexpr double kMotionHoldSeconds = 0.3;
 		constexpr float kMotionDotRadius = 3.5f;
@@ -46,15 +46,6 @@ namespace NeneEngine
 		bool HasChanged(const glm::vec3& current, const glm::vec3& previous)
 		{
 			return glm::any(glm::greaterThan(glm::abs(current - previous), glm::vec3(kMotionEpsilon)));
-		}
-
-		ECS::Entity GetValidParent(const entt::registry& registry, ECS::Entity entity)
-		{
-			const auto* hierarchy = registry.try_get<ECS::HierarchyComponent>(entity);
-			if (hierarchy == nullptr || hierarchy->parent == ECS::NullEntity || !registry.valid(hierarchy->parent))
-				return ECS::NullEntity;
-
-			return hierarchy->parent;
 		}
 
 		std::string GetDisplayName(const entt::registry& registry, ECS::Entity entity)
@@ -87,8 +78,7 @@ namespace NeneEngine
 
 	void HierarchyPanel::Draw(EditorContext& context)
 	{
-		const ECS::World& world = context.world;
-		const entt::registry& registry = world.GetRegistry();
+		const entt::registry& registry = context.world.GetRegistry();
 		context.selection.RemoveInvalid(registry);
 		if (m_sceneGeneration != context.sceneGeneration)
 		{
@@ -138,7 +128,7 @@ namespace NeneEngine
 			}
 			else
 			{
-				CollectRoots(world);
+				CollectHierarchyRoots(registry, m_roots);
 				for (const ECS::Entity root : m_roots) DrawEntityTree(context, root, 0);
 			}
 
@@ -229,34 +219,13 @@ namespace NeneEngine
 		                                            ImGui::GetColorU32(context.themeColors->accentPlay));
 	}
 
-	void HierarchyPanel::CollectRoots(const ECS::World& world)
-	{
-		const entt::registry& registry = world.GetRegistry();
-
-		m_roots.clear();
-		for (const ECS::Entity entity : registry.view<entt::entity>())
-		{
-			if (GetValidParent(registry, entity) == ECS::NullEntity) m_roots.push_back(entity);
-		}
-		eastl::sort(m_roots.begin(), m_roots.end());
-	}
-
 	void HierarchyPanel::UpdateRevealPath(const EditorContext& context)
 	{
 		const ECS::Entity activeEntity = context.selection.GetActiveEntity();
 		if (activeEntity == m_revealedEntity) return;
 
 		m_revealedEntity = activeEntity;
-		m_revealPath.clear();
-		if (m_revealedEntity == ECS::NullEntity) return;
-
-		const entt::registry& registry = context.world.GetRegistry();
-		ECS::Entity ancestor = GetValidParent(registry, m_revealedEntity);
-		for (int depth = 0; ancestor != ECS::NullEntity && depth < kMaxHierarchyDepth; ++depth)
-		{
-			m_revealPath.push_back(ancestor);
-			ancestor = GetValidParent(registry, ancestor);
-		}
+		CollectHierarchyAncestors(context.world.GetRegistry(), activeEntity, m_revealPath);
 	}
 
 	void HierarchyPanel::DrawEntityTree(EditorContext& context, ECS::Entity entity, int depth)
