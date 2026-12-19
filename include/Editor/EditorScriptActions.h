@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Editor/Commands/IEditorCommand.h"
 #include "Scripting/ScriptFieldSchema.h"
 
+#include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
 #include <cstdint>
 #include <string>
@@ -35,6 +37,8 @@ namespace NeneEngine
 	};
 
 	[[nodiscard]] eastl::vector<std::string> FindAttachableLuaScripts();
+
+	[[nodiscard]] eastl::unique_ptr<IEditorCommand> MakeAddScriptCommand(ECS::Entity entity, const std::string& path);
 
 	[[nodiscard]] ScriptFieldEditResult ApplyScriptFieldEdit(ECS::World& world, EditorHistory& history,
 	                                                        const ScriptEngine& engine, const ScriptFieldEdit& edit);

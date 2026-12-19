@@ -478,9 +478,7 @@ namespace NeneEngine
 		for (const auto& path : m_scriptChoices)
 		{
 			if (!ImGui::MenuItem(path.c_str())) continue;
-			using Command = ComponentPresenceCommand<ECS::ScriptComponent>;
-			m_pendingCommand = eastl::make_unique<Command>("Add Script", entity, Command::Action::Add,
-			                                               ECS::ScriptComponent{path, {}});
+			m_pendingCommand = MakeAddScriptCommand(entity, path);
 			break;
 		}
 		ImGui::EndMenu();
