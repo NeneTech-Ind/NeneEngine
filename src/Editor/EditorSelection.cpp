@@ -14,6 +14,19 @@ namespace NeneEngine
 		Add(entity);
 	}
 
+	bool EditorSelection::SelectRange(const eastl::vector<ECS::Entity>& rows, ECS::Entity anchor, ECS::Entity target)
+	{
+		const auto first = eastl::find(rows.begin(), rows.end(), anchor);
+		const auto last = eastl::find(rows.begin(), rows.end(), target);
+		if (first == rows.end() || last == rows.end()) return false;
+
+		Clear();
+		const int step = first <= last ? 1 : -1;
+		for (auto row = first; row != last; row += step) Add(*row);
+		Add(target);
+		return true;
+	}
+
 	void EditorSelection::Add(ECS::Entity entity)
 	{
 		if (entity != ECS::NullEntity && !Contains(entity)) m_entities.push_back(entity);

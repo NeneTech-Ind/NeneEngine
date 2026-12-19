@@ -179,19 +179,7 @@ namespace NeneEngine
 	void HierarchyPanel::SelectRow(EditorContext& context, const eastl::vector<ECS::Entity>& rows, ECS::Entity entity)
 	{
 		const auto& io = ImGui::GetIO();
-		if (io.KeyShift)
-		{
-			const auto anchor = eastl::find(rows.begin(), rows.end(), m_selectionAnchor);
-			const auto target = eastl::find(rows.begin(), rows.end(), entity);
-			if (anchor != rows.end() && target != rows.end())
-			{
-				context.selection.Clear();
-				const int step = anchor <= target ? 1 : -1;
-				for (auto row = anchor; row != target; row += step) context.selection.Add(*row);
-				context.selection.Add(entity);
-				return;
-			}
-		}
+		if (io.KeyShift && context.selection.SelectRange(rows, m_selectionAnchor, entity)) return;
 
 		if (io.KeyCtrl && !io.KeyShift)
 			context.selection.Toggle(entity);

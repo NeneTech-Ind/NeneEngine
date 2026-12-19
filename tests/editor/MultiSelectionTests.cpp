@@ -70,6 +70,40 @@ namespace
 		Check(selection.IsEmpty() && selection.GetActiveEntity() == NullEntity, "Clear must reset the active entity");
 	}
 
+	void TestSelectionRange()
+	{
+		World world;
+		const Entity first = AddEntity(world, "First visible row");
+		const Entity middle = AddEntity(world, "Middle visible row");
+		const Entity last = AddEntity(world, "Last visible row");
+		const Entity hidden = AddEntity(world, "Hidden row");
+		const eastl::vector<Entity> rows{first, middle, last};
+		EditorSelection selection;
+		selection.Select(hidden);
+
+		Check(selection.SelectRange(rows, first, last), "A forward range with visible endpoints must succeed");
+		Check(selection.GetEntities() == eastl::vector<Entity>{first, middle, last} &&
+		          selection.GetActiveEntity() == last,
+		      "A forward range must replace the selection and make its last row active");
+
+		Check(selection.SelectRange(rows, last, first), "A reverse range with visible endpoints must succeed");
+		Check(selection.GetEntities() == eastl::vector<Entity>{last, middle, first} &&
+		          selection.GetActiveEntity() == first,
+		      "A reverse range must follow the order from anchor to target and make the target active");
+
+		Check(selection.SelectRange(rows, middle, middle), "A range with coincident endpoints must succeed");
+		Check(selection.GetEntities() == eastl::vector<Entity>{middle} && selection.GetActiveEntity() == middle,
+		      "Coincident endpoints must select only their shared row");
+
+		selection.Add(last);
+		Check(!selection.SelectRange(rows, hidden, first), "A range with a hidden anchor must fail");
+		Check(selection.GetEntities() == eastl::vector<Entity>{middle, last} && selection.GetActiveEntity() == last,
+		      "A missing anchor must preserve the selection and its active entity");
+		Check(!selection.SelectRange(rows, first, hidden), "A range with a hidden target must fail");
+		Check(selection.GetEntities() == eastl::vector<Entity>{middle, last} && selection.GetActiveEntity() == last,
+		      "A missing target must preserve the selection and its active entity");
+	}
+
 	void TestInspectorComponentEdits()
 	{
 		World world;
@@ -532,6 +566,7 @@ namespace
 int main()
 {
 	TestSelection();
+	TestSelectionRange();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();
