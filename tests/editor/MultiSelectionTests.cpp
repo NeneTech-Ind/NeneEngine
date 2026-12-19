@@ -11,6 +11,7 @@
 #include "Editor/EditorEntityActions.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/GroupTranslation.h"
+#include "Editor/HierarchyMotionTracker.h"
 #include "Editor/HierarchyTreeQueries.h"
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/ViewportTransformEdit.h"
@@ -150,6 +151,50 @@ namespace
 		Check(ancestors.size() == expectedDepth, "Ancestor collection must stop at 64 levels");
 		for (size_t i = 0; i < ancestors.size(); ++i)
 			Check(ancestors[i] == chain[chain.size() - 2 - i], "The depth limit must retain the nearest ancestors");
+	}
+
+	void TestHierarchyMotionTracking()
+	{
+		World world;
+		auto& registry = world.GetRegistry();
+		const Entity entity = AddEntity(world, "Moving entity");
+		auto& transform = registry.get<TransformComponent>(entity);
+		HierarchyMotionTracker tracker;
+
+		tracker.Update(registry, true, 1.0);
+		Check(!tracker.IsMoving(entity, 1.0), "The first transform sample must not count as motion");
+
+		transform.position.x = 2.0f;
+		tracker.Update(registry, true, 2.0);
+		Check(tracker.IsMoving(entity, 2.0), "A position change must mark the entity as moving");
+		tracker.Update(registry, true, 2.29);
+		Check(tracker.IsMoving(entity, 2.29), "The motion indicator must persist for the hold interval");
+		tracker.Update(registry, true, 2.31);
+		Check(!tracker.IsMoving(entity, 2.31), "An unchanged transform must not extend the 0.3-second hold");
+
+		transform.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0));
+		tracker.Update(registry, true, 3.0);
+		Check(tracker.IsMoving(entity, 3.0), "A rotation change must mark the entity as moving");
+		transform.rotation = -transform.rotation;
+		tracker.Update(registry, true, 3.31);
+		Check(!tracker.IsMoving(entity, 3.31), "Equivalent quaternions must not restart the motion indicator");
+
+		transform.scale.y = 2.0f;
+		tracker.Update(registry, true, 4.0);
+		Check(tracker.IsMoving(entity, 4.0), "A scale change must mark the entity as moving");
+		tracker.Update(registry, false, 4.01);
+		Check(!tracker.IsMoving(entity, 4.01), "Leaving Play must clear an active indicator immediately");
+
+		transform.position.y = 3.0f;
+		tracker.Update(registry, true, 4.02);
+		Check(!tracker.IsMoving(entity, 4.02), "Reentering Play must start with a fresh baseline");
+
+		transform.position.y = 4.0f;
+		tracker.Update(registry, true, 5.0);
+		Check(tracker.IsMoving(entity, 5.0), "The tracker must detect motion again after reentering Play");
+		registry.destroy(entity);
+		tracker.Update(registry, true, 5.01);
+		Check(!tracker.IsMoving(entity, 5.01), "A deleted entity must lose its active indicator immediately");
 	}
 
 	void TestInspectorComponentEdits()
@@ -617,6 +662,7 @@ int main()
 	TestSelectionRange();
 	TestHierarchyRoots();
 	TestHierarchyAncestors();
+	TestHierarchyMotionTracking();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();
