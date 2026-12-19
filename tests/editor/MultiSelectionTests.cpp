@@ -10,6 +10,8 @@
 #include "Editor/EditorContext.h"
 #include "Editor/EditorEntityActions.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorSceneActions.h"
+#include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorUnsavedSceneFlow.h"
 #include "Editor/GroupTranslation.h"
 #include "Editor/HierarchyMotionTracker.h"
@@ -17,6 +19,7 @@
 #include "Editor/HierarchyTreeQueries.h"
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/ViewportTransformEdit.h"
+#include "Scene/SceneSerializer.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -315,6 +318,54 @@ namespace
 		const auto discarded = flow.Resolve(Decision::Discard);
 		Check(discarded && *discarded == Action::Exit && !flow.HasPendingAction(),
 		      "Discard must close confirmation and resume the pending exit");
+	}
+
+	void TestApplyEditorScene()
+	{
+		World world;
+		EditorHistory history;
+		EditorContext context{world, history};
+		EditorSceneSnapshot snapshot;
+		const Entity original = AddEntity(world, "Original entity");
+		context.selection.Select(original);
+		context.sceneGeneration = 7;
+
+		auto& transform = world.GetRegistry().get<TransformComponent>(original);
+		const auto originalTransform = transform;
+		transform.position.x = 1.0f;
+		history.RecordComponentChange("First edit", original, originalTransform, transform);
+		const auto firstEdit = transform;
+		transform.position.x = 2.0f;
+		history.RecordComponentChange("Second edit", original, firstEdit, transform);
+		Check(history.Undo(world) && history.CanUndo() && history.CanRedo() && history.IsDirty(),
+		      "The original scene must have undo and redo entries before replacement");
+		snapshot.Capture(world, {});
+
+		bool ranPendingAsset = false;
+		context.pendingAssets.push_back([&ranPendingAsset] { ranPendingAsset = true; });
+
+		World replacement;
+		(void)AddEntity(replacement, "Replacement entity");
+		const auto prepared = SceneSerializer::Prepare(SceneSerializer::Serialize(replacement));
+		ApplyEditorScene(prepared, context, snapshot);
+
+		const auto checkReplacement = [&]
+		{
+			const auto tags = world.GetRegistry().view<const TagComponent>();
+			Check(tags.size() == 1 && tags.get<const TagComponent>(tags.front()).name == "Replacement entity",
+			      "The active world must contain the replacement scene");
+		};
+		checkReplacement();
+		Check(context.sceneGeneration == 8, "Applying the scene must advance its generation exactly once");
+		Check(context.selection.IsEmpty() && context.selection.GetActiveEntity() == NullEntity,
+		      "Applying the scene must clear selection and the active entity");
+		Check(!history.CanUndo() && !history.CanRedo() && !history.IsDirty(),
+		      "Applying the scene must clear undo and redo and mark the new scene clean");
+		Check(context.pendingAssets.empty() && !ranPendingAsset,
+		      "Applying the scene must discard deferred asset operations without running them");
+
+		snapshot.Restore(world);
+		checkReplacement();
 	}
 
 	void TestInspectorComponentEdits()
@@ -787,6 +838,7 @@ int main()
 	TestHierarchyReparentDragRelease();
 	TestUnsavedSceneFlowSave();
 	TestUnsavedSceneFlowDiscardAndCancel();
+	TestApplyEditorScene();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();

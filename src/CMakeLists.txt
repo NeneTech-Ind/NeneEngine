@@ -440,6 +440,8 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/ReparentEntityCommand.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorEntityActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneActions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorUnsavedSceneFlow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/GroupTranslation.cpp"
@@ -447,6 +449,7 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyReparentDrag.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyTreeQueries.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/ViewportTransformEdit.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneEditorTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
