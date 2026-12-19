@@ -240,8 +240,7 @@ namespace NeneEngine
 		m_focusPlayViewport = false;
 		m_showPlayConsole = false;
 		m_exitRequested = false;
-		m_pendingSceneAction = SceneAction::None;
-		m_saveChangesError.clear();
+		m_unsavedSceneFlow = {};
 		m_history.Clear();
 		m_sceneSnapshot.Clear();
 		m_context.reset();
@@ -316,7 +315,7 @@ namespace NeneEngine
 		if (m_playStartPending && !m_scriptEngine->IsReloadPending())
 		{
 			m_playStartPending = false;
-			if (m_context->CanEdit() && m_pendingSceneAction == SceneAction::None) SetMode(EditorMode::Play);
+			if (m_context->CanEdit() && !m_unsavedSceneFlow.HasPendingAction()) SetMode(EditorMode::Play);
 		}
 
 		if (m_context->CanEdit() && !m_playStartPending && !m_manualScriptReloadGeneration)
@@ -351,7 +350,7 @@ namespace NeneEngine
 		m_context->isViewportHovered = false;
 		m_context->isViewportFocused = false;
 
-		if (handleShortcuts && m_pendingSceneAction == SceneAction::None) HandleShortcuts();
+		if (handleShortcuts && !m_unsavedSceneFlow.HasPendingAction()) HandleShortcuts();
 		DrawMainMenuBar();
 		DrawStatusBar();
 		const auto panels = CollectDockPanels();
@@ -537,7 +536,7 @@ namespace NeneEngine
 	{
 		if (m_context == nullptr) return true;
 		CommitPendingEdits();
-		if (m_pendingSceneAction == SceneAction::None && !m_history.IsDirty()) return true;
+		if (!m_unsavedSceneFlow.HasPendingAction() && !m_history.IsDirty()) return true;
 		if (m_window != nullptr && m_window->IsMinimized()) ShowWindow(m_window->GetHWND(), SW_RESTORE);
 		RequestExit();
 		return false;
@@ -546,13 +545,10 @@ namespace NeneEngine
 	void EditorLayer::RequestSceneAction(SceneAction action)
 	{
 		m_playStartPending = false;
-		if (m_context == nullptr || m_pendingSceneAction != SceneAction::None) return;
+		if (m_context == nullptr || m_unsavedSceneFlow.HasPendingAction()) return;
 		if (action == SceneAction::Load && m_resourceLoads == nullptr) return;
 		CommitPendingEdits();
-		if (m_history.IsDirty())
-			m_pendingSceneAction = action;
-		else
-			RunSceneAction(action);
+		RunSceneAction(m_unsavedSceneFlow.Request(action, m_history.IsDirty()));
 	}
 
 	void EditorLayer::RunSceneAction(SceneAction action)
@@ -565,7 +561,7 @@ namespace NeneEngine
 
 	void EditorLayer::DrawSaveChangesDialog()
 	{
-		if (m_pendingSceneAction == SceneAction::None) return;
+		if (!m_unsavedSceneFlow.HasPendingAction()) return;
 		if (!ImGui::IsPopupOpen(kSaveChangesDialog)) ImGui::OpenPopup(kSaveChangesDialog);
 
 		const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -577,10 +573,11 @@ namespace NeneEngine
 		const std::string sceneName = m_scenePath.empty() ? "Untitled" : ToUtf8(m_scenePath.filename());
 		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ScaledSize(kSaveChangesTextWidth));
 		ImGui::Text("Save changes to %s?", sceneName.c_str());
-		if (!m_saveChangesError.empty())
+		const auto& saveError = m_unsavedSceneFlow.GetSaveError();
+		if (!saveError.empty())
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, m_themeService.GetColors().danger);
-			ImGui::TextUnformatted(m_saveChangesError.c_str());
+			ImGui::TextUnformatted(saveError.c_str());
 			ImGui::PopStyleColor();
 		}
 		ImGui::PopTextWrapPos();
@@ -593,23 +590,27 @@ namespace NeneEngine
 		const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 		ImGui::SetItemDefaultFocus();
 
+		std::string error;
 		bool saved = false;
 		if (save && !cancel)
 		{
 			SetMode(EditorMode::Edit);
-			m_saveChangesError.clear();
-			saved = SaveScene(false, &m_saveChangesError);
+			saved = SaveScene(false, &error);
 		}
 
-		if (saved || discard || cancel) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
-		if (!saved && !discard && !cancel) return;
+		using Decision = EditorUnsavedSceneFlow::Decision;
+		eastl::optional<SceneAction> action;
+		if (cancel) action = m_unsavedSceneFlow.Resolve(Decision::Cancel);
+		else if (discard) action = m_unsavedSceneFlow.Resolve(Decision::Discard);
+		else if (save)
+			action = m_unsavedSceneFlow.Resolve(saved ? Decision::Saved : Decision::SaveFailed, std::move(error));
 
-		const SceneAction action = m_pendingSceneAction;
-		m_pendingSceneAction = SceneAction::None;
-		m_saveChangesError.clear();
+		if (action) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		if (!action) return;
+
 		m_exitRequested = false;
-		if (!cancel) RunSceneAction(action);
+		RunSceneAction(*action);
 	}
 
 	void EditorLayer::LoadScene()

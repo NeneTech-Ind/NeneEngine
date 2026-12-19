@@ -440,6 +440,7 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorEntityActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorUnsavedSceneFlow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/GroupTranslation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyMotionTracker.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyReparentDrag.cpp"

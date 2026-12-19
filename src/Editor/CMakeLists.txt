@@ -50,6 +50,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorLayer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSceneSnapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSelection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorUnsavedSceneFlow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/HierarchyMotionTracker.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/HierarchyReparentDrag.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/HierarchyTreeQueries.cpp"

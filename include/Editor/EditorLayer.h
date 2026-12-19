@@ -7,6 +7,7 @@
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/EditorSceneSnapshot.h"
+#include "Editor/EditorUnsavedSceneFlow.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorThemeService.h"
 #include "Platform/IWindow.h"
@@ -61,12 +62,7 @@ namespace NeneEngine
 		}
 
 	  private:
-		enum class SceneAction
-		{
-			None,
-			Load,
-			Exit
-		};
+		using SceneAction = EditorUnsavedSceneFlow::SceneAction;
 
 		struct TitleBarRect
 		{
@@ -145,8 +141,7 @@ namespace NeneEngine
 		bool m_showPlayConsole = false;
 		bool m_exitRequested = false;
 		bool m_playStartPending = false;
-		SceneAction m_pendingSceneAction = SceneAction::None;
-		std::string m_saveChangesError;
+		EditorUnsavedSceneFlow m_unsavedSceneFlow;
 	};
 
 } // namespace NeneEngine
