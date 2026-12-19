@@ -4,6 +4,7 @@
 
 #include "ECS/Entity.h"
 #include "Editor/HierarchyMotionTracker.h"
+#include "Editor/HierarchyReparentDrag.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorIcons.h"
 
@@ -33,18 +34,6 @@ namespace NeneEngine
 			std::string error;
 		};
 
-		struct ParentChange
-		{
-			ECS::Entity entity;
-			ECS::Entity parent;
-		};
-
-		struct ParentDrag
-		{
-			ECS::Entity entity;
-			ImVec2 start;
-		};
-
 		void DrawMotionDot(const EditorContext& context, ECS::Entity entity) const;
 		void UpdateRevealPath(const EditorContext& context);
 		void DrawEntityTree(EditorContext& context, ECS::Entity entity, int depth);
@@ -56,8 +45,7 @@ namespace NeneEngine
 
 		ImGuiTextFilter m_filter;
 		eastl::optional<PrefabDraft> m_prefabDraft;
-		eastl::optional<ParentChange> m_parentChange;
-		eastl::optional<ParentDrag> m_parentDrag;
+		HierarchyReparentDrag m_parentDrag;
 		eastl::vector<ECS::Entity> m_roots;
 		eastl::vector<ECS::Entity> m_matches;
 		eastl::vector<ECS::Entity> m_treeRows;

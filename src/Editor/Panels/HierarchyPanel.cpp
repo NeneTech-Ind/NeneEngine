@@ -70,15 +70,15 @@ namespace NeneEngine
 	{
 		const entt::registry& registry = context.world.GetRegistry();
 		context.selection.RemoveInvalid(registry);
-		if (m_sceneGeneration != context.sceneGeneration)
+		const bool sceneChanged = m_sceneGeneration != context.sceneGeneration;
+		if (sceneChanged)
 		{
 			m_sceneGeneration = context.sceneGeneration;
 			m_revealedEntity = ECS::NullEntity;
 			m_revealPath.clear();
 			m_selectionAnchor = ECS::NullEntity;
-			m_parentDrag.reset();
 		}
-		if (!context.CanEdit() || ImGui::IsKeyPressed(ImGuiKey_Escape)) m_parentDrag.reset();
+		m_parentDrag.BeginFrame(sceneChanged || !context.CanEdit() || ImGui::IsKeyPressed(ImGuiKey_Escape));
 		if (context.selection.GetActiveEntity() != m_revealedEntity)
 			m_selectionAnchor = context.selection.GetActiveEntity();
 		UpdateRevealPath(context);
@@ -103,7 +103,6 @@ namespace NeneEngine
 		m_clickedEntity = ECS::NullEntity;
 		m_duplicateEntity = ECS::NullEntity;
 		m_deleteEntity = ECS::NullEntity;
-		m_parentChange.reset();
 		m_treeRows.clear();
 		bool clearSelection = false;
 		if (ImGui::BeginChild("##EntityTree"))
@@ -126,7 +125,7 @@ namespace NeneEngine
 			                 !ImGui::IsAnyItemHovered();
 		}
 		ImGui::EndChild();
-		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_parentDrag.reset();
+		const auto parentChange = m_parentDrag.EndFrame(ImGui::IsMouseDown(ImGuiMouseButton_Left));
 
 		const auto& rows = entityCount != 0 && m_filter.IsActive() ? m_matches : m_treeRows;
 		if (m_clickedEntity != ECS::NullEntity)
@@ -152,7 +151,7 @@ namespace NeneEngine
 		}
 		if (m_duplicateEntity != ECS::NullEntity) DuplicateSelection(context, m_duplicateEntity);
 		if (m_deleteEntity != ECS::NullEntity) DeleteSelection(context, m_deleteEntity);
-		if (m_parentChange) ReparentEntity(context, m_parentChange->entity, m_parentChange->parent);
+		if (parentChange) ReparentEntity(context, parentChange->entity, parentChange->parent);
 		DrawPrefabDialog(context);
 	}
 
@@ -274,7 +273,10 @@ namespace NeneEngine
 		if (!context.CanEdit()) return;
 		const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen())
-			m_parentDrag = ParentDrag{entity, ImGui::GetMousePos()};
+		{
+			const ImVec2 position = ImGui::GetMousePos();
+			m_parentDrag.Press(entity, {position.x, position.y});
+		}
 		if (ImGui::BeginDragDropSource())
 		{
 			const HierarchyDrag drag{entity, context.sceneGeneration};
@@ -289,21 +291,17 @@ namespace NeneEngine
 			{
 				HierarchyDrag drag{};
 				std::memcpy(&drag, payload->Data, sizeof(drag));
-				if (drag.sceneGeneration == context.sceneGeneration)
-					m_parentChange = ParentChange{drag.entity, entity};
+				m_parentDrag.Deliver(drag.entity, entity, drag.sceneGeneration, context.sceneGeneration);
 			}
 			ImGui::EndDragDropTarget();
 		}
 
-		if (!m_parentChange && hovered && m_parentDrag && m_parentDrag->entity != entity &&
-		    ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 		{
 			const auto* payload = ImGui::GetDragDropPayload();
 			if (payload && !payload->IsDataType(kHierarchyDragPayload)) return;
-			const ImVec2 delta = ImGui::GetMousePos() - m_parentDrag->start;
-			const float threshold = ImGui::GetIO().MouseDragThreshold;
-			if (delta.x * delta.x + delta.y * delta.y >= threshold * threshold)
-				m_parentChange = ParentChange{m_parentDrag->entity, entity};
+			const ImVec2 position = ImGui::GetMousePos();
+			m_parentDrag.ReleaseOver(entity, {position.x, position.y}, ImGui::GetIO().MouseDragThreshold);
 		}
 	}
 
@@ -314,7 +312,7 @@ namespace NeneEngine
 		if (ImGui::MenuItem("Delete", "Delete", false, context.CanEdit())) m_deleteEntity = entity;
 		const bool hasParent = GetValidParent(context.world.GetRegistry(), entity) != ECS::NullEntity;
 		if (ImGui::MenuItem("Move to Root", nullptr, false, context.CanEdit() && hasParent))
-			m_parentChange = ParentChange{entity, ECS::NullEntity};
+			m_parentDrag.RequestMoveToRoot(entity);
 		if (ImGui::MenuItem("Create Prefab from Entity...", nullptr, false,
 		                    CanCreatePrefabFromEntity(context, entity, context.sceneGeneration)))
 			m_prefabDraft = PrefabDraft{entity, context.sceneGeneration, {}, {}};
