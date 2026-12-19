@@ -10,6 +10,7 @@
 #include "Editor/EditorContext.h"
 #include "Editor/EditorEntityActions.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorUnsavedSceneFlow.h"
 #include "Editor/GroupTranslation.h"
 #include "Editor/HierarchyMotionTracker.h"
 #include "Editor/HierarchyReparentDrag.h"
@@ -266,6 +267,54 @@ namespace
 		drag.BeginFrame(true);
 		drag.ReleaseOver(target, {6.0f, 0.0f}, threshold);
 		Check(!drag.EndFrame(false), "Cancelling a drag must discard the pressed row before release");
+	}
+
+	void TestUnsavedSceneFlowSave()
+	{
+		using Action = EditorUnsavedSceneFlow::SceneAction;
+		using Decision = EditorUnsavedSceneFlow::Decision;
+		EditorUnsavedSceneFlow flow;
+
+		Check(flow.Request(Action::Load, false) == Action::Load && !flow.HasPendingAction(),
+		      "Opening a scene without unsaved changes must proceed immediately");
+		Check(flow.Request(Action::Exit, false) == Action::Exit && !flow.HasPendingAction(),
+		      "Exiting without unsaved changes must proceed immediately");
+
+		Check(flow.Request(Action::Load, true) == Action::None && flow.HasPendingAction(),
+		      "Opening a scene with unsaved changes must wait for confirmation");
+		Check(flow.Request(Action::Exit, false) == Action::None && flow.HasPendingAction(),
+		      "A second request must not run while confirmation is pending");
+
+		Check(!flow.Resolve(Decision::SaveFailed) && flow.HasPendingAction() && flow.GetSaveError().empty(),
+		      "Cancelling the file picker must leave confirmation open without an error");
+		Check(!flow.Resolve(Decision::SaveFailed, "Could not write scene") &&
+		          flow.HasPendingAction() && flow.GetSaveError() == "Could not write scene",
+		      "A failed save must retain the pending action and expose the error");
+
+		const auto action = flow.Resolve(Decision::Saved);
+		Check(action && *action == Action::Load && !flow.HasPendingAction() && flow.GetSaveError().empty(),
+		      "A successful retry must clear the error and resume the original action");
+		Check(!flow.Resolve(Decision::Saved), "A completed action must not run again");
+	}
+
+	void TestUnsavedSceneFlowDiscardAndCancel()
+	{
+		using Action = EditorUnsavedSceneFlow::SceneAction;
+		using Decision = EditorUnsavedSceneFlow::Decision;
+		EditorUnsavedSceneFlow flow;
+
+		Check(flow.Request(Action::Exit, true) == Action::None && flow.HasPendingAction(),
+		      "Exiting with unsaved changes must wait for confirmation");
+		Check(!flow.Resolve(Decision::SaveFailed, "Could not write scene"), "A failed save must not resolve the exit");
+		const auto cancelled = flow.Resolve(Decision::Cancel);
+		Check(cancelled && *cancelled == Action::None && !flow.HasPendingAction() && flow.GetSaveError().empty(),
+		      "Cancel must close confirmation without exiting and clear the save error");
+
+		Check(flow.Request(Action::Exit, true) == Action::None && flow.HasPendingAction(),
+		      "A new exit request must be accepted after cancellation");
+		const auto discarded = flow.Resolve(Decision::Discard);
+		Check(discarded && *discarded == Action::Exit && !flow.HasPendingAction(),
+		      "Discard must close confirmation and resume the pending exit");
 	}
 
 	void TestInspectorComponentEdits()
@@ -736,6 +785,8 @@ int main()
 	TestHierarchyMotionTracking();
 	TestHierarchyReparentDragDelivery();
 	TestHierarchyReparentDragRelease();
+	TestUnsavedSceneFlowSave();
+	TestUnsavedSceneFlowDiscardAndCancel();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();
