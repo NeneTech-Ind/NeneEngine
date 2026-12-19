@@ -29,12 +29,9 @@
 #include "Scripting/ScriptEngine.h"
 
 #include <EASTL/algorithm.h>
-#include <EASTL/sort.h>
 #include <EASTL/string.h>
 #include <charconv>
 #include <cmath>
-#include <cwctype>
-#include <filesystem>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 #include <limits>
@@ -475,41 +472,13 @@ namespace NeneEngine
 		if (context.world.HasComponent<ECS::ScriptComponent>(entity)) return false;
 		if (!ImGui::BeginMenu(NENE_ICON_FILE_CODE " Script")) return true;
 
-		if (ImGui::IsWindowAppearing())
-		{
-			m_scriptChoices.clear();
-			const auto root = ResolveFromExecutionRoots("assets/scripts");
-			if (!root.empty())
-			{
-				std::error_code error;
-				for (std::filesystem::recursive_directory_iterator
-				         it(root, std::filesystem::directory_options::skip_permission_denied, error),
-				     end;
-				     !error && it != end; it.increment(error))
-				{
-					const auto& path = it->path();
-					if (it.depth() == 0 && (path.filename() == "modules" || path.filename() == "meta"))
-					{
-						it.disable_recursion_pending();
-						continue;
-					}
-					std::error_code entryError;
-					if (!it->is_regular_file(entryError)) continue;
-					auto extension = path.extension().wstring();
-					eastl::transform(extension.begin(), extension.end(), extension.begin(), std::towlower);
-					if (extension == L".lua") m_scriptChoices.push_back(GenericPathToUtf8(path.lexically_relative(root)));
-				}
-			}
-			eastl::sort(m_scriptChoices.begin(), m_scriptChoices.end());
-		}
+		if (ImGui::IsWindowAppearing()) m_scriptChoices = FindAttachableLuaScripts();
 
 		if (m_scriptChoices.empty()) ImGui::TextDisabled("No attachable Lua scripts found in assets/scripts");
 		for (const auto& path : m_scriptChoices)
 		{
 			if (!ImGui::MenuItem(path.c_str())) continue;
-			using Command = ComponentPresenceCommand<ECS::ScriptComponent>;
-			m_pendingCommand = eastl::make_unique<Command>("Add Script", entity, Command::Action::Add,
-			                                               ECS::ScriptComponent{path, {}});
+			m_pendingCommand = MakeAddScriptCommand(entity, path);
 			break;
 		}
 		ImGui::EndMenu();
