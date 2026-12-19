@@ -9,9 +9,41 @@
 #include "Scripting/ScriptEngine.h"
 
 #include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
+#include <cwctype>
+#include <filesystem>
 
 namespace NeneEngine
 {
+	eastl::vector<std::string> FindAttachableLuaScripts()
+	{
+		eastl::vector<std::string> choices;
+		const auto root = ResolveFromExecutionRoots("assets/scripts");
+		if (!root.empty())
+		{
+			std::error_code error;
+			for (std::filesystem::recursive_directory_iterator
+			         it(root, std::filesystem::directory_options::skip_permission_denied, error),
+			     end;
+			     !error && it != end; it.increment(error))
+			{
+				const auto& path = it->path();
+				if (it.depth() == 0 && (path.filename() == "modules" || path.filename() == "meta"))
+				{
+					it.disable_recursion_pending();
+					continue;
+				}
+				std::error_code entryError;
+				if (!it->is_regular_file(entryError)) continue;
+				auto extension = path.extension().wstring();
+				eastl::transform(extension.begin(), extension.end(), extension.begin(), std::towlower);
+				if (extension == L".lua") choices.push_back(GenericPathToUtf8(path.lexically_relative(root)));
+			}
+		}
+		eastl::sort(choices.begin(), choices.end());
+		return choices;
+	}
+
 	ScriptFieldEditResult ApplyScriptFieldEdit(ECS::World& world, EditorHistory& history, const ScriptEngine& engine,
 	                                           const ScriptFieldEdit& edit)
 	{

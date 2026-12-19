@@ -4,6 +4,7 @@
 
 #include "Scripting/ScriptFieldSchema.h"
 
+#include <EASTL/vector.h>
 #include <cstdint>
 #include <string>
 
@@ -32,6 +33,8 @@ namespace NeneEngine
 		ClearDraft,
 		KeepDraft
 	};
+
+	[[nodiscard]] eastl::vector<std::string> FindAttachableLuaScripts();
 
 	[[nodiscard]] ScriptFieldEditResult ApplyScriptFieldEdit(ECS::World& world, EditorHistory& history,
 	                                                        const ScriptEngine& engine, const ScriptFieldEdit& edit);
