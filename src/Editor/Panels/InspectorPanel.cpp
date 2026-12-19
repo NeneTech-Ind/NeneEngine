@@ -18,8 +18,8 @@
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
-#include "Editor/Commands/ComponentPresenceCommand.h"
 #include "Editor/EditorAssetActions.h"
+#include "Editor/EditorComponentActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/Theme/EditorIcons.h"
@@ -392,11 +392,9 @@ namespace NeneEngine
 		const ECS::Entity entity = context.selection.GetActiveEntity();
 		if (!ImGui::BeginPopupContextItem()) return;
 
-		using Command = ComponentPresenceCommand<Component>;
 		const eastl::string itemLabel = eastl::string(NENE_ICON_CLOSE " Remove ") + label;
 		if (ImGui::MenuItem(itemLabel.c_str(), nullptr, false, context.CanEdit()))
-			m_pendingCommand = eastl::make_unique<Command>(std::string("Remove ") + label, entity,
-			                                               Command::Action::Remove, Component{});
+			m_pendingCommand = MakeRemoveComponentCommand<Component>(entity, label);
 		ImGui::EndPopup();
 	}
 
@@ -406,11 +404,9 @@ namespace NeneEngine
 		const ECS::Entity entity = context.selection.GetActiveEntity();
 		if (context.world.HasComponent<Component>(entity)) return false;
 
-		using Command = ComponentPresenceCommand<Component>;
 		const eastl::string itemLabel = eastl::string(icon) + " " + label;
 		if (ImGui::Selectable(itemLabel.c_str()))
-			m_pendingCommand = eastl::make_unique<Command>(std::string("Add ") + label, entity,
-			                                               Command::Action::Add, Component{});
+			m_pendingCommand = MakeAddComponentCommand<Component>(entity, label);
 		return true;
 	}
 
