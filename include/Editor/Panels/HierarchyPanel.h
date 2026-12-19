@@ -3,15 +3,13 @@
 #pragma once
 
 #include "ECS/Entity.h"
+#include "Editor/HierarchyMotionTracker.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorIcons.h"
 
 #include <EASTL/optional.h>
-#include <EASTL/unordered_map.h>
 #include <EASTL/vector.h>
 #include <cstdint>
-#include <glm/gtc/quaternion.hpp>
-#include <glm/vec3.hpp>
 #include <string>
 
 namespace NeneEngine
@@ -27,14 +25,6 @@ namespace NeneEngine
 		void Draw(EditorContext& context) override;
 
 	  private:
-		struct MotionSample
-		{
-			glm::vec3 position{};
-			glm::quat rotation{};
-			glm::vec3 scale{};
-			double lastChangeTime = 0.0;
-		};
-
 		struct PrefabDraft
 		{
 			ECS::Entity entity;
@@ -55,7 +45,6 @@ namespace NeneEngine
 			ImVec2 start;
 		};
 
-		void UpdateMotionTracking(const EditorContext& context);
 		void DrawMotionDot(const EditorContext& context, ECS::Entity entity) const;
 		void UpdateRevealPath(const EditorContext& context);
 		void DrawEntityTree(EditorContext& context, ECS::Entity entity, int depth);
@@ -80,7 +69,7 @@ namespace NeneEngine
 
 		ECS::Entity m_revealedEntity = ECS::NullEntity;
 		eastl::vector<ECS::Entity> m_revealPath;
-		eastl::unordered_map<uint32_t, MotionSample> m_motionSamples;
+		HierarchyMotionTracker m_motionTracker;
 	};
 
 } // namespace NeneEngine
