@@ -12,6 +12,7 @@
 #include "Editor/EditorHistory.h"
 #include "Editor/GroupTranslation.h"
 #include "Editor/HierarchyMotionTracker.h"
+#include "Editor/HierarchyReparentDrag.h"
 #include "Editor/HierarchyTreeQueries.h"
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/ViewportTransformEdit.h"
@@ -195,6 +196,76 @@ namespace
 		registry.destroy(entity);
 		tracker.Update(registry, true, 5.01);
 		Check(!tracker.IsMoving(entity, 5.01), "A deleted entity must lose its active indicator immediately");
+	}
+
+	void TestHierarchyReparentDragDelivery()
+	{
+		World world;
+		const Entity source = AddEntity(world, "Dragged row");
+		const Entity target = AddEntity(world, "Drop target");
+		const Entity fallbackTarget = AddEntity(world, "Fallback target");
+		constexpr uint64_t sceneGeneration = 2;
+		constexpr float threshold = 5.0f;
+		HierarchyReparentDrag drag;
+
+		drag.BeginFrame(false);
+		drag.Deliver(source, target, sceneGeneration - 1, sceneGeneration);
+		Check(!drag.EndFrame(false), "A payload from another scene must not request reparenting");
+
+		for (const bool deliverFirst : {true, false})
+		{
+			drag.BeginFrame(false);
+			drag.Press(source, {0.0f, 0.0f});
+			if (deliverFirst) drag.Deliver(source, target, sceneGeneration, sceneGeneration);
+			drag.ReleaseOver(fallbackTarget, {6.0f, 0.0f}, threshold);
+			if (!deliverFirst) drag.Deliver(source, target, sceneGeneration, sceneGeneration);
+
+			const auto change = drag.EndFrame(false);
+			Check(change && change->entity == source && change->parent == target,
+			      "A delivered drop must be the sole request regardless of row traversal order");
+
+			drag.BeginFrame(false);
+			Check(!drag.EndFrame(false), "A delivered drop must not be repeated in a later frame");
+		}
+	}
+
+	void TestHierarchyReparentDragRelease()
+	{
+		World world;
+		const Entity source = AddEntity(world, "Pressed row");
+		const Entity target = AddEntity(world, "Release target");
+		constexpr float threshold = 5.0f;
+		HierarchyReparentDrag drag;
+
+		drag.BeginFrame(false);
+		drag.Press(source, {0.0f, 0.0f});
+		drag.ReleaseOver(target, {4.0f, 0.0f}, threshold);
+		Check(!drag.EndFrame(false), "Movement below the drag threshold must not request reparenting");
+
+		drag.BeginFrame(false);
+		drag.Press(source, {0.0f, 0.0f});
+		drag.ReleaseOver(source, {6.0f, 0.0f}, threshold);
+		Check(!drag.EndFrame(false), "Releasing over the pressed row must not request reparenting");
+
+		drag.BeginFrame(false);
+		drag.Press(source, {0.0f, 0.0f});
+		Check(!drag.EndFrame(true), "Pressing a row must not request reparenting");
+		drag.BeginFrame(false);
+		drag.ReleaseOver(target, {3.0f, 4.0f}, threshold);
+		const auto change = drag.EndFrame(false);
+		Check(change && change->entity == source && change->parent == target,
+		      "A release without a payload must use the pressed row at the drag threshold");
+
+		drag.BeginFrame(false);
+		drag.ReleaseOver(target, {6.0f, 0.0f}, threshold);
+		Check(!drag.EndFrame(false), "Releasing the mouse must clear the pressed row");
+
+		drag.BeginFrame(false);
+		drag.Press(source, {0.0f, 0.0f});
+		Check(!drag.EndFrame(true), "Keeping the mouse held must not request reparenting");
+		drag.BeginFrame(true);
+		drag.ReleaseOver(target, {6.0f, 0.0f}, threshold);
+		Check(!drag.EndFrame(false), "Cancelling a drag must discard the pressed row before release");
 	}
 
 	void TestInspectorComponentEdits()
@@ -663,6 +734,8 @@ int main()
 	TestHierarchyRoots();
 	TestHierarchyAncestors();
 	TestHierarchyMotionTracking();
+	TestHierarchyReparentDragDelivery();
+	TestHierarchyReparentDragRelease();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();

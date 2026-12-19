@@ -442,6 +442,7 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/GroupTranslation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyMotionTracker.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyReparentDrag.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyTreeQueries.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/ViewportTransformEdit.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
