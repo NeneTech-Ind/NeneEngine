@@ -221,7 +221,7 @@ namespace NeneEngine
 			}
 		}
 
-		++m_sceneLoadGeneration;
+		m_sceneLoader.Invalidate();
 		m_resourceLoads = nullptr;
 		if (m_uiInput != nullptr)
 		{
@@ -618,48 +618,40 @@ namespace NeneEngine
 		if (!m_resourceLoads) return;
 		const auto path = ChooseSceneFile(false, m_scenePath);
 		if (path.empty()) return;
-		const auto generation = ++m_sceneLoadGeneration;
 		m_context->SetStatus(EditorStatusKind::Muted, "Loading scene...");
 		m_context->isSceneLoading = true;
-		const auto cameras = SceneSerializer::CaptureCameras(m_context->world);
-		const auto fail = [this, generation](const std::string& error)
-		{
-			if (generation != m_sceneLoadGeneration || !m_context) return;
-			m_context->isSceneLoading = false;
-			m_context->SetStatus(EditorStatusKind::Danger, error);
-			NENE_LOG_ERROR("Load scene: {}", error);
-		};
-		if (!m_resourceLoads->Request(
-		        path.generic_string(),
-		        [this, generation, path, cameras]() -> ResourceLoadQueue::Completion
-		        {
-			        auto scene = SceneSerializer::Prepare(SceneSerializer::ReadFromFile(path), cameras);
-			        return [this, generation, path, scene = std::move(scene)]()
-			        {
-				        if (generation != m_sceneLoadGeneration || !m_context) return;
-				        auto apply = [this, generation, path, scene]()
-				        {
-					        if (generation != m_sceneLoadGeneration || !m_context) return;
-					        m_context->isSceneLoading = false;
-					        SceneSerializer::Apply(scene, m_context->world);
-					        ++m_context->sceneGeneration;
-					        m_context->pendingAssets.clear();
-					        m_history.Clear();
-					        m_sceneSnapshot.Clear();
-					        m_context->selection.Clear();
-					        for (auto& entry : m_panels) entry.panel->OnSceneLoaded();
-					        m_scenePath = path;
-					        m_context->SetStatus(EditorStatusKind::Success, "Loaded: " + ToUtf8(path.filename()));
-					        NENE_LOG_INFO("Loaded: {}", ToUtf8(path));
-				        };
-				        if (m_context->mode == EditorMode::Edit)
-					        apply();
-				        else
-					        m_context->pendingAssets.push_back(std::move(apply));
-			        };
-		        },
-		        fail, JobPriority::High))
-			fail("Resource loader is stopping");
+		m_sceneLoader.Request(
+		    *m_resourceLoads, path, m_context->world,
+		    [this, path](EditorSceneLoader::RequestToken token, PreparedScene scene)
+		    {
+			    if (!m_context) return;
+			    auto apply = [this, token, path, scene = std::move(scene)]()
+			    {
+				    if (token.expired() || !m_context) return;
+				    m_context->isSceneLoading = false;
+				    SceneSerializer::Apply(scene, m_context->world);
+				    ++m_context->sceneGeneration;
+				    m_context->pendingAssets.clear();
+				    m_history.Clear();
+				    m_sceneSnapshot.Clear();
+				    m_context->selection.Clear();
+				    for (auto& entry : m_panels) entry.panel->OnSceneLoaded();
+				    m_scenePath = path;
+				    m_context->SetStatus(EditorStatusKind::Success, "Loaded: " + ToUtf8(path.filename()));
+				    NENE_LOG_INFO("Loaded: {}", ToUtf8(path));
+			    };
+			    if (m_context->mode == EditorMode::Edit)
+				    apply();
+			    else
+				    m_context->pendingAssets.push_back(std::move(apply));
+		    },
+		    [this](const std::string& error)
+		    {
+			    if (!m_context) return;
+			    m_context->isSceneLoading = false;
+			    m_context->SetStatus(EditorStatusKind::Danger, error);
+			    NENE_LOG_ERROR("Load scene: {}", error);
+		    });
 	}
 
 	void EditorLayer::ReloadScripts()

@@ -6,6 +6,7 @@
 #include "Editor/EditorAboutWindow.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorSceneLoader.h"
 #include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorUnsavedSceneFlow.h"
 #include "Editor/IEditorPanel.h"
@@ -133,7 +134,7 @@ namespace NeneEngine
 		eastl::vector<PanelEntry> m_panels;
 		std::filesystem::path m_scenePath;
 		ResourceLoadQueue* m_resourceLoads = nullptr;
-		uint64_t m_sceneLoadGeneration = 0;
+		EditorSceneLoader m_sceneLoader;
 		eastl::unique_ptr<EditorDockLayout> m_dockLayout;
 		bool m_showLeftDock = true;
 		bool m_showRightDock = true;
