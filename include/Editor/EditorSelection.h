@@ -13,6 +13,7 @@ namespace NeneEngine
 	{
 	public:
 		void Select(ECS::Entity entity);
+		[[nodiscard]] bool SelectRange(const eastl::vector<ECS::Entity>& rows, ECS::Entity anchor, ECS::Entity target);
 		void Add(ECS::Entity entity);
 		void Remove(ECS::Entity entity);
 		void Toggle(ECS::Entity entity);
