@@ -10,6 +10,7 @@
 #include "Editor/EditorContext.h"
 #include "Editor/EditorEntityActions.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorPanelState.h"
 #include "Editor/EditorSceneActions.h"
 #include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorUnsavedSceneFlow.h"
@@ -427,6 +428,119 @@ namespace
 		      "A write error must preserve the previous saved position");
 		std::filesystem::remove(path);
 		std::filesystem::remove(directory);
+	}
+
+	class TestEditorPanel final : public IEditorPanel
+	{
+	  public:
+		explicit TestEditorPanel(EditorDockSlot slot) : m_slot(slot) {}
+
+		[[nodiscard]] const char* GetName() const override { return "Test Panel"; }
+		[[nodiscard]] const char* GetIcon() const override { return "*"; }
+		[[nodiscard]] EditorDockSlot GetDefaultDockSlot() const override { return m_slot; }
+		void Draw(EditorContext&) override {}
+
+	  private:
+		EditorDockSlot m_slot;
+	};
+
+	void TestEditorPanelVisibilityAndFocus()
+	{
+		EditorPanelState panels;
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Left));
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Left), false);
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Right));
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Center));
+		auto entries = panels.Entries();
+		auto& left = entries[0];
+		auto& peer = entries[1];
+		auto& right = entries[2];
+		auto& viewport = entries[3];
+
+		Check(panels.IsVisible(left) && !panels.IsVisible(peer) && panels.IsVisible(right),
+		      "Panel visibility must start from each panel's default open state");
+		panels.SetSidebarVisible(EditorDockSlot::Left, false);
+		Check(left.isOpen && !panels.IsVisible(left) && !panels.IsVisible(peer) && panels.IsVisible(right) &&
+		          panels.IsVisible(viewport),
+		      "Hiding the left sidebar must hide only its panels without closing them");
+		left.SetFocusRequested(true);
+		panels.SetSidebarVisible(EditorDockSlot::Left, true);
+		Check(panels.IsVisible(left) && left.ConsumeFocusRequest() && !left.ConsumeFocusRequest(),
+		      "Showing the sidebar again must allow the remembered tab to consume focus once");
+
+		panels.SetSidebarVisible(EditorDockSlot::Left, false);
+		left.SetFocusRequested(true);
+		right.SetFocusRequested(true);
+		panels.TogglePanel(peer);
+		Check(panels.IsSidebarVisible(EditorDockSlot::Left) && panels.IsVisible(peer) && panels.IsVisible(left),
+		      "Opening a panel in a hidden sidebar must show the sidebar and preserve its other open panels");
+		Check(!left.ConsumeFocusRequest() && peer.ConsumeFocusRequest() && !peer.ConsumeFocusRequest() &&
+		          right.ConsumeFocusRequest(),
+		      "The reopened panel must take focus once, replacing only requests in its own sidebar");
+
+		panels.TogglePanel(peer);
+		Check(!peer.isOpen && !panels.IsVisible(peer) && panels.IsVisible(left) && !peer.ConsumeFocusRequest(),
+		      "Toggling an open panel must close it without hiding its sidebar or requesting focus");
+		panels.SetSidebarVisible(EditorDockSlot::Right, false);
+		Check(!panels.IsVisible(right) && panels.IsVisible(left) && panels.IsVisible(viewport),
+		      "Hiding the right sidebar must leave the left sidebar and viewport visible");
+	}
+
+	void TestEditorPanelPendingEditCommit()
+	{
+		EditorPanelState panels;
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Right));
+		auto& inspector = panels.Entries().front();
+
+		Check(!inspector.UpdateDrawn(false), "A panel that has never been drawn must not request an edit commit");
+		Check(!inspector.UpdateDrawn(true) && !inspector.UpdateDrawn(true),
+		      "A panel that stays visible must not request an edit commit");
+		panels.SetSidebarVisible(EditorDockSlot::Right, false);
+		Check(!panels.IsVisible(inspector) && inspector.UpdateDrawn(false) && !inspector.UpdateDrawn(false),
+		      "Hiding a drawn panel must request an edit commit once");
+
+		panels.SetSidebarVisible(EditorDockSlot::Right, true);
+		Check(panels.IsVisible(inspector) && !inspector.UpdateDrawn(true) && inspector.UpdateDrawn(false) &&
+		          !inspector.UpdateDrawn(false),
+		      "Collapsing a reopened panel must request a new edit commit once");
+
+		inspector.isOpen = false;
+		Check(inspector.UpdateDrawn(true) && !inspector.UpdateDrawn(false),
+		      "Closing a panel on the frame it draws must request an edit commit once");
+	}
+
+	void TestEditorPanelPlayFocusAndReset()
+	{
+		EditorPanelState panels;
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Right));
+		panels.Add(eastl::make_unique<TestEditorPanel>(EditorDockSlot::Bottom), false);
+		auto entries = panels.Entries();
+		auto& inspector = entries[0];
+		auto& console = entries[1];
+		Check(!panels.IsPlayViewportFocused() && !panels.IsPlayConsoleVisible(),
+		      "The focused Play layout and its console must start closed");
+
+		panels.SetPlayViewportFocused(true);
+		panels.SetPlayConsoleVisible(true);
+		Check(!console.isOpen, "Showing the focused Play console must not open the workspace console");
+		panels.SetPlayConsoleVisible(false);
+		Check(panels.IsPlayViewportFocused() && !panels.IsPlayConsoleVisible(),
+		      "Closing the focused Play console must preserve viewport focus mode");
+
+		console.OpenAndFocus();
+		Check(panels.IsVisible(console) && console.ConsumeFocusRequest() && !console.ConsumeFocusRequest(),
+		      "Opening the workspace console must request focus exactly once");
+		panels.SetSidebarVisible(EditorDockSlot::Right, false);
+		panels.SetPlayConsoleVisible(true);
+		panels.ResetPlayFocus();
+		Check(!panels.IsPlayViewportFocused() && !panels.IsPlayConsoleVisible() && !panels.IsVisible(inspector) &&
+		          panels.IsVisible(console),
+		      "Leaving focused Play mode must preserve the workspace layout");
+
+		console.SetFocusRequested(true);
+		panels.ResetWorkspace();
+		Check(panels.IsVisible(inspector) && !panels.IsVisible(console) && !console.ConsumeFocusRequest(),
+		      "Resetting the workspace must restore default visibility and discard pending focus requests");
 	}
 
 	void TestInspectorComponentEdits()
@@ -999,6 +1113,9 @@ int main()
 	TestUnsavedSceneFlowDiscardAndCancel();
 	TestApplyEditorScene();
 	TestSaveEditorScene();
+	TestEditorPanelVisibilityAndFocus();
+	TestEditorPanelPendingEditCommit();
+	TestEditorPanelPlayFocusAndReset();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestInspectorMaterialTintUndo();
