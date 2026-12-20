@@ -166,19 +166,15 @@ namespace NeneEngine
 		LoadMascots();
 		m_aboutWindow.Initialize(*m_imguiBackend);
 
-		m_panels.push_back({eastl::make_unique<HierarchyPanel>()});
-		m_panels.push_back({eastl::make_unique<InspectorPanel>(scriptEngine)});
-		m_panels.push_back({eastl::make_unique<AssetBrowserPanel>()});
-		m_panels.push_back({eastl::make_unique<ConsolePanel>(scriptEngine), false});
-		m_panels.push_back({eastl::make_unique<AnimationPanel>(), false});
-		m_panels.push_back({eastl::make_unique<StatisticsPanel>(), false});
-		m_panels.push_back({eastl::make_unique<ViewportPanel>()});
+		m_panelState.Add(eastl::make_unique<HierarchyPanel>());
+		m_panelState.Add(eastl::make_unique<InspectorPanel>(scriptEngine));
+		m_panelState.Add(eastl::make_unique<AssetBrowserPanel>());
+		m_panelState.Add(eastl::make_unique<ConsolePanel>(scriptEngine), false);
+		m_panelState.Add(eastl::make_unique<AnimationPanel>(), false);
+		m_panelState.Add(eastl::make_unique<StatisticsPanel>(), false);
+		m_panelState.Add(eastl::make_unique<ViewportPanel>());
 
-		for (auto& entry : m_panels)
-			entry.windowTitle =
-			    eastl::string(entry.panel->GetIcon()) + " " + entry.panel->GetTitle() + "###" + entry.panel->GetName();
-
-		NENE_LOG_INFO("Editor initialized with {} panels", m_panels.size());
+		NENE_LOG_INFO("Editor initialized with {} panels", m_panelState.Entries().size());
 	}
 
 	void EditorLayer::Shutdown()
@@ -215,13 +211,9 @@ namespace NeneEngine
 		SetWindow(nullptr);
 		ReleaseMascots();
 		if (m_imguiBackend != nullptr) m_aboutWindow.Shutdown(*m_imguiBackend);
-		m_panels.clear();
+		m_panelState.Clear();
 		m_scenePath.clear();
 		m_dockLayout->Clear();
-		m_showLeftDock = true;
-		m_showRightDock = true;
-		m_focusPlayViewport = false;
-		m_showPlayConsole = false;
 		m_exitRequested = false;
 		m_unsavedSceneFlow = {};
 		m_history.Clear();
@@ -303,7 +295,7 @@ namespace NeneEngine
 	auto EditorLayer::CollectDockPanels() const
 	{
 		eastl::fixed_vector<EditorDockLayout::Panel, 8> panels;
-		for (const auto& entry : m_panels)
+		for (const auto& entry : m_panelState.Entries())
 			panels.push_back({entry.windowTitle.c_str(), entry.panel->GetDefaultDockSlot(), entry.isOpen});
 		return panels;
 	}
@@ -324,7 +316,7 @@ namespace NeneEngine
 		DrawMainMenuBar();
 		DrawStatusBar();
 		const auto panels = CollectDockPanels();
-		m_dockLayout->Draw({panels.data(), panels.size()}, m_focusPlayViewport,
+		m_dockLayout->Draw({panels.data(), panels.size()}, m_panelState.IsPlayViewportFocused(),
 		                   m_themeService.GetColors().backgroundSunken);
 		DrawPanels();
 		m_aboutWindow.Draw(*m_context);
@@ -382,16 +374,18 @@ namespace NeneEngine
 		{
 			if (m_context->mode == EditorMode::Play)
 			{
-				ImGui::MenuItem("Focus Viewport", nullptr, &m_focusPlayViewport);
+				const bool focused = m_panelState.IsPlayViewportFocused();
+				if (ImGui::MenuItem("Focus Viewport", nullptr, focused)) m_panelState.SetPlayViewportFocused(!focused);
 				ImGui::Separator();
 			}
-			if (m_focusPlayViewport)
+			if (m_panelState.IsPlayViewportFocused())
 			{
-				if (ImGui::MenuItem(NENE_ICON_FILE_CODE " Console", nullptr, m_showPlayConsole))
+				const bool consoleVisible = m_panelState.IsPlayConsoleVisible();
+				if (ImGui::MenuItem(NENE_ICON_FILE_CODE " Console", nullptr, consoleVisible))
 				{
-					if (m_showPlayConsole)
+					if (consoleVisible)
 					{
-						m_showPlayConsole = false;
+						m_panelState.SetPlayConsoleVisible(false);
 						ImGui::SetWindowFocus(kFocusedViewportName);
 					}
 					else OpenConsole();
@@ -400,15 +394,9 @@ namespace NeneEngine
 			else DrawWorkspacePanelMenu();
 			ImGui::Separator();
 			DrawThemeMenu();
-			if (!m_focusPlayViewport && ImGui::MenuItem(NENE_ICON_LAYOUT " Reset Layout"))
+			if (!m_panelState.IsPlayViewportFocused() && ImGui::MenuItem(NENE_ICON_LAYOUT " Reset Layout"))
 			{
-				m_showLeftDock = true;
-				m_showRightDock = true;
-				for (auto& entry : m_panels)
-				{
-					entry.isOpen = entry.isOpenByDefault;
-					entry.focusRequested = false;
-				}
+				m_panelState.ResetWorkspace();
 				const auto panels = CollectDockPanels();
 				m_dockLayout->Reset({panels.data(), panels.size()});
 			}
@@ -430,32 +418,30 @@ namespace NeneEngine
 
 	void EditorLayer::DrawWorkspacePanelMenu()
 	{
-		if (ImGui::MenuItem("Left Sidebar", nullptr, &m_showLeftDock) && !m_showLeftDock)
+		const bool leftVisible = m_panelState.IsSidebarVisible(EditorDockSlot::Left);
+		if (ImGui::MenuItem("Left Sidebar", nullptr, leftVisible))
 		{
-			for (auto& entry : m_panels)
+			m_panelState.SetSidebarVisible(EditorDockSlot::Left, !leftVisible);
+			if (leftVisible)
 			{
-				if (!entry.isOpen || entry.panel->GetDefaultDockSlot() != EditorDockSlot::Left) continue;
-				entry.focusRequested = EditorDockLayout::IsVisibleTab(entry.windowTitle.c_str());
+				for (auto& entry : m_panelState.Entries())
+				{
+					if (!entry.isOpen || entry.panel->GetDefaultDockSlot() != EditorDockSlot::Left) continue;
+					entry.SetFocusRequested(EditorDockLayout::IsVisibleTab(entry.windowTitle.c_str()));
+				}
 			}
 		}
-		if (ImGui::MenuItem("Right Sidebar", nullptr, &m_showRightDock) && !m_showRightDock) CommitPendingEdits();
-		ImGui::Separator();
-		for (auto& entry : m_panels)
+		const bool rightVisible = m_panelState.IsSidebarVisible(EditorDockSlot::Right);
+		if (ImGui::MenuItem("Right Sidebar", nullptr, rightVisible))
 		{
-			const auto slot = entry.panel->GetDefaultDockSlot();
-			bool* sideVisible = GetSideDockVisibility(slot);
-			const bool visible = entry.isOpen && (sideVisible == nullptr || *sideVisible);
-			if (!ImGui::MenuItem(entry.windowTitle.c_str(), nullptr, visible)) continue;
-
-			entry.isOpen = !visible;
-			if (!entry.isOpen) continue;
-			if (sideVisible != nullptr && !*sideVisible)
-			{
-				*sideVisible = true;
-				for (auto& peer : m_panels)
-					if (peer.panel->GetDefaultDockSlot() == slot) peer.focusRequested = false;
-			}
-			entry.focusRequested = true;
+			m_panelState.SetSidebarVisible(EditorDockSlot::Right, !rightVisible);
+			if (rightVisible) CommitPendingEdits();
+		}
+		ImGui::Separator();
+		for (auto& entry : m_panelState.Entries())
+		{
+			if (ImGui::MenuItem(entry.windowTitle.c_str(), nullptr, m_panelState.IsVisible(entry)))
+				m_panelState.TogglePanel(entry);
 		}
 	}
 
@@ -599,7 +585,7 @@ namespace NeneEngine
 				    if (token.expired() || !m_context) return;
 				    m_context->isSceneLoading = false;
 				    ApplyEditorScene(scene, *m_context, m_sceneSnapshot);
-				    for (auto& entry : m_panels) entry.panel->OnSceneLoaded();
+				    for (auto& entry : m_panelState.Entries()) entry.panel->OnSceneLoaded();
 				    m_scenePath = path;
 				    m_context->SetStatus(EditorStatusKind::Success, "Loaded: " + ToUtf8(path.filename()));
 				    NENE_LOG_INFO("Loaded: {}", ToUtf8(path));
@@ -739,19 +725,19 @@ namespace NeneEngine
 
 	void EditorLayer::OpenConsole()
 	{
-		if (m_focusPlayViewport)
+		if (m_panelState.IsPlayViewportFocused())
 		{
-			m_showPlayConsole = true;
+			m_panelState.SetPlayConsoleVisible(true);
 			ImGui::SetWindowFocus(kFocusedConsoleName);
 			return;
 		}
 
-		const auto console = eastl::find_if(m_panels.begin(), m_panels.end(), [](const PanelEntry& entry)
-		                                  { return dynamic_cast<const ConsolePanel*>(entry.panel.get()) != nullptr; });
-		if (console == m_panels.end()) return;
-
-		console->isOpen = true;
-		console->focusRequested = true;
+		for (auto& entry : m_panelState.Entries())
+		{
+			if (dynamic_cast<const ConsolePanel*>(entry.panel.get()) == nullptr) continue;
+			entry.OpenAndFocus();
+			return;
+		}
 	}
 
 	void EditorLayer::ShowAssetInBrowser(const std::string& path)
@@ -763,14 +749,13 @@ namespace NeneEngine
 			return;
 		}
 
-		for (auto& entry : m_panels)
+		for (auto& entry : m_panelState.Entries())
 		{
 			if (auto* browser = dynamic_cast<AssetBrowserPanel*>(entry.panel.get()))
 			{
 				browser->RevealAsset(path);
-				entry.isOpen = true;
-				m_showLeftDock = true;
-				entry.focusRequested = true;
+				m_panelState.SetSidebarVisible(EditorDockSlot::Left, true);
+				entry.OpenAndFocus();
 				return;
 			}
 		}
@@ -806,14 +791,15 @@ namespace NeneEngine
 
 		if (isPlaying)
 		{
-			const char* focusLabel = m_focusPlayViewport ? "Restore Layout###PlayViewportFocus"
+			const bool focused = m_panelState.IsPlayViewportFocused();
+			const char* focusLabel = focused ? "Restore Layout###PlayViewportFocus"
 			                                            : "Focus Viewport###PlayViewportFocus";
 			const float focusWidth = ImGui::CalcTextSize(focusLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
 			const float focusX = centeredButtonX - focusWidth - style.ItemSpacing.x;
 			if (focusX >= ImGui::GetCursorPosX())
 			{
 				ImGui::SetCursorPosX(focusX);
-				if (PillButton(focusLabel)) m_focusPlayViewport = !m_focusPlayViewport;
+				if (PillButton(focusLabel)) m_panelState.SetPlayViewportFocused(!focused);
 				AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 				ImGui::SameLine();
 			}
@@ -994,8 +980,7 @@ namespace NeneEngine
 		else
 		{
 			EndEditorPlay(*m_context, m_sceneSnapshot, *m_runtimeLevelLoader);
-			m_focusPlayViewport = false;
-			m_showPlayConsole = false;
+			m_panelState.ResetPlayFocus();
 		}
 
 		m_context->mode = mode;
@@ -1006,7 +991,7 @@ namespace NeneEngine
 
 	void EditorLayer::CommitPendingEdits()
 	{
-		for (auto& entry : m_panels) entry.panel->CommitPendingEdits(*m_context);
+		for (auto& entry : m_panelState.Entries()) entry.panel->CommitPendingEdits(*m_context);
 	}
 
 	void EditorLayer::HandleShortcuts()
@@ -1043,39 +1028,29 @@ namespace NeneEngine
 			m_history.Redo(m_context->world);
 	}
 
-	bool* EditorLayer::GetSideDockVisibility(EditorDockSlot slot)
-	{
-		if (slot == EditorDockSlot::Left) return &m_showLeftDock;
-		if (slot == EditorDockSlot::Right) return &m_showRightDock;
-		return nullptr;
-	}
-
 	void EditorLayer::DrawPanels()
 	{
 		m_context->selection.RemoveInvalid(m_context->world.GetRegistry());
-		for (auto& entry : m_panels) entry.panel->Update(*m_context);
-		if (m_focusPlayViewport)
+		for (auto& entry : m_panelState.Entries()) entry.panel->Update(*m_context);
+		if (m_panelState.IsPlayViewportFocused())
 		{
 			DrawFocusedPlayPanels();
 			return;
 		}
 
 		const char* requestedFocus = nullptr;
-		for (auto& entry : m_panels)
+		for (auto& entry : m_panelState.Entries())
 		{
-			const bool* sideVisible = GetSideDockVisibility(entry.panel->GetDefaultDockSlot());
-			if (!entry.isOpen || (sideVisible != nullptr && !*sideVisible))
+			if (!m_panelState.IsVisible(entry))
 			{
-				if (entry.wasDrawn) entry.panel->CommitPendingEdits(*m_context);
-				entry.wasDrawn = false;
+				if (entry.UpdateDrawn(false)) entry.panel->CommitPendingEdits(*m_context);
 				continue;
 			}
-			if (entry.focusRequested)
+			if (entry.ConsumeFocusRequest())
 			{
 				ImGui::SetNextWindowCollapsed(false);
 				ImGui::SetNextWindowFocus();
 				requestedFocus = entry.windowTitle.c_str();
-				entry.focusRequested = false;
 			}
 
 			const bool draw = ImGui::Begin(entry.windowTitle.c_str(), &entry.isOpen, entry.panel->GetWindowFlags());
@@ -1086,9 +1061,7 @@ namespace NeneEngine
 				                                   m_themeService.GetDpiScale());
 			}
 			ImGui::End();
-			if ((!draw || !entry.isOpen) && (draw || entry.wasDrawn))
-				entry.panel->CommitPendingEdits(*m_context);
-			entry.wasDrawn = draw && entry.isOpen;
+			if (entry.UpdateDrawn(draw)) entry.panel->CommitPendingEdits(*m_context);
 		}
 
 		// A later tab can take focus as it reappears. Apply the explicit request after all panels are submitted.
@@ -1101,10 +1074,11 @@ namespace NeneEngine
 		const float gap = ImGui::GetStyle().DockingSeparatorSize;
 		const ImVec2 size = EditorDockLayout::ComputeSize();
 		const ImVec2 pos(viewport->WorkPos.x + gap, viewport->WorkPos.y + gap);
-		const float consoleHeight = m_showPlayConsole ? size.y * kFocusedConsoleHeightRatio : 0.0f;
-		const float viewportHeight = (eastl::max)(1.0f, size.y - consoleHeight - (m_showPlayConsole ? gap : 0.0f));
+		const bool consoleVisible = m_panelState.IsPlayConsoleVisible();
+		const float consoleHeight = consoleVisible ? size.y * kFocusedConsoleHeightRatio : 0.0f;
+		const float viewportHeight = (eastl::max)(1.0f, size.y - consoleHeight - (consoleVisible ? gap : 0.0f));
 
-		for (auto& entry : m_panels)
+		for (auto& entry : m_panelState.Entries())
 		{
 			if (auto* scene = dynamic_cast<ViewportPanel*>(entry.panel.get()))
 			{
@@ -1115,14 +1089,18 @@ namespace NeneEngine
 				if (ImGui::Begin(kFocusedViewportName, nullptr, flags)) scene->DrawPlayPreview(*m_context);
 				ImGui::End();
 			}
-			else if (auto* console = dynamic_cast<ConsolePanel*>(entry.panel.get()); console && m_showPlayConsole)
+			else if (auto* console = dynamic_cast<ConsolePanel*>(entry.panel.get());
+			         console && m_panelState.IsPlayConsoleVisible())
 			{
 				ImGui::SetNextWindowViewport(viewport->ID);
 				ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + viewportHeight + gap));
 				ImGui::SetNextWindowSize(ImVec2(size.x, consoleHeight));
-				if (ImGui::Begin(kFocusedConsoleName, &m_showPlayConsole, kFocusedPanelFlags)) console->Draw(*m_context);
+				bool open = true;
+				const bool draw = ImGui::Begin(kFocusedConsoleName, &open, kFocusedPanelFlags);
+				m_panelState.SetPlayConsoleVisible(open);
+				if (draw) console->Draw(*m_context);
 				ImGui::End();
-				if (!m_showPlayConsole) ImGui::SetWindowFocus(kFocusedViewportName);
+				if (!m_panelState.IsPlayConsoleVisible()) ImGui::SetWindowFocus(kFocusedViewportName);
 			}
 		}
 	}

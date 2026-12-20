@@ -447,6 +447,7 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/ReparentEntityCommand.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorEntityActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorPanelState.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
