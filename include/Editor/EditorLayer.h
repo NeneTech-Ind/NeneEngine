@@ -67,7 +67,6 @@ namespace NeneEngine
 		void HandleShortcuts();
 		void CommitPendingEdits();
 		void DrawMainMenuBar();
-		void DrawWorkspacePanelMenu();
 		void ReloadScripts();
 		void DrawStatusBar();
 		void ShowAssetInBrowser(const std::string& path);
@@ -77,10 +76,7 @@ namespace NeneEngine
 		void RunSceneAction(SceneAction action);
 		void DrawSaveChangesDialog();
 		void LoadScene();
-		void DrawHistoryMenuItems();
-		void DrawThemeMenu();
 		void SetTheme(EditorThemeVariant variant);
-		void DrawPlayControls();
 		void TogglePlayMode();
 		void SetMode(EditorMode mode);
 		[[nodiscard]] auto CollectDockPanels() const;

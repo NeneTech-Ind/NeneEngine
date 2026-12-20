@@ -3,7 +3,9 @@
 #include "Editor/EditorLayer.h"
 
 #include "EditorDockLayout.h"
+#include "EditorMainMenu.h"
 #include "EditorSceneFileDialog.h"
+#include "EditorStatusBar.h"
 #include "EditorTitleBar.h"
 
 #include "Core/NeneLogger.h"
@@ -34,7 +36,6 @@
 #include <EASTL/optional.h>
 #include <Windows.h>
 
-#include <EASTL/string.h>
 #include <ImGuizmo.h>
 #include <chrono>
 #include <exception>
@@ -51,29 +52,12 @@ namespace NeneEngine
 		                                                ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
 		                                                ImGuiWindowFlags_NoSavedSettings;
 		constexpr float kFocusedConsoleHeightRatio = 0.35f;
-		constexpr const char* kPlayLabel = NENE_ICON_PLAY " Play###PlayStop";
-		constexpr const char* kStopLabel = NENE_ICON_STOP " Stop###PlayStop";
-		constexpr const char* kCancelPlayLabel = NENE_ICON_STOP " Cancel Play###PlayStop";
-		constexpr const char* kPauseLabel = "Pause###PauseResume";
-		constexpr const char* kResumeLabel = "Resume###PauseResume";
-		constexpr float kStopButtonHoveredTint = 0.25f;
 		constexpr const char* kMascotFiles[] = {"mascot_sleep_256.png", "mascot_search_256.png", "mascot_happy_256.png",
 		                                        "mascot_scared_256.png"};
 		static_assert(std::size(kMascotFiles) == static_cast<size_t>(EditorMascotPose::Count));
 
-		constexpr const char* kStatusBarName = "##EditorStatusBar";
-		constexpr ImGuiWindowFlags kStatusBarFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-		                                             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNavFocus;
-		constexpr double kStatusHoldSeconds = 5.0;
-		constexpr float kStatusBarBorderSize = 1.0f;
 		constexpr const char* kSaveChangesDialog = "Save changes?";
 		constexpr float kSaveChangesTextWidth = 320.0f;
-
-		ImVec4 Mix(const ImVec4& from, const ImVec4& to, float amount)
-		{
-			return ImVec4(from.x + (to.x - from.x) * amount, from.y + (to.y - from.y) * amount,
-			              from.z + (to.z - from.z) * amount, from.w + (to.w - from.w) * amount);
-		}
 
 		std::string ToUtf8(const std::filesystem::path& path)
 		{
@@ -318,127 +302,32 @@ namespace NeneEngine
 
 	void EditorLayer::DrawMainMenuBar()
 	{
-		const EditorThemeColorsConfig& colors = m_themeService.GetColors();
-		if (!ImGui::BeginMainMenuBar()) return;
-
-		const ImVec2 min = ImGui::GetWindowPos();
-		m_titleBar->SetFrameBounds(min, ImVec2(min.x + ImGui::GetWindowWidth(), min.y + ImGui::GetWindowHeight()));
-		if (m_window != nullptr && !m_window->IsWindowMaximized())
-			m_titleBar->DrawTopBorder(colors, m_themeService.GetDpiScale());
-
-		const ImVec4& logoColor =
-		    m_context->mode == EditorMode::Play ? colors.accentPlay : ImGui::GetStyleColorVec4(ImGuiCol_Button);
-		ImGui::PushStyleColor(ImGuiCol_Text, logoColor);
-		ImGui::TextUnformatted(NENE_ICON_LOGO);
-		ImGui::PopStyleColor();
-		ImGui::TextUnformatted(kProductName);
-
-		const float menusStartX = ImGui::GetCursorScreenPos().x;
-		if (ImGui::BeginMenu("File"))
-		{
-			const bool canEdit = m_context->CanEdit();
-			if (ImGui::MenuItem(NENE_ICON_SAVE " Save Scene", "Ctrl+S", false, canEdit)) SaveScene(false);
-			if (ImGui::MenuItem(NENE_ICON_SAVE " Save Scene As...", "Ctrl+Shift+S", false, canEdit)) SaveScene(true);
-			if (ImGui::MenuItem(NENE_ICON_FOLDER_OPEN " Load Scene...", "Ctrl+O", false, canEdit))
-				RequestSceneAction(SceneAction::Load);
-			ImGui::Separator();
-			if (ImGui::MenuItem(NENE_ICON_EXIT " Exit")) RequestSceneAction(SceneAction::Exit);
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("Edit"))
-		{
-			DrawHistoryMenuItems();
-			ImGui::Separator();
-			if (ImGui::MenuItem(NENE_ICON_REFRESH " Reload Scripts", nullptr, false, !m_context->isSceneLoading))
-				ReloadScripts();
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("View"))
-		{
-			if (m_context->mode == EditorMode::Play)
-			{
-				const bool focused = m_panelState.IsPlayViewportFocused();
-				if (ImGui::MenuItem("Focus Viewport", nullptr, focused)) m_panelState.SetPlayViewportFocused(!focused);
-				ImGui::Separator();
-			}
-			if (m_panelState.IsPlayViewportFocused())
-			{
-				const bool consoleVisible = m_panelState.IsPlayConsoleVisible();
-				if (ImGui::MenuItem(NENE_ICON_FILE_CODE " Console", nullptr, consoleVisible))
-				{
-					if (consoleVisible)
-					{
-						m_panelState.SetPlayConsoleVisible(false);
-						ImGui::SetWindowFocus(kFocusedViewportName);
-					}
-					else OpenConsole();
-				}
-			}
-			else DrawWorkspacePanelMenu();
-			ImGui::Separator();
-			DrawThemeMenu();
-			if (!m_panelState.IsPlayViewportFocused() && ImGui::MenuItem(NENE_ICON_LAYOUT " Reset Layout"))
-			{
-				m_panelState.ResetWorkspace();
-				const auto panels = CollectDockPanels();
-				m_dockLayout->Reset({panels.data(), panels.size()});
-			}
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("Help"))
-		{
-			if (ImGui::MenuItem(NENE_ICON_LOGO " About NeneEngine")) m_aboutWindow.Open();
-			ImGui::EndMenu();
-		}
-		m_titleBar->AddMenuRange(menusStartX, ImGui::GetCursorScreenPos().x);
-
-		DrawPlayControls();
-		if (m_window != nullptr) m_titleBar->DrawWindowButtons(*m_window, colors, m_themeService.GetDpiScale());
-		ImGui::EndMainMenuBar();
-	}
-
-	void EditorLayer::DrawWorkspacePanelMenu()
-	{
-		const bool leftVisible = m_panelState.IsSidebarVisible(EditorDockSlot::Left);
-		if (ImGui::MenuItem("Left Sidebar", nullptr, leftVisible))
-		{
-			m_panelState.SetSidebarVisible(EditorDockSlot::Left, !leftVisible);
-			if (leftVisible)
-			{
-				for (auto& entry : m_panelState.Entries())
-				{
-					if (!entry.isOpen || entry.panel->GetDefaultDockSlot() != EditorDockSlot::Left) continue;
-					entry.SetFocusRequested(EditorDockLayout::IsVisibleTab(entry.windowTitle.c_str()));
-				}
-			}
-		}
-		const bool rightVisible = m_panelState.IsSidebarVisible(EditorDockSlot::Right);
-		if (ImGui::MenuItem("Right Sidebar", nullptr, rightVisible))
-		{
-			m_panelState.SetSidebarVisible(EditorDockSlot::Right, !rightVisible);
-			if (rightVisible) CommitPendingEdits();
-		}
-		ImGui::Separator();
-		for (auto& entry : m_panelState.Entries())
-		{
-			if (ImGui::MenuItem(entry.windowTitle.c_str(), nullptr, m_panelState.IsVisible(entry)))
-				m_panelState.TogglePanel(entry);
-		}
-	}
-
-	void EditorLayer::DrawThemeMenu()
-	{
-		if (!ImGui::BeginMenu("Theme")) return;
-
-		const EditorThemeVariant current = m_themeService.GetVariant();
-		if (ImGui::MenuItem(NENE_ICON_MOON " Evening", nullptr, current == EditorThemeVariant::Evening))
-			SetTheme(EditorThemeVariant::Evening);
-		if (ImGui::MenuItem(NENE_ICON_SUN " Day", nullptr, current == EditorThemeVariant::Day))
-			SetTheme(EditorThemeVariant::Day);
-		ImGui::EndMenu();
+		const EditorMainMenuContext menu{*m_context, m_panelState, m_themeService, *m_titleBar, m_window,
+		                                 *m_gameStateMachine, m_scriptReloadFlow};
+		const EditorMainMenuActions actions{
+		    .saveScene = [this](bool saveAs) { SaveScene(saveAs); },
+		    .requestSceneAction = [this](SceneAction action) { RequestSceneAction(action); },
+		    .reloadScripts = [this] { ReloadScripts(); },
+		    .commitPendingEdits = [this] { CommitPendingEdits(); },
+		    .togglePlayConsole = [this]
+		    {
+			    if (m_panelState.IsPlayConsoleVisible())
+			    {
+				    m_panelState.SetPlayConsoleVisible(false);
+				    ImGui::SetWindowFocus(kFocusedViewportName);
+			    }
+			    else OpenConsole();
+		    },
+		    .setTheme = [this](EditorThemeVariant variant) { SetTheme(variant); },
+		    .resetLayout = [this]
+		    {
+			    m_panelState.ResetWorkspace();
+			    const auto panels = CollectDockPanels();
+			    m_dockLayout->Reset({panels.data(), panels.size()});
+		    },
+		    .openAbout = [this] { m_aboutWindow.Open(); },
+		    .togglePlayMode = [this] { TogglePlayMode(); }};
+		DrawEditorMainMenu(menu, actions);
 	}
 
 	void EditorLayer::SetTheme(EditorThemeVariant variant)
@@ -596,115 +485,23 @@ namespace NeneEngine
 
 	void EditorLayer::DrawStatusBar()
 	{
-		const EditorThemeColorsConfig& colors = m_themeService.GetColors();
 		const double now = ImGui::GetTime();
-		EditorStatus& editorStatus = m_context->status;
-		if (editorStatus.kind == EditorStatusKind::Success && now - editorStatus.time > kStatusHoldSeconds)
-			editorStatus = {};
-
 		const EditorStatus& scriptStatus = m_scriptReloadFlow.UpdateStatus(*m_scriptEngine, now);
-		const bool hasScriptErrors = scriptStatus.kind == EditorStatusKind::Danger;
-		const bool scriptStatusVisible =
-		    hasScriptErrors || (scriptStatus.kind == EditorStatusKind::Success &&
-		                        now - scriptStatus.time <= kStatusHoldSeconds);
-		const bool editorStatusHasPriority = editorStatus.kind == EditorStatusKind::Danger ||
-		                                     (!editorStatus.message.empty() && editorStatus.time > scriptStatus.time);
-		const EditorStatus& status = scriptStatusVisible && !editorStatusHasPriority ? scriptStatus : editorStatus;
-
-		std::string label = status.message.empty() ? "Ready" : status.message;
-		if (status.kind == EditorStatusKind::Danger) label = std::string(NENE_ICON_ERROR) + " " + label;
-		if (status.kind == EditorStatusKind::Success) label = std::string(NENE_ICON_SUCCESS) + " " + label;
-
-		const bool isPlaying = m_context->mode == EditorMode::Play;
-		const ImVec4& messageColor = isPlaying ? colors.background : GetStatusColor(colors, status.kind);
-		const ImVec4& detailColor = isPlaying ? colors.background : colors.textMuted;
-
-		const ImGuiStyle& style = ImGui::GetStyle();
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, isPlaying ? colors.accentPlay : colors.backgroundSunken);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.FramePadding.x, 0.0f));
-		const bool isVisible = EditorDockLayout::BeginStatusBar(kStatusBarName, kStatusBarFlags);
-		ImGui::PopStyleVar(2);
-		ImGui::PopStyleColor();
-		if (isVisible)
-		{
-			const ImVec2 windowMin = ImGui::GetWindowPos();
-			const ImVec2 windowMax(windowMin.x + ImGui::GetWindowWidth(), windowMin.y + ImGui::GetWindowHeight());
-			const float borderSize = (eastl::max)(1.0f, std::trunc(ScaledSize(kStatusBarBorderSize)));
-			ImDrawList* drawList = ImGui::GetWindowDrawList();
-			drawList->PushClipRect(windowMin, windowMax, false);
-			drawList->AddRectFilled(windowMin, ImVec2(windowMax.x, windowMin.y + borderSize),
-			                        ImGui::GetColorU32(colors.border));
-			drawList->PopClipRect();
-
-			const std::string sceneName = m_scenePath.empty() ? "Untitled" : ToUtf8(m_scenePath.filename());
-			const std::string sceneLabel =
-			    std::string(NENE_ICON_FILE) + " " + sceneName + (m_history.IsDirty() ? " *" : "");
-			const char* modeLabel = isPlaying ? "Play" : "Edit";
-			const char* reloadLabel = hasScriptErrors ? NENE_ICON_ERROR " Reload scripts###ReloadScripts"
-			                                          : NENE_ICON_REFRESH " Reload scripts###ReloadScripts";
-			constexpr const char* consoleLabel = "Open Console";
-			constexpr const char* revealLabel = "Show in Assets";
-			const bool canRevealAsset = !status.assetToReveal.empty();
-			const float segmentSpacing = style.ItemSpacing.x * 2.0f;
-			const float rightWidth =
-			    ImGui::CalcTextSize(reloadLabel, nullptr, true).x + style.FramePadding.x * 2.0f + segmentSpacing * 2.0f +
-			    ImGui::CalcTextSize(sceneLabel.c_str()).x + ImGui::CalcTextSize(modeLabel).x;
-			const float startX = ImGui::GetCursorPosX();
-			const float buttonPadding = style.FramePadding.x * 2.0f + style.ItemSpacing.x;
-			const float consoleSpace = hasScriptErrors ? ImGui::CalcTextSize(consoleLabel).x + buttonPadding : 0.0f;
-			const float revealSpace = canRevealAsset ? ImGui::CalcTextSize(revealLabel).x + buttonPadding : 0.0f;
-			const float actionSpace = consoleSpace + revealSpace;
-			const float rightX = (eastl::max)(startX + actionSpace, startX + ImGui::GetContentRegionAvail().x - rightWidth);
-			const float messageWidth = (eastl::max)(0.0f, rightX - startX - style.ItemSpacing.x - actionSpace);
-			const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
-			const ImVec2 start = ImGui::GetCursorScreenPos();
-
-			ImGui::AlignTextToFramePadding();
-			ImGui::PushClipRect(start, ImVec2(start.x + messageWidth, start.y + ImGui::GetFrameHeight()), true);
-			ImGui::TextColored(messageColor, "%s", label.c_str());
-			ImGui::PopClipRect();
-			if (labelWidth > messageWidth) ImGui::SetItemTooltip("%s", label.c_str());
-
-			const float textSpace =
-			    messageWidth > 0.0f ? (eastl::min)(labelWidth, messageWidth) + style.ItemSpacing.x : 0.0f;
-			const float actionX = startX + textSpace;
-			if (hasScriptErrors)
-			{
-				ImGui::SameLine(actionX);
-				if (ImGui::Button(consoleLabel)) OpenConsole();
-			}
-			if (canRevealAsset)
-			{
-				ImGui::SameLine(actionX + consoleSpace);
-				if (ImGui::Button(revealLabel)) ShowAssetInBrowser(status.assetToReveal);
-			}
-
-			ImGui::SameLine(rightX);
-			ImGui::BeginDisabled(m_context->isSceneLoading);
-			ImGui::PushStyleColor(ImGuiCol_Text, hasScriptErrors ? colors.danger : colors.text);
-			const bool reloadRequested = ImGui::Button(reloadLabel);
-			ImGui::PopStyleColor();
-			ImGui::EndDisabled();
-			const char* reloadHint = isPlaying ? "Reload changed Lua scripts without leaving Play mode."
-			                                   : "Reload all tracked Lua scripts.";
-			if (reloadRequested)
-				ReloadScripts();
-			else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			{
-				if (hasScriptErrors)
-					ImGui::SetTooltip("%s\nSee the Console for details.", scriptStatus.message.c_str());
-				else
-					ImGui::SetTooltip("%s", reloadHint);
-			}
-
-			ImGui::SameLine(0.0f, segmentSpacing);
-			ImGui::TextColored(detailColor, "%s", sceneLabel.c_str());
-			if (!m_scenePath.empty()) ImGui::SetItemTooltip("%s", ToUtf8(m_scenePath).c_str());
-			ImGui::SameLine(0.0f, segmentSpacing);
-			ImGui::TextColored(detailColor, "%s", modeLabel);
-		}
-		ImGui::End();
+		const EditorStatusBarContext bar{
+		    .editorStatus = m_context->status,
+		    .scriptStatus = scriptStatus,
+		    .colors = m_themeService.GetColors(),
+		    .sceneName = m_scenePath.empty() ? "Untitled" : ToUtf8(m_scenePath.filename()),
+		    .scenePath = ToUtf8(m_scenePath),
+		    .now = now,
+		    .isSceneDirty = m_history.IsDirty(),
+		    .isPlaying = m_context->mode == EditorMode::Play,
+		    .isSceneLoading = m_context->isSceneLoading};
+		const EditorStatusBarActions actions{
+		    .openConsole = [this] { OpenConsole(); },
+		    .revealAsset = [this](const std::string& path) { ShowAssetInBrowser(path); },
+		    .reloadScripts = [this] { ReloadScripts(); }};
+		DrawEditorStatusBar(bar, actions);
 	}
 
 	void EditorLayer::OpenConsole()
@@ -743,86 +540,6 @@ namespace NeneEngine
 				return;
 			}
 		}
-	}
-
-	void EditorLayer::DrawHistoryMenuItems()
-	{
-		const bool isEditMode = m_context->CanEdit();
-
-		const char* undoName = m_history.GetUndoName();
-		const eastl::string undoLabel =
-		    undoName != nullptr ? eastl::string(NENE_ICON_UNDO " Undo ") + undoName : NENE_ICON_UNDO " Undo";
-		if (ImGui::MenuItem(undoLabel.c_str(), "Ctrl+Z", false, isEditMode && m_history.CanUndo()))
-			m_history.Undo(m_context->world);
-
-		const char* redoName = m_history.GetRedoName();
-		const eastl::string redoLabel =
-		    redoName != nullptr ? eastl::string(NENE_ICON_REDO " Redo ") + redoName : NENE_ICON_REDO " Redo";
-		if (ImGui::MenuItem(redoLabel.c_str(), "Ctrl+Y", false, isEditMode && m_history.CanRedo()))
-			m_history.Redo(m_context->world);
-	}
-
-	void EditorLayer::DrawPlayControls()
-	{
-		const bool isPlaying = m_context->mode == EditorMode::Play;
-		const bool isPlayPending = m_scriptReloadFlow.IsPlayPending();
-		const ImGuiStyle& style = ImGui::GetStyle();
-		const float buttonWidth = (eastl::max)({ImGui::CalcTextSize(kPlayLabel, nullptr, true).x,
-		                                      ImGui::CalcTextSize(kStopLabel, nullptr, true).x,
-		                                      ImGui::CalcTextSize(kCancelPlayLabel, nullptr, true).x}) +
-		                          style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
-		const float centeredButtonX = (ImGui::GetWindowWidth() - buttonWidth) * 0.5f;
-
-		if (isPlaying)
-		{
-			const bool focused = m_panelState.IsPlayViewportFocused();
-			const char* focusLabel = focused ? "Restore Layout###PlayViewportFocus"
-			                                            : "Focus Viewport###PlayViewportFocus";
-			const float focusWidth = ImGui::CalcTextSize(focusLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
-			const float focusX = centeredButtonX - focusWidth - style.ItemSpacing.x;
-			if (focusX >= ImGui::GetCursorPosX())
-			{
-				ImGui::SetCursorPosX(focusX);
-				if (PillButton(focusLabel)) m_panelState.SetPlayViewportFocused(!focused);
-				m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-				ImGui::SameLine();
-			}
-
-			const EditorThemeColorsConfig& colors = m_themeService.GetColors();
-			ImGui::PushStyleColor(ImGuiCol_Button, colors.accentPlay);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Mix(colors.accentPlay, colors.text, kStopButtonHoveredTint));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, colors.accentPlay);
-			ImGui::PushStyleColor(ImGuiCol_Text, colors.background);
-		}
-
-		ImGui::SetCursorPosX(centeredButtonX);
-		const char* label = isPlaying ? kStopLabel : isPlayPending ? kCancelPlayLabel : kPlayLabel;
-		if (PillButton(label, ImVec2(buttonWidth, 0.0f))) TogglePlayMode();
-		if (isPlaying) ImGui::PopStyleColor(4);
-
-		m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		ImGui::SetItemTooltip(isPlaying ? "Stop and restore the scene (Ctrl+P)"
-		                                : isPlayPending ? "Cancel Play while scripts are being prepared (Ctrl+P)"
-		                                                     : "Start the game (Ctrl+P)");
-
-		if (m_context->mode != EditorMode::Play) return;
-
-		const bool isPaused = m_gameStateMachine->IsPaused();
-		const float pauseWidth = (eastl::max)(ImGui::CalcTextSize(kPauseLabel, nullptr, true).x,
-		                                     ImGui::CalcTextSize(kResumeLabel, nullptr, true).x) +
-		                         style.FramePadding.x * 2.0f;
-		ImGui::SameLine();
-		if (PillButton(isPaused ? kResumeLabel : kPauseLabel, ImVec2(pauseWidth, 0.0f)))
-			m_gameStateMachine->TogglePause();
-		m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		ImGui::SetItemTooltip(isPaused ? "Resume the game (Esc)" : "Pause the game (Esc)");
-
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!m_gameStateMachine->IsPaused());
-		if (PillButton("Step")) m_gameStateMachine->RequestStep();
-		ImGui::EndDisabled();
-		m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		ImGui::SetItemTooltip("Advance the paused game by one frame");
 	}
 
 	void EditorLayer::SetWindow(IWindow* window)
