@@ -18,6 +18,7 @@
 #include "Editor/HierarchyReparentDrag.h"
 #include "Editor/HierarchyTreeQueries.h"
 #include "Editor/InspectorComponentEdits.h"
+#include "Editor/InspectorMaterialEdits.h"
 #include "Editor/ViewportTransformEdit.h"
 #include "Scene/SceneSerializer.h"
 
@@ -514,6 +515,104 @@ namespace
 		      "Redo must restore both committed segments");
 	}
 
+	void TestInspectorMaterialTintUndo()
+	{
+		World world;
+		EditorHistory history;
+		InspectorMaterialEdits edits;
+		const Entity entity = AddEntity(world, "Edited material");
+		auto& material = world.AddComponent<MeshRendererComponent>(entity);
+		material.texturePath = "stone.dds";
+		material.shaderPath = "mesh.hlsl";
+		const auto original = material.tint;
+
+		material.tint = {0.5f, 0.75f, 1.0f, 1.0f};
+		edits.UpdateTint(world, history, entity, original, true, false);
+		const auto intermediate = material.tint;
+		const glm::vec4 finalTint{0.25f, 0.5f, 0.75f, 0.5f};
+		material.tint = finalTint;
+		edits.UpdateTint(world, history, entity, intermediate, true, false);
+		Check(material.tint == finalTint && !history.CanUndo(),
+		      "A live tint edit must update the component without adding history until it finishes");
+
+		edits.UpdateTint(world, history, entity, finalTint, false, true);
+		edits.CommitPending(world, history);
+		Check(history.Undo(world) && material.tint == original && !history.CanUndo(),
+		      "A continuous tint edit must undo to the original RGBA value in one step");
+		Check(material.texturePath == "stone.dds" && material.shaderPath == "mesh.hlsl",
+		      "Undoing a tint edit must preserve the assigned texture and shader");
+		Check(history.Redo(world) && material.tint == finalTint && material.texturePath == "stone.dds" &&
+		          material.shaderPath == "mesh.hlsl",
+		      "Redo must restore the final tint and preserve the assigned texture and shader");
+	}
+
+	void TestInspectorMaterialTintPendingCommit()
+	{
+		World world;
+		EditorHistory history;
+		InspectorMaterialEdits edits;
+		const Entity first = AddEntity(world, "First material");
+		const Entity second = AddEntity(world, "Second material");
+		auto& firstMaterial = world.AddComponent<MeshRendererComponent>(first);
+		auto& secondMaterial = world.AddComponent<MeshRendererComponent>(second);
+		const auto original = firstMaterial.tint;
+		const auto secondOriginal = secondMaterial.tint;
+		const glm::vec4 savedTint{0.5f, 1.0f, 1.0f, 1.0f};
+		firstMaterial.tint = savedTint;
+		edits.UpdateTint(world, history, first, original, true, false);
+		edits.CommitPending(world, history);
+		history.MarkSaved();
+		edits.CommitPending(world, history);
+		Check(!history.IsDirty(), "Committing an unchanged active tint again must not dirty the saved scene");
+
+		firstMaterial.tint.r = 0.25f;
+		edits.UpdateTint(world, history, first, savedTint, true, false);
+		secondMaterial.tint.b = 0.5f;
+		edits.UpdateTint(world, history, second, secondOriginal, true, true);
+		Check(history.Undo(world) && secondMaterial.tint == secondOriginal && firstMaterial.tint.r == 0.25f,
+		      "Undoing an immediate edit must affect only its own entity");
+		Check(history.Undo(world) && firstMaterial.tint == savedTint && !history.IsDirty(),
+		      "Switching entities must commit the previous edit from its last saved tint");
+		Check(history.Undo(world) && firstMaterial.tint == original && !history.CanUndo(),
+		      "The original tint must be restored without duplicate undo entries");
+	}
+
+	void TestInspectorMaterialTintDiscard()
+	{
+		World world;
+		EditorHistory history;
+		InspectorMaterialEdits edits;
+		const Entity entity = AddEntity(world, "Edited material");
+		auto& material = world.AddComponent<MeshRendererComponent>(entity);
+		const auto original = material.tint;
+		const glm::vec4 changedTint{0.5f, 0.5f, 0.5f, 1.0f};
+
+		material.tint = changedTint;
+		edits.UpdateTint(world, history, entity, original, true, false);
+		material.tint = original;
+		edits.UpdateTint(world, history, entity, changedTint, true, true);
+		Check(!history.CanUndo(), "Returning the tint to its original value must not add history");
+
+		material.tint = changedTint;
+		edits.UpdateTint(world, history, entity, original, true, false);
+		edits.Clear();
+		edits.CommitPending(world, history);
+		Check(!history.CanUndo(), "Clearing the tint edit must discard its pending history entry");
+
+		material.tint = original;
+		edits.UpdateTint(world, history, entity, changedTint, true, false);
+		world.RemoveComponent<MeshRendererComponent>(entity);
+		edits.CommitPending(world, history);
+		Check(!history.CanUndo(), "A removed material component must not create a tint undo entry");
+		edits.Clear();
+
+		world.AddComponent<MeshRendererComponent>(entity).tint = changedTint;
+		edits.UpdateTint(world, history, entity, original, true, false);
+		world.DestroyEntity(entity);
+		edits.CommitPending(world, history);
+		Check(!history.CanUndo(), "A destroyed entity must not create a tint undo entry");
+	}
+
 	void TestViewportTransformEdit()
 	{
 		World world;
@@ -902,6 +1001,9 @@ int main()
 	TestSaveEditorScene();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
+	TestInspectorMaterialTintUndo();
+	TestInspectorMaterialTintPendingCommit();
+	TestInspectorMaterialTintDiscard();
 	TestTranslation();
 	TestViewportTransformEdit();
 	TestDuplication();
