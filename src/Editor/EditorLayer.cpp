@@ -27,14 +27,15 @@
 #include "Input/InputDevice.h"
 #include "Scene/RuntimeLevelLoader.h"
 #include "Scene/SceneSerializer.h"
-#include "Scripting/ScriptEngine.h"
 #include <EASTL/algorithm.h>
 #include <EASTL/fixed_vector.h>
+#include <EASTL/optional.h>
 #include <Windows.h>
 #include <commdlg.h>
 
 #include <EASTL/string.h>
 #include <ImGuizmo.h>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <imgui.h>
@@ -60,7 +61,6 @@ namespace NeneEngine
 		constexpr float kWindowButtonGlyphScale = 0.3f;
 		constexpr float kWindowButtonRestoreOffset = 0.4f;
 		constexpr ImVec4 kWindowCloseGlyphHovered{1.0f, 1.0f, 1.0f, 1.0f};
-		constexpr auto kScriptReloadInterval = std::chrono::milliseconds{500};
 
 		enum class WindowButton
 		{
@@ -247,10 +247,7 @@ namespace NeneEngine
 		m_sceneSnapshot.Clear();
 		m_context.reset();
 		m_scriptEngine = nullptr;
-		m_nextScriptReloadCheck = {};
-		m_manualScriptReloadGeneration.reset();
-		m_scriptReloadStatus = {};
-		m_playStartPending = false;
+		m_scriptReloadFlow = {};
 		m_requestShutdown = nullptr;
 		m_onModeChanged = nullptr;
 		m_gameStateMachine = nullptr;
@@ -314,21 +311,11 @@ namespace NeneEngine
 			}
 		}
 
-		if (m_playStartPending && !m_scriptEngine->IsReloadPending())
-		{
-			m_playStartPending = false;
-			if (m_context->CanEdit() && !m_unsavedSceneFlow.HasPendingAction()) SetMode(EditorMode::Play);
-		}
+		if (m_scriptReloadFlow.ConsumeReadyPlay(*m_scriptEngine) && m_context->CanEdit() &&
+		    !m_unsavedSceneFlow.HasPendingAction())
+			SetMode(EditorMode::Play);
 
-		if (m_context->CanEdit() && !m_playStartPending && !m_manualScriptReloadGeneration)
-		{
-			const auto now = std::chrono::steady_clock::now();
-			if (now >= m_nextScriptReloadCheck)
-			{
-				m_scriptEngine->PollScriptChanges();
-				m_nextScriptReloadCheck = now + kScriptReloadInterval;
-			}
-		}
+		m_scriptReloadFlow.PollChanges(*m_scriptEngine, m_context->CanEdit(), std::chrono::steady_clock::now());
 		DrawFrame(true);
 	}
 
@@ -545,7 +532,7 @@ namespace NeneEngine
 
 	void EditorLayer::RequestSceneAction(SceneAction action)
 	{
-		m_playStartPending = false;
+		m_scriptReloadFlow.CancelPlay();
 		if (m_context == nullptr || m_unsavedSceneFlow.HasPendingAction()) return;
 		if (action == SceneAction::Load && m_resourceLoads == nullptr) return;
 		CommitPendingEdits();
@@ -652,13 +639,8 @@ namespace NeneEngine
 
 	void EditorLayer::ReloadScripts()
 	{
-		const bool isPlaying = m_context->mode == EditorMode::Play;
-		if (!isPlaying) CommitPendingEdits();
-		m_manualScriptReloadGeneration = m_scriptEngine->GetScriptCacheGeneration();
-		if (isPlaying)
-			m_scriptEngine->ReloadChangedScripts();
-		else
-			m_scriptEngine->ReloadAll();
+		if (m_context->mode != EditorMode::Play) CommitPendingEdits();
+		m_scriptReloadFlow.RequestManualReload(*m_scriptEngine, m_context->mode);
 	}
 
 	void EditorLayer::DrawStatusBar()
@@ -669,29 +651,14 @@ namespace NeneEngine
 		if (editorStatus.kind == EditorStatusKind::Success && now - editorStatus.time > kStatusHoldSeconds)
 			editorStatus = {};
 
-		const auto* failedScript = m_scriptEngine->FindFailedScript();
-		const bool hasScriptErrors = failedScript != nullptr;
-		if (m_manualScriptReloadGeneration && !m_scriptEngine->IsReloadPending())
-		{
-			if (!hasScriptErrors && m_scriptEngine->GetScriptCacheGeneration() != *m_manualScriptReloadGeneration)
-				m_scriptReloadStatus = {EditorStatusKind::Success, "Lua scripts reloaded", now};
-			m_manualScriptReloadGeneration.reset();
-		}
-		if (hasScriptErrors)
-		{
-			std::string message = "Lua script load failed: " + GenericPathToUtf8(*failedScript);
-			if (m_scriptReloadStatus.message != message)
-				m_scriptReloadStatus = {EditorStatusKind::Danger, std::move(message), now};
-		}
-		else if (m_scriptReloadStatus.kind == EditorStatusKind::Danger)
-			m_scriptReloadStatus = {EditorStatusKind::Success, "Lua scripts reloaded", now};
-
+		const EditorStatus& scriptStatus = m_scriptReloadFlow.UpdateStatus(*m_scriptEngine, now);
+		const bool hasScriptErrors = scriptStatus.kind == EditorStatusKind::Danger;
 		const bool scriptStatusVisible =
-		    hasScriptErrors || (m_scriptReloadStatus.kind == EditorStatusKind::Success &&
-		                        now - m_scriptReloadStatus.time <= kStatusHoldSeconds);
+		    hasScriptErrors || (scriptStatus.kind == EditorStatusKind::Success &&
+		                        now - scriptStatus.time <= kStatusHoldSeconds);
 		const bool editorStatusHasPriority = editorStatus.kind == EditorStatusKind::Danger ||
-		                                     (!editorStatus.message.empty() && editorStatus.time > m_scriptReloadStatus.time);
-		const EditorStatus& status = scriptStatusVisible && !editorStatusHasPriority ? m_scriptReloadStatus : editorStatus;
+		                                     (!editorStatus.message.empty() && editorStatus.time > scriptStatus.time);
+		const EditorStatus& status = scriptStatusVisible && !editorStatusHasPriority ? scriptStatus : editorStatus;
 
 		std::string label = status.message.empty() ? "Ready" : status.message;
 		if (status.kind == EditorStatusKind::Danger) label = std::string(NENE_ICON_ERROR) + " " + label;
@@ -775,7 +742,7 @@ namespace NeneEngine
 			else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			{
 				if (hasScriptErrors)
-					ImGui::SetTooltip("%s\nSee the Console for details.", m_scriptReloadStatus.message.c_str());
+					ImGui::SetTooltip("%s\nSee the Console for details.", scriptStatus.message.c_str());
 				else
 					ImGui::SetTooltip("%s", reloadHint);
 			}
@@ -848,6 +815,7 @@ namespace NeneEngine
 	void EditorLayer::DrawPlayControls()
 	{
 		const bool isPlaying = m_context->mode == EditorMode::Play;
+		const bool isPlayPending = m_scriptReloadFlow.IsPlayPending();
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const float buttonWidth = (eastl::max)({ImGui::CalcTextSize(kPlayLabel, nullptr, true).x,
 		                                      ImGui::CalcTextSize(kStopLabel, nullptr, true).x,
@@ -877,13 +845,13 @@ namespace NeneEngine
 		}
 
 		ImGui::SetCursorPosX(centeredButtonX);
-		const char* label = isPlaying ? kStopLabel : m_playStartPending ? kCancelPlayLabel : kPlayLabel;
+		const char* label = isPlaying ? kStopLabel : isPlayPending ? kCancelPlayLabel : kPlayLabel;
 		if (PillButton(label, ImVec2(buttonWidth, 0.0f))) TogglePlayMode();
 		if (isPlaying) ImGui::PopStyleColor(4);
 
 		AddTitleBarInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 		ImGui::SetItemTooltip(isPlaying ? "Stop and restore the scene (Ctrl+P)"
-		                                : m_playStartPending ? "Cancel Play while scripts are being prepared (Ctrl+P)"
+		                                : isPlayPending ? "Cancel Play while scripts are being prepared (Ctrl+P)"
 		                                                     : "Start the game (Ctrl+P)");
 
 		if (m_context->mode != EditorMode::Play) return;
@@ -1021,24 +989,20 @@ namespace NeneEngine
 
 	void EditorLayer::TogglePlayMode()
 	{
-		if (m_context->mode == EditorMode::Play || m_playStartPending)
+		if (m_context->mode == EditorMode::Play || m_scriptReloadFlow.IsPlayPending())
 		{
 			SetMode(EditorMode::Edit);
 		}
 		else if (m_context->CanEdit())
 		{
 			CommitPendingEdits();
-			m_scriptEngine->ReloadChangedScripts();
-			if (m_scriptEngine->IsReloadPending())
-				m_playStartPending = true;
-			else
-				SetMode(EditorMode::Play);
+			if (m_scriptReloadFlow.PreparePlay(*m_scriptEngine)) SetMode(EditorMode::Play);
 		}
 	}
 
 	void EditorLayer::SetMode(EditorMode mode)
 	{
-		m_playStartPending = false;
+		m_scriptReloadFlow.CancelPlay();
 		if (m_context->mode == mode) return;
 		CommitPendingEdits();
 

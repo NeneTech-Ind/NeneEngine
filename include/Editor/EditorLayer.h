@@ -8,17 +8,16 @@
 #include "Editor/EditorHistory.h"
 #include "Editor/EditorSceneLoader.h"
 #include "Editor/EditorSceneSnapshot.h"
+#include "Editor/EditorScriptReloadFlow.h"
 #include "Editor/EditorUnsavedSceneFlow.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorThemeService.h"
 #include "Platform/IWindow.h"
 
 #include <EASTL/functional.h>
-#include <EASTL/optional.h>
 #include <EASTL/string.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
-#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -116,9 +115,7 @@ namespace NeneEngine
 		IWindow* m_window = nullptr;
 		ScriptEngine* m_scriptEngine = nullptr;
 		RuntimeLevelLoader* m_runtimeLevelLoader = nullptr;
-		std::chrono::steady_clock::time_point m_nextScriptReloadCheck{};
-		eastl::optional<std::uint64_t> m_manualScriptReloadGeneration;
-		EditorStatus m_scriptReloadStatus;
+		EditorScriptReloadFlow m_scriptReloadFlow;
 		TitleBarRect m_titleBar;
 		TitleBarRect m_maximizeButtonRect;
 		eastl::vector<TitleBarRect> m_titleBarInteractiveRects;
@@ -141,7 +138,6 @@ namespace NeneEngine
 		bool m_focusPlayViewport = false;
 		bool m_showPlayConsole = false;
 		bool m_exitRequested = false;
-		bool m_playStartPending = false;
 		EditorUnsavedSceneFlow m_unsavedSceneFlow;
 	};
 
