@@ -20,6 +20,7 @@
 #include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorScriptActions.h"
 #include "Editor/EditorScriptReloadFlow.h"
+#include "Editor/InspectorScriptEdits.h"
 #include "GameStates/GameStateMachine.h"
 #include "GameStates/PlayState.h"
 #include "Input/IInputHandler.h"
@@ -930,6 +931,113 @@ namespace
 		      "A draft for a removed field must be discarded without changing history or the existing override");
 	}
 
+	void TestInspectorScriptEditSwitchesTargets()
+	{
+		ScriptTest test;
+		test.assets.Write("edit_targets.lua", R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3, enabled = false }
+			Demo.field_metadata = { count = { type = "int" } }
+			return Demo
+		)lua");
+		const auto first = test.Actor("First", "edit_targets.lua");
+		const auto second = test.Actor("Second", "edit_targets.lua");
+		const auto& firstScript = test.world.GetRegistry().get<ECS::ScriptComponent>(first);
+		const auto& secondScript = test.world.GetRegistry().get<ECS::ScriptComponent>(second);
+		const auto scriptPath = firstScript.scriptPath;
+		const auto path = PathFromUtf8(scriptPath);
+		Check(test.engine.LoadFieldSchema(path) != nullptr, "The script field schema must load");
+		const auto revision = test.engine.GetScriptRevision(path);
+		EditorHistory history;
+		EditorContext context{test.world, history};
+		InspectorScriptEdits edits;
+
+		edits.Update(context, test.engine, first, scriptPath, revision, "count", 3, 5);
+		edits.Update(context, test.engine, first, scriptPath, revision, "count", 3, 7);
+		const auto* draft = edits.GetDraftValue(first, scriptPath, "count");
+		Check(draft && eastl::get<int>(*draft) == 7 && firstScript.fields.empty() && !history.CanUndo(),
+		      "Repeated updates must change only the draft until editing finishes");
+		Check(!edits.GetDraftValue(first, "different.lua", "count") &&
+		          !edits.GetDraftValue(first, scriptPath, "enabled") &&
+		          !edits.GetDraftValue(second, scriptPath, "count"),
+		      "The draft must be visible only for its entity, script path and field");
+
+		edits.Update(context, test.engine, first, scriptPath, revision, "enabled", false, true);
+		Check(eastl::get<int>(firstScript.fields.at("count")) == 7 && !firstScript.fields.contains("enabled") &&
+		          edits.GetDraftValue(first, scriptPath, "enabled"),
+		      "Editing a new field must commit the old draft and keep the new draft pending");
+
+		edits.Update(context, test.engine, second, scriptPath, revision, "enabled", false, true);
+		Check(eastl::get<bool>(firstScript.fields.at("enabled")) && secondScript.fields.empty() &&
+		          !edits.HasDraftFor(first) && edits.HasDraftFor(second),
+		      "Editing the same field on a different entity must finish the previous entity's draft");
+
+		edits.Finish(context, test.engine);
+		edits.Finish(context, test.engine);
+		Check(!edits.HasDraftFor(second) && eastl::get<bool>(secondScript.fields.at("enabled")),
+		      "Finishing must apply the draft to its entity and clear it");
+		Check(history.Undo(test.world) && secondScript.fields.empty() && firstScript.fields.size() == 2,
+		      "The last undo must affect only the second entity");
+		Check(history.Undo(test.world) && !firstScript.fields.contains("enabled") &&
+		          eastl::get<int>(firstScript.fields.at("count")) == 7,
+		      "The next undo must restore the first entity's other field");
+		Check(history.Undo(test.world) && firstScript.fields.empty() && !history.CanUndo(),
+		      "Repeated updates to the initial field must produce a single undo entry");
+	}
+
+	void TestInspectorScriptEditDiscardTransitions()
+	{
+		ScriptTest test;
+		constexpr auto file = "edit_discard.lua";
+		test.assets.Write(file, R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3 }
+			Demo.field_metadata = { count = { type = "int", min = 0, max = 10 } }
+			return Demo
+		)lua");
+		const auto entity = test.Actor("Editable fields", file);
+		const auto& script = test.world.GetRegistry().get<ECS::ScriptComponent>(entity);
+		const auto scriptPath = script.scriptPath;
+		const auto path = PathFromUtf8(scriptPath);
+		Check(test.engine.LoadFieldSchema(path) != nullptr, "The bounded script field schema must load");
+		const auto revision = test.engine.GetScriptRevision(path);
+		EditorHistory history;
+		EditorContext context{test.world, history};
+		InspectorScriptEdits edits;
+
+		edits.Update(context, test.engine, entity, scriptPath, revision, "count", 3, 99);
+		edits.Finish(context, test.engine);
+		const auto* draft = edits.GetDraftValue(entity, scriptPath, "count");
+		Check(draft && eastl::get<int>(*draft) == 99 && script.fields.empty() && !history.CanUndo(),
+		      "An invalid draft must remain editable while its schema revision is current");
+
+		test.assets.Write(file, R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3 }
+			Demo.field_metadata = { count = { type = "int", min = 0, max = 5 } }
+			return Demo
+		)lua");
+		test.Reload();
+		const auto newRevision = test.engine.GetScriptRevision(path);
+		Check(newRevision != revision, "Reload must update the script revision");
+		edits.FinishOnRevisionChange(context, test.engine, scriptPath, newRevision);
+		Check(!edits.HasDraftFor(entity) && script.fields.empty() && !history.CanUndo(),
+		      "A now-stale invalid draft must be cleared without creating an undo entry");
+
+		edits.Update(context, test.engine, entity, scriptPath, newRevision, "count", 3, 4);
+		context.mode = EditorMode::Play;
+		edits.Finish(context, test.engine);
+		Check(!edits.HasDraftFor(entity) && script.fields.empty() && !history.CanUndo(),
+		      "Finishing a valid draft in Play Mode must discard it");
+
+		context.mode = EditorMode::Edit;
+		edits.Update(context, test.engine, entity, scriptPath, newRevision, "count", 3, 4);
+		edits.Clear();
+		edits.Finish(context, test.engine);
+		Check(!edits.HasDraftFor(entity) && script.fields.empty() && !history.CanUndo(),
+		      "Clearing transient state on scene load must discard the draft without committing it");
+	}
+
 	void TestScriptFieldsAndTagsSerialization()
 	{
 		const auto components = nlohmann::json::parse(R"json({
@@ -1249,6 +1357,8 @@ int main()
 		TestModules();
 		TestUnicodeScriptPaths();
 		TestInspectorScriptFieldEdit();
+		TestInspectorScriptEditSwitchesTargets();
+		TestInspectorScriptEditDiscardTransitions();
 		TestScriptFieldsAndTagsSerialization();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();

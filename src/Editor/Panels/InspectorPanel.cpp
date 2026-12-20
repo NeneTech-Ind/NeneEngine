@@ -2,7 +2,8 @@
 
 #include "Editor/Panels/InspectorPanel.h"
 
-#include "Core/NeneLogger.h"
+#include "InspectorWidgets.h"
+
 #include "Core/PathResolver.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/CameraControllerComponent.h"
@@ -22,31 +23,26 @@
 #include "Editor/EditorComponentActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorScriptActions.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
 #include "Graphics/Backend/IRenderAdapter.h"
-#include "Scripting/ScriptEngine.h"
 
 #include <EASTL/algorithm.h>
 #include <EASTL/string.h>
-#include <charconv>
-#include <cmath>
+#include <cfloat>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
-#include <limits>
 #include <misc/cpp/imgui_stdlib.h>
-#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
+#include <utility>
 
 namespace NeneEngine
 {
 	namespace
 	{
-		using FieldEdits = InspectorPanel::FieldEdits;
-
 		constexpr float kPositionDragSpeed = 0.05f;
 		constexpr float kRotationDragSpeed = 0.5f;
 		constexpr float kScaleDragSpeed = 0.01f;
@@ -71,233 +67,8 @@ namespace NeneEngine
 		template <> constexpr bool kRemovable<ECS::PlayerControllerComponent> = true;
 		template <> constexpr bool kRemovable<ECS::PrimitiveControlComponent> = true;
 
-		void TrackItem(FieldEdits& edits)
-		{
-			edits.component.activated |= ImGui::IsItemActivated();
-			edits.active |= ImGui::IsItemActive();
-			edits.component.changed |= ImGui::IsItemEdited();
-			edits.component.deactivatedAfterEdit |= ImGui::IsItemDeactivatedAfterEdit();
-		}
-
-		template <typename DrawWidget>
-		bool DrawValueField(const char* label, FieldEdits& edits, DrawWidget&& drawWidget)
-		{
-			if (edits.valueFont == nullptr)
-			{
-				const bool changed = drawWidget(label);
-				TrackItem(edits);
-				return changed;
-			}
-
-			const eastl::string widgetId = eastl::string("##") + label;
-			ImGui::PushFont(edits.valueFont, 0.0f);
-			const bool changed = drawWidget(widgetId.c_str());
-			ImGui::PopFont();
-			TrackItem(edits);
-
-			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-			ImGui::TextUnformatted(label);
-			return changed;
-		}
-
-		bool DrawAxisField(const char* label, float* values, float speed, float min, float max, ImGuiSliderFlags flags,
-		                   FieldEdits& edits)
-		{
-			const ImVec4 axisColors[3] = {edits.colors->axisX, edits.colors->axisY, edits.colors->axisZ};
-			const AxisDragResult result = DragFloat3Axes(label, values, speed, min, max, flags, axisColors, edits.valueFont);
-			edits.component.activated |= result.activated;
-			edits.active |= result.active;
-			edits.component.changed |= result.changed;
-			edits.component.deactivatedAfterEdit |= result.deactivatedAfterEdit;
-			return result.changed;
-		}
-
-		bool DragVec3(const char* label, glm::vec3& value, float speed, FieldEdits& edits, float min = 0.0f,
-		              float max = 0.0f)
-		{
-			const ImGuiSliderFlags flags = min < max ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None;
-			if (edits.colors != nullptr)
-				return DrawAxisField(label, glm::value_ptr(value), speed, min, max, flags, edits);
-
-			return DrawValueField(
-			    label, edits, [&](const char* widgetId)
-			    { return ImGui::DragFloat3(widgetId, glm::value_ptr(value), speed, min, max, "%.3f", flags); });
-		}
-
-		bool DragFloat(const char* label, float& value, float speed, FieldEdits& edits, float min = 0.0f,
-		               float max = 0.0f)
-		{
-			return DrawValueField(label, edits,
-			                      [&](const char* widgetId)
-			                      {
-				                      return ImGui::DragFloat(widgetId, &value, speed, min, max, "%.3f",
-				                                              min < max ? ImGuiSliderFlags_AlwaysClamp
-				                                                        : ImGuiSliderFlags_None);
-			                      });
-		}
-
-		bool Checkbox(const char* label, bool& value, FieldEdits& edits)
-		{
-			const bool changed = ImGui::Checkbox(label, &value);
-			TrackItem(edits);
-			return changed;
-		}
-
-		template <typename Number>
-		bool InputScriptNumber(const char* id, Number& value)
-		{
-			char buffer[64];
-			const auto formatted = std::to_chars(buffer, buffer + sizeof(buffer), value);
-			std::string text(buffer, formatted.ptr);
-			const bool submitted = ImGui::InputText(id, &text, ImGuiInputTextFlags_EnterReturnsTrue);
-			const bool finished = submitted || ImGui::IsItemDeactivatedAfterEdit();
-			if (!finished && !ImGui::IsItemActive()) return false;
-
-			const char* first = text.data();
-			const char* end = first + text.size();
-			if (first != end && *first == '+' && first + 1 != end && first[1] != '-') ++first;
-			Number parsed{};
-			const auto result = std::from_chars(first, end, parsed);
-			if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(parsed))
-			{
-				ImGui::SetItemTooltip("Enter a valid number");
-				return false;
-			}
-			if (!finished || parsed == value) return false;
-			value = parsed;
-			return true;
-		}
-
-		template <typename Number>
-		bool DrawRangedScriptField(const char* label, Number& value, Number min, Number max, FieldEdits& edits)
-		{
-			// ImGui sliders require bounds within half the numeric type's range.
-			const bool useSlider = min >= std::numeric_limits<Number>::lowest() / 2 &&
-			                       max <= (std::numeric_limits<Number>::max)() / 2;
-			return DrawValueField(label, edits, [&](const char* id)
-			{
-				if (useSlider)
-				{
-					const float width = ImGui::CalcItemWidth();
-					const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-					const float inputWidth = (eastl::max)(1.0f, (width - spacing) * 0.35f);
-					ImGui::PushID(id);
-					ImGui::SetNextItemWidth((eastl::max)(1.0f, width - spacing - inputWidth));
-					bool changed;
-					if constexpr (std::is_same_v<Number, int>)
-						changed = ImGui::SliderInt("##slider", &value, min, max);
-					else
-						changed = ImGui::SliderFloat("##slider", &value, min, max, "%.3f");
-					TrackItem(edits);
-					ImGui::SameLine(0.0f, spacing);
-					ImGui::SetNextItemWidth(inputWidth);
-					auto typedValue = value;
-					const bool typed = InputScriptNumber("##value", typedValue);
-					if (typed && !changed) value = typedValue;
-					TrackItem(edits);
-					ImGui::PopID();
-					if (edits.valueFont == nullptr)
-					{
-						ImGui::SameLine(0.0f, spacing);
-						ImGui::TextUnformatted(label);
-					}
-					return changed || typed;
-				}
-				return InputScriptNumber(id, value);
-			});
-		}
-
-		const char* GetEntityName(const entt::registry& registry, ECS::Entity entity)
-		{
-			const auto* tag = registry.try_get<ECS::TagComponent>(entity);
-			return tag != nullptr && !tag->name.empty() ? tag->name.c_str() : "Entity";
-		}
-
-		std::string GetEntityLabel(const entt::registry& registry, ECS::Entity entity)
-		{
-			const std::string name = GetEntityName(registry, entity);
-			return name + " (" + std::to_string(entt::to_integral(entity)) + ")";
-		}
-
-		bool DrawScriptEntityReference(const char* label, ScriptEntityReference& value, const entt::registry& registry,
-		                               ImGuiTextFilter& filter)
-		{
-			std::string preview = value.target == ECS::NullEntity ? "None" : "Missing entity";
-			if (registry.valid(value.target)) preview = GetEntityLabel(registry, value.target);
-			if (!ImGui::BeginCombo(label, preview.c_str(), ImGuiComboFlags_HeightLarge)) return false;
-
-			if (ImGui::IsWindowAppearing())
-			{
-				filter.Clear();
-				ImGui::SetKeyboardFocusHere();
-			}
-			filter.Draw("Filter");
-
-			auto selected = value.target;
-			if (ImGui::Selectable("None", selected == ECS::NullEntity)) selected = ECS::NullEntity;
-			for (const auto entity : registry.view<entt::entity>())
-			{
-				const auto entityLabel = GetEntityLabel(registry, entity);
-				if (!filter.PassFilter(entityLabel.c_str())) continue;
-				ImGui::PushID(static_cast<int>(entt::to_integral(entity)));
-				if (ImGui::Selectable(entityLabel.c_str(), entity == selected)) selected = entity;
-				ImGui::PopID();
-			}
-			ImGui::EndCombo();
-
-			if (selected == value.target) return false;
-			value.target = selected;
-			return true;
-		}
-
-		bool DrawScriptField(const ScriptFieldDefinition& field, ScriptFieldValue& value, FieldEdits& edits,
-		                     const entt::registry& registry, ImGuiTextFilter& entityFilter)
-		{
-			const char* label = field.name.c_str();
-			if (!field.options.empty())
-			{
-				auto& current = eastl::get<std::string>(value);
-				bool changed = false;
-				if (ImGui::BeginCombo(label, current.c_str()))
-				{
-					for (const auto& option : field.options)
-						if (ImGui::Selectable(option.c_str(), option == current))
-						{
-							current = option;
-							changed = true;
-						}
-					ImGui::EndCombo();
-				}
-				return changed;
-			}
-			return eastl::visit(
-			    [&](auto& current)
-			    {
-				    using Value = std::decay_t<decltype(current)>;
-				    if constexpr (std::is_same_v<Value, bool>)
-					    return Checkbox(label, current, edits);
-				    else if constexpr (std::is_same_v<Value, int>)
-					    return field.minimum ? DrawRangedScriptField(label, current, eastl::get<int>(*field.minimum),
-					                                                eastl::get<int>(*field.maximum), edits)
-					                         : DrawValueField(label, edits, [&](const char* id)
-					                           { return ImGui::DragInt(id, &current); });
-				    else if constexpr (std::is_same_v<Value, float>)
-					    return field.minimum ? DrawRangedScriptField(label, current, eastl::get<float>(*field.minimum),
-					                                                eastl::get<float>(*field.maximum), edits)
-					                         : DragFloat(label, current, 0.05f, edits);
-				    else if constexpr (std::is_same_v<Value, std::string>)
-					    return DrawValueField(label, edits,
-					                          [&](const char* id) { return ImGui::InputText(id, &current); });
-				    else if constexpr (std::is_same_v<Value, glm::vec3>)
-					    return DragVec3(label, current, kPositionDragSpeed, edits);
-				    else if constexpr (std::is_same_v<Value, ScriptEntityReference>)
-					    return DrawScriptEntityReference(label, current, registry, entityFilter);
-			    },
-			    value);
-		}
-
 		template <typename Enum, size_t Count>
-		bool EnumCombo(const char* label, Enum& value, const char* const (&names)[Count], FieldEdits& edits)
+		bool EnumCombo(const char* label, Enum& value, const char* const (&names)[Count], InspectorFieldEdits& edits)
 		{
 			int index = static_cast<int>(value);
 			if (!ImGui::Combo(label, &index, names, static_cast<int>(Count))) return false;
@@ -307,7 +78,7 @@ namespace NeneEngine
 			return true;
 		}
 
-		void ReadOnlyVec3(const char* label, const glm::vec3& value, FieldEdits& edits)
+		void ReadOnlyVec3(const char* label, const glm::vec3& value, InspectorFieldEdits& edits)
 		{
 			glm::vec3 copy = value;
 			ImGui::BeginDisabled();
@@ -371,7 +142,7 @@ namespace NeneEngine
 
 		const bool isEditMode = context.CanEdit();
 		const Component before = *component;
-		FieldEdits edits;
+		InspectorFieldEdits edits;
 		edits.valueFont = context.monospaceFont;
 		edits.colors = context.themeColors;
 		{
@@ -493,7 +264,7 @@ namespace NeneEngine
 			m_componentEdits.Clear();
 			m_colorEntity = ECS::NullEntity;
 		}
-		FinishScriptFieldEdit(context);
+		m_scriptEdits.Finish(context, m_scriptEngine);
 	}
 
 	void InspectorPanel::Draw(EditorContext& context)
@@ -519,7 +290,7 @@ namespace NeneEngine
 		if (ImGui::BeginChild("##InspectorComponents", ImVec2(0.0f, 0.0f), ImGuiChildFlags_NavFlattened))
 		{
 			DrawComponents(context, navigation);
-			if (!DrawScript(context, navigation)) FinishScriptFieldEdit(context);
+			if (!DrawScript(context, navigation)) m_scriptEdits.Finish(context, m_scriptEngine);
 		}
 		ImGui::EndChild();
 
@@ -532,140 +303,7 @@ namespace NeneEngine
 		const ECS::Entity entity = context.selection.GetActiveEntity();
 		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(entity);
 		if (script == nullptr || !navigation.DrawHeader(NENE_ICON_FILE_CODE, "Script")) return false;
-
-		ComponentCardScope card;
-		if (script->scriptPath.empty())
-		{
-			ImGui::TextDisabled("No script assigned");
-			return false;
-		}
-
-		ImGui::TextWrapped("Path: %s", script->scriptPath.c_str());
-		const auto path = PathFromUtf8(script->scriptPath);
-		const auto* schema = m_scriptEngine.LoadFieldSchema(path, script->instructionLimit);
-
-		if (schema == nullptr)
-		{
-			ImGui::TextWrapped("Could not load script. See the Console for details.");
-			if (context.CanEdit() && ImGui::Button("Retry##ScriptLoad")) m_scriptEngine.ReloadScript(path);
-			return false;
-		}
-
-		const auto revision = m_scriptEngine.GetScriptRevision(path);
-		if (m_scriptFieldEdit && m_scriptFieldEdit->path == script->scriptPath &&
-		    m_scriptFieldEdit->scriptRevision != revision)
-			FinishScriptFieldEdit(context);
-
-		if (schema->empty())
-		{
-			ImGui::TextDisabled("This script exposes no fields");
-			return false;
-		}
-
-		const bool canEdit = context.CanEdit();
-		bool editActive = false;
-		ImGui::PushID("Script");
-		ImGui::PushID(static_cast<int>(entt::to_integral(entity)));
-		ImGui::PushID(script->scriptPath.c_str());
-		ImGui::PushID(std::to_string(revision).c_str());
-		ImGui::BeginDisabled(!canEdit);
-		for (const auto& field : *schema)
-		{
-			const auto override = script->fields.find(field.name);
-			const auto& saved = override != script->fields.end() ? override->second : field.defaultValue;
-			const bool editing = canEdit && m_scriptFieldEdit && m_scriptFieldEdit->entity == entity &&
-			                     m_scriptFieldEdit->path == script->scriptPath && m_scriptFieldEdit->field == field.name;
-			auto value = editing ? m_scriptFieldEdit->value : saved;
-			if (value.index() != field.defaultValue.index()) value = field.defaultValue;
-			const bool invalid = !IsValidScriptFieldValue(field, editing ? m_scriptFieldEdit->value : saved);
-			FieldEdits edits{};
-			edits.valueFont = context.monospaceFont;
-			edits.colors = context.themeColors;
-			ImGui::PushID(field.name.c_str());
-			if (invalid) ImGui::PushStyleColor(ImGuiCol_FrameBg, context.themeColors ? context.themeColors->danger : ImVec4(0.8f, 0.1f, 0.1f, 1.0f));
-			const bool changed = DrawScriptField(field, value, edits, context.world.GetRegistry(), m_scriptEntityFilter) &&
-			                     canEdit;
-			if (invalid) ImGui::PopStyleColor();
-			if (invalid) ImGui::TextColored(context.themeColors ? context.themeColors->danger : ImVec4(0.8f, 0.1f, 0.1f, 1.0f), "Invalid value");
-			ImGui::PopID();
-
-			if (changed)
-			{
-				if (editing)
-					m_scriptFieldEdit->value = std::move(value);
-				else
-				{
-					ScriptFieldEdit edit{entity, script->scriptPath, revision, field.name, saved,
-					                     std::move(value)};
-					FinishScriptFieldEdit(context);
-					m_scriptFieldEdit = std::move(edit);
-				}
-			}
-			if (editing || changed)
-			{
-				editActive = edits.active;
-				if (!editActive) FinishScriptFieldEdit(context);
-			}
-		}
-		ImGui::EndDisabled();
-		ImGui::PopID();
-		ImGui::PopID();
-		DrawSaveToPrefab(context, *schema);
-		ImGui::PopID();
-		ImGui::PopID();
-		return editActive;
-	}
-
-	void InspectorPanel::DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema)
-	{
-		const ECS::Entity entity = context.selection.GetActiveEntity();
-		if (!context.prefabs) return;
-		constexpr const char* popup = "Choose prefab";
-		ImGui::BeginDisabled(!context.CanEdit());
-		if (ImGui::Button("Save Script Fields to Prefab...")) ImGui::OpenPopup(popup);
-		ImGui::EndDisabled();
-		if (!ImGui::BeginPopup(popup)) return;
-
-		bool hasPrefabs = false;
-		if (context.CanEdit())
-		{
-			for (const auto& asset : context.assets.Entries())
-			{
-				if (asset.kind != AssetKind::Prefab) continue;
-				hasPrefabs = true;
-				const auto name = GenericPathToUtf8(PathFromUtf8(asset.path).lexically_relative("assets/prefabs"));
-				if (!ImGui::MenuItem(name.c_str())) continue;
-
-				try
-				{
-					FinishScriptFieldEdit(context);
-					if (m_scriptFieldEdit && m_scriptFieldEdit->entity == entity)
-						throw std::runtime_error("Correct the invalid script field before saving");
-					SaveScriptFieldsToPrefab(context, entity, name, schema);
-				}
-				catch (const std::exception& exception)
-				{
-					NENE_LOG_ERROR("Could not save script fields to prefab '{}': {}", name, exception.what());
-					context.SetStatus(EditorStatusKind::Danger, exception.what());
-				}
-				break;
-			}
-		}
-		else
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		if (!hasPrefabs) ImGui::TextDisabled("No prefab assets found");
-		ImGui::EndPopup();
-	}
-
-	void InspectorPanel::FinishScriptFieldEdit(EditorContext& context)
-	{
-		if (!m_scriptFieldEdit) return;
-		if (!context.CanEdit() ||
-		    ApplyScriptFieldEdit(context.world, context.history, m_scriptEngine, *m_scriptFieldEdit) ==
-		        ScriptFieldEditResult::ClearDraft)
-			m_scriptFieldEdit.reset();
+		return m_scriptSection.Draw(context, m_scriptEngine, m_scriptEdits, entity, *script);
 	}
 
 	void InspectorPanel::DrawEntityHeader(EditorContext& context)
@@ -691,18 +329,18 @@ namespace NeneEngine
 		const ECS::Entity entity = context.selection.GetActiveEntity();
 
 		DrawComponent<ECS::TagComponent>(context, navigation, NENE_ICON_TAG, "Tag",
-		                                 [](ECS::TagComponent& tag, FieldEdits& edits)
+		                                 [](ECS::TagComponent& tag, InspectorFieldEdits& edits)
 		                                 {
 			                                 ImGui::InputText("Name", &tag.name);
 			                                 TrackItem(edits);
 		                                 });
 
 		DrawComponent<ECS::TransformComponent>(context, navigation, NENE_ICON_TRANSFORM, "Transform",
-		                                       [this, entity](ECS::TransformComponent& transform, FieldEdits& edits)
+		                                       [this, entity](ECS::TransformComponent& transform, InspectorFieldEdits& edits)
 		                                       { DrawTransformFields(entity, transform, edits); });
 
 		DrawComponent<ECS::MeshRendererComponent>(context, navigation, NENE_ICON_MESH, "Mesh Renderer",
-		                                          [](ECS::MeshRendererComponent& meshRenderer, FieldEdits& edits)
+		                                          [](ECS::MeshRendererComponent& meshRenderer, InspectorFieldEdits& edits)
 		                                          {
 			                                          EnumCombo("Primitive", meshRenderer.primitiveType,
 			                                                    kPrimitiveTypeNames, edits);
@@ -717,7 +355,7 @@ namespace NeneEngine
 
 		DrawComponent<ECS::ColliderComponent>(
 		    context, navigation, NENE_ICON_COLLIDER, "Collider",
-		    [](ECS::ColliderComponent& collider, FieldEdits& edits)
+		    [](ECS::ColliderComponent& collider, InspectorFieldEdits& edits)
 		    {
 			    EnumCombo("Type", collider.type, kColliderTypeNames, edits);
 			    if (collider.type == ECS::ColliderType::Box)
@@ -728,7 +366,7 @@ namespace NeneEngine
 		    });
 
 		DrawComponent<ECS::RigidbodyComponent>(context, navigation, NENE_ICON_RIGIDBODY, "Rigidbody",
-		                                       [](ECS::RigidbodyComponent& rigidbody, FieldEdits& edits)
+		                                       [](ECS::RigidbodyComponent& rigidbody, InspectorFieldEdits& edits)
 		                                       {
 			                                       DragFloat("Mass", rigidbody.mass, 0.01f, edits, kMinMass, 10000.0f);
 			                                       Checkbox("Use Gravity", rigidbody.useGravity, edits);
@@ -747,7 +385,7 @@ namespace NeneEngine
 		}
 
 		DrawComponent<ECS::MovementComponent>(context, navigation, NENE_ICON_MOVEMENT, "Movement",
-		                                      [](ECS::MovementComponent& movement, FieldEdits& edits)
+		                                      [](ECS::MovementComponent& movement, InspectorFieldEdits& edits)
 		                                      {
 			                                      DragVec3("Velocity", movement.velocity, 0.05f, edits);
 			                                      Checkbox("Oscillate", movement.useOscillation, edits);
@@ -761,7 +399,7 @@ namespace NeneEngine
 
 		DrawComponent<ECS::PlayerControllerComponent>(
 		    context, navigation, NENE_ICON_CONTROLLER, "Player Controller",
-		    [](ECS::PlayerControllerComponent& controller, FieldEdits& edits)
+		    [](ECS::PlayerControllerComponent& controller, InspectorFieldEdits& edits)
 		    {
 			    DragFloat("Move Speed", controller.moveSpeed, 0.05f, edits, 0.0f, 100.0f);
 			    DragFloat("Jump Speed", controller.jumpSpeed, 0.05f, edits, 0.0f, 100.0f);
@@ -769,7 +407,7 @@ namespace NeneEngine
 
 		DrawComponent<ECS::PrimitiveControlComponent>(
 		    context, navigation, NENE_ICON_CONTROLLER, "Primitive Control",
-		    [](ECS::PrimitiveControlComponent& control, FieldEdits& edits)
+		    [](ECS::PrimitiveControlComponent& control, InspectorFieldEdits& edits)
 		    {
 			    DragFloat("Move Speed", control.moveSpeed, 0.05f, edits, 0.0f, 100.0f);
 			    DragFloat("Scale Smoothing", control.scaleSmoothing, 0.1f, edits, 0.0f, 100.0f);
@@ -778,7 +416,7 @@ namespace NeneEngine
 
 		DrawComponent<ECS::CameraComponent>(
 		    context, navigation, NENE_ICON_CAMERA, "Camera",
-		    [](ECS::CameraComponent& camera, FieldEdits& edits)
+		    [](ECS::CameraComponent& camera, InspectorFieldEdits& edits)
 		    {
 			    DragFloat("FOV", camera.fovDegrees, 0.1f, edits, 1.0f, 179.0f);
 			    DragFloat("Near", camera.nearPlane, 0.01f, edits, 0.001f, camera.farPlane);
@@ -788,7 +426,7 @@ namespace NeneEngine
 
 		DrawComponent<ECS::CameraControllerComponent>(
 		    context, navigation, NENE_ICON_CONTROLLER, "Camera Controller",
-		    [](ECS::CameraControllerComponent& controller, FieldEdits& edits)
+		    [](ECS::CameraControllerComponent& controller, InspectorFieldEdits& edits)
 		    {
 			    DragFloat("Move Speed", controller.moveSpeed, 0.05f, edits, 0.0f, 100.0f);
 			    DragFloat("Sprint Multiplier", controller.sprintMultiplier, 0.05f, edits, 1.0f, 20.0f);
@@ -915,7 +553,7 @@ namespace NeneEngine
 		m_tintBefore = material->tint;
 	}
 
-	void InspectorPanel::DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits)
+	void InspectorPanel::DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits)
 	{
 		DragVec3("Position", transform.position, kPositionDragSpeed, edits);
 

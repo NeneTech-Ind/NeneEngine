@@ -309,6 +309,7 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorPlayActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorScriptActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorScriptReloadFlow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/InspectorScriptEdits.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"

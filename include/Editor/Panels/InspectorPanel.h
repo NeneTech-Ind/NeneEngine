@@ -5,14 +5,12 @@
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Entity.h"
 #include "Editor/Commands/IEditorCommand.h"
-#include "Editor/EditorScriptActions.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/InspectorComponentEdits.h"
+#include "Editor/InspectorScriptEdits.h"
 #include "Editor/Theme/EditorIcons.h"
-#include "Editor/Theme/EditorThemeConfig.h"
-#include "Scripting/ScriptFieldSchema.h"
+#include "Editor/Panels/InspectorScriptSection.h"
 
-#include <EASTL/optional.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
 #include <glm/glm.hpp>
@@ -23,6 +21,7 @@
 namespace NeneEngine
 {
 	class ScriptEngine;
+	struct InspectorFieldEdits;
 
 	namespace ECS
 	{
@@ -50,16 +49,8 @@ namespace NeneEngine
 			m_eulerEntity = ECS::NullEntity;
 			m_colorEntity = ECS::NullEntity;
 			m_materialError.clear();
-			m_scriptFieldEdit.reset();
+			m_scriptEdits.Clear();
 		}
-
-		struct FieldEdits
-		{
-			InspectorComponentEdits::FrameEvents component;
-			bool active = false;
-			ImFont* valueFont = nullptr;
-			const EditorThemeColorsConfig* colors = nullptr;
-		};
 
 	  private:
 		struct SectionNavigation
@@ -83,7 +74,7 @@ namespace NeneEngine
 		void DrawComponents(EditorContext& context, SectionNavigation& navigation);
 		void DrawAddComponent(EditorContext& context, float width);
 		bool DrawAddScript(EditorContext& context);
-		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits);
+		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
 		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
 		                       const ECS::MeshRendererComponent& material, bool texture);
@@ -91,15 +82,13 @@ namespace NeneEngine
 		void CommitPendingTint(EditorContext& context);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
-		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
-		void FinishScriptFieldEdit(EditorContext& context);
 
 		InspectorComponentEdits m_componentEdits;
 
 		ScriptEngine& m_scriptEngine;
 		eastl::vector<std::string> m_scriptChoices;
-		eastl::optional<ScriptFieldEdit> m_scriptFieldEdit;
-		ImGuiTextFilter m_scriptEntityFilter;
+		InspectorScriptEdits m_scriptEdits;
+		InspectorScriptSection m_scriptSection;
 		eastl::unique_ptr<IEditorCommand> m_pendingCommand;
 
 		ECS::Entity m_eulerEntity = ECS::NullEntity;
