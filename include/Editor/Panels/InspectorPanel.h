@@ -2,33 +2,25 @@
 
 #pragma once
 
-#include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Entity.h"
 #include "Editor/Commands/IEditorCommand.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/InspectorMaterialEdits.h"
 #include "Editor/InspectorScriptEdits.h"
+#include "Editor/Panels/InspectorComponentFields.h"
 #include "Editor/Panels/InspectorMaterialSection.h"
 #include "Editor/Panels/InspectorScriptSection.h"
 #include "Editor/Theme/EditorIcons.h"
 
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
-#include <glm/glm.hpp>
-#include <glm/gtc/quaternion.hpp>
 
 #include <string>
 
 namespace NeneEngine
 {
 	class ScriptEngine;
-	struct InspectorFieldEdits;
-
-	namespace ECS
-	{
-		struct TransformComponent;
-	}
 
 	class InspectorPanel final : public IEditorPanel
 	{
@@ -48,7 +40,7 @@ namespace NeneEngine
 		void OnSceneLoaded() override
 		{
 			m_componentEdits.Clear();
-			m_eulerEntity = ECS::NullEntity;
+			m_transformFields.Clear();
 			m_materialEdits.Clear();
 			m_materialSection.Clear();
 			m_scriptEdits.Clear();
@@ -76,7 +68,6 @@ namespace NeneEngine
 		void DrawComponents(EditorContext& context, SectionNavigation& navigation);
 		void DrawAddComponent(EditorContext& context, float width);
 		bool DrawAddScript(EditorContext& context);
-		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
@@ -89,9 +80,7 @@ namespace NeneEngine
 		InspectorScriptSection m_scriptSection;
 		eastl::unique_ptr<IEditorCommand> m_pendingCommand;
 
-		ECS::Entity m_eulerEntity = ECS::NullEntity;
-		glm::quat m_eulerSource = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-		glm::vec3 m_eulerDegrees = {0.0f, 0.0f, 0.0f};
+		InspectorTransformFields m_transformFields;
 
 		InspectorMaterialEdits m_materialEdits;
 		InspectorMaterialSection m_materialSection;
