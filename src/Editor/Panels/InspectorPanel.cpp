@@ -22,6 +22,7 @@
 #include "Editor/EditorComponentActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorScriptActions.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
@@ -493,7 +494,7 @@ namespace NeneEngine
 			m_componentEdits.Clear();
 			m_colorEntity = ECS::NullEntity;
 		}
-		FinishScriptFieldEdit(context);
+		m_scriptEdits.Finish(context, m_scriptEngine);
 	}
 
 	void InspectorPanel::Draw(EditorContext& context)
@@ -519,7 +520,7 @@ namespace NeneEngine
 		if (ImGui::BeginChild("##InspectorComponents", ImVec2(0.0f, 0.0f), ImGuiChildFlags_NavFlattened))
 		{
 			DrawComponents(context, navigation);
-			if (!DrawScript(context, navigation)) FinishScriptFieldEdit(context);
+			if (!DrawScript(context, navigation)) m_scriptEdits.Finish(context, m_scriptEngine);
 		}
 		ImGui::EndChild();
 
@@ -552,9 +553,7 @@ namespace NeneEngine
 		}
 
 		const auto revision = m_scriptEngine.GetScriptRevision(path);
-		if (m_scriptFieldEdit && m_scriptFieldEdit->path == script->scriptPath &&
-		    m_scriptFieldEdit->scriptRevision != revision)
-			FinishScriptFieldEdit(context);
+		m_scriptEdits.FinishOnRevisionChange(context, m_scriptEngine, script->scriptPath, revision);
 
 		if (schema->empty())
 		{
@@ -573,11 +572,12 @@ namespace NeneEngine
 		{
 			const auto override = script->fields.find(field.name);
 			const auto& saved = override != script->fields.end() ? override->second : field.defaultValue;
-			const bool editing = canEdit && m_scriptFieldEdit && m_scriptFieldEdit->entity == entity &&
-			                     m_scriptFieldEdit->path == script->scriptPath && m_scriptFieldEdit->field == field.name;
-			auto value = editing ? m_scriptFieldEdit->value : saved;
+			const auto* draft = canEdit ? m_scriptEdits.GetDraftValue(entity, script->scriptPath, field.name) : nullptr;
+			const bool editing = draft != nullptr;
+			const auto& currentValue = editing ? *draft : saved;
+			auto value = currentValue;
 			if (value.index() != field.defaultValue.index()) value = field.defaultValue;
-			const bool invalid = !IsValidScriptFieldValue(field, editing ? m_scriptFieldEdit->value : saved);
+			const bool invalid = !IsValidScriptFieldValue(field, currentValue);
 			FieldEdits edits{};
 			edits.valueFont = context.monospaceFont;
 			edits.colors = context.themeColors;
@@ -590,21 +590,12 @@ namespace NeneEngine
 			ImGui::PopID();
 
 			if (changed)
-			{
-				if (editing)
-					m_scriptFieldEdit->value = std::move(value);
-				else
-				{
-					ScriptFieldEdit edit{entity, script->scriptPath, revision, field.name, saved,
-					                     std::move(value)};
-					FinishScriptFieldEdit(context);
-					m_scriptFieldEdit = std::move(edit);
-				}
-			}
+				m_scriptEdits.Update(context, m_scriptEngine, entity, script->scriptPath, revision, field.name, saved,
+				                     std::move(value));
 			if (editing || changed)
 			{
 				editActive = edits.active;
-				if (!editActive) FinishScriptFieldEdit(context);
+				if (!editActive) m_scriptEdits.Finish(context, m_scriptEngine);
 			}
 		}
 		ImGui::EndDisabled();
@@ -638,8 +629,8 @@ namespace NeneEngine
 
 				try
 				{
-					FinishScriptFieldEdit(context);
-					if (m_scriptFieldEdit && m_scriptFieldEdit->entity == entity)
+					m_scriptEdits.Finish(context, m_scriptEngine);
+					if (m_scriptEdits.HasDraftFor(entity))
 						throw std::runtime_error("Correct the invalid script field before saving");
 					SaveScriptFieldsToPrefab(context, entity, name, schema);
 				}
@@ -657,15 +648,6 @@ namespace NeneEngine
 		}
 		if (!hasPrefabs) ImGui::TextDisabled("No prefab assets found");
 		ImGui::EndPopup();
-	}
-
-	void InspectorPanel::FinishScriptFieldEdit(EditorContext& context)
-	{
-		if (!m_scriptFieldEdit) return;
-		if (!context.CanEdit() ||
-		    ApplyScriptFieldEdit(context.world, context.history, m_scriptEngine, *m_scriptFieldEdit) ==
-		        ScriptFieldEditResult::ClearDraft)
-			m_scriptFieldEdit.reset();
 	}
 
 	void InspectorPanel::DrawEntityHeader(EditorContext& context)

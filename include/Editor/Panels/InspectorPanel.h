@@ -5,14 +5,13 @@
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Entity.h"
 #include "Editor/Commands/IEditorCommand.h"
-#include "Editor/EditorScriptActions.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/InspectorComponentEdits.h"
+#include "Editor/InspectorScriptEdits.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Scripting/ScriptFieldSchema.h"
 
-#include <EASTL/optional.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
 #include <glm/glm.hpp>
@@ -50,7 +49,7 @@ namespace NeneEngine
 			m_eulerEntity = ECS::NullEntity;
 			m_colorEntity = ECS::NullEntity;
 			m_materialError.clear();
-			m_scriptFieldEdit.reset();
+			m_scriptEdits.Clear();
 		}
 
 		struct FieldEdits
@@ -92,13 +91,12 @@ namespace NeneEngine
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
 		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
-		void FinishScriptFieldEdit(EditorContext& context);
 
 		InspectorComponentEdits m_componentEdits;
 
 		ScriptEngine& m_scriptEngine;
 		eastl::vector<std::string> m_scriptChoices;
-		eastl::optional<ScriptFieldEdit> m_scriptFieldEdit;
+		InspectorScriptEdits m_scriptEdits;
 		ImGuiTextFilter m_scriptEntityFilter;
 		eastl::unique_ptr<IEditorCommand> m_pendingCommand;
 
