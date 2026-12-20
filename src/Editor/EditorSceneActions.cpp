@@ -18,4 +18,10 @@ namespace NeneEngine
 		snapshot.Clear();
 		context.selection.Clear();
 	}
+
+	void SaveEditorScene(const std::filesystem::path& path, EditorContext& context)
+	{
+		SceneSerializer::SaveToFile(context.world, path);
+		context.history.MarkSaved();
+	}
 } // namespace NeneEngine

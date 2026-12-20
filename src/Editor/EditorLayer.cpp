@@ -517,9 +517,8 @@ namespace NeneEngine
 		{
 			const auto path = saveAs || m_scenePath.empty() ? ChooseSceneFile(true, m_scenePath) : m_scenePath;
 			if (path.empty()) return false;
-			SceneSerializer::SaveToFile(m_context->world, path);
+			SaveEditorScene(path, *m_context);
 			m_scenePath = path;
-			m_history.MarkSaved();
 			m_context->SetStatus(EditorStatusKind::Success, "Saved: " + ToUtf8(path.filename()));
 			NENE_LOG_INFO("Saved: {}", ToUtf8(path));
 			return true;
