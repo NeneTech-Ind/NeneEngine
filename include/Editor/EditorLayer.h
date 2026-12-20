@@ -81,7 +81,6 @@ namespace NeneEngine
 		void SetMode(EditorMode mode);
 		[[nodiscard]] auto CollectDockPanels() const;
 		void DrawPanels();
-		void DrawFocusedPlayPanels();
 		void ApplyInputCapture();
 		void LoadMascots();
 		void ReleaseMascots();

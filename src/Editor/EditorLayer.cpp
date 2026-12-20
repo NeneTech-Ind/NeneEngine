@@ -3,7 +3,9 @@
 #include "Editor/EditorLayer.h"
 
 #include "EditorDockLayout.h"
+#include "EditorFocusedPlayView.h"
 #include "EditorMainMenu.h"
+#include "EditorSaveChangesDialog.h"
 #include "EditorSceneFileDialog.h"
 #include "EditorStatusBar.h"
 #include "EditorTitleBar.h"
@@ -23,9 +25,7 @@
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/StatisticsPanel.h"
 #include "Editor/Panels/ViewportPanel.h"
-#include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeLoader.h"
-#include "Editor/Theme/EditorWidgets.h"
 #include "GameStates/GameStateMachine.h"
 #include "Graphics/Backend/IImGuiBackend.h"
 #include "Input/InputDevice.h"
@@ -33,7 +33,6 @@
 #include "Scene/SceneSerializer.h"
 #include <EASTL/algorithm.h>
 #include <EASTL/fixed_vector.h>
-#include <EASTL/optional.h>
 #include <Windows.h>
 
 #include <ImGuizmo.h>
@@ -46,18 +45,9 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr const char* kFocusedViewportName = "##FocusedPlayViewport";
-		constexpr const char* kFocusedConsoleName = NENE_ICON_FILE_CODE " Console###FocusedPlayConsole";
-		constexpr ImGuiWindowFlags kFocusedPanelFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-		                                                ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
-		                                                ImGuiWindowFlags_NoSavedSettings;
-		constexpr float kFocusedConsoleHeightRatio = 0.35f;
 		constexpr const char* kMascotFiles[] = {"mascot_sleep_256.png", "mascot_search_256.png", "mascot_happy_256.png",
 		                                        "mascot_scared_256.png"};
 		static_assert(std::size(kMascotFiles) == static_cast<size_t>(EditorMascotPose::Count));
-
-		constexpr const char* kSaveChangesDialog = "Save changes?";
-		constexpr float kSaveChangesTextWidth = 320.0f;
 
 		std::string ToUtf8(const std::filesystem::path& path)
 		{
@@ -314,7 +304,7 @@ namespace NeneEngine
 			    if (m_panelState.IsPlayConsoleVisible())
 			    {
 				    m_panelState.SetPlayConsoleVisible(false);
-				    ImGui::SetWindowFocus(kFocusedViewportName);
+				    FocusEditorPlayViewport();
 			    }
 			    else OpenConsole();
 		    },
@@ -390,51 +380,14 @@ namespace NeneEngine
 	void EditorLayer::DrawSaveChangesDialog()
 	{
 		if (!m_unsavedSceneFlow.HasPendingAction()) return;
-		if (!ImGui::IsPopupOpen(kSaveChangesDialog)) ImGui::OpenPopup(kSaveChangesDialog);
-
-		const ImGuiViewport* viewport = ImGui::GetMainViewport();
-		ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		constexpr ImGuiWindowFlags flags =
-		    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
-		if (!ImGui::BeginPopupModal(kSaveChangesDialog, nullptr, flags)) return;
-
 		const std::string sceneName = m_scenePath.empty() ? "Untitled" : ToUtf8(m_scenePath.filename());
-		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ScaledSize(kSaveChangesTextWidth));
-		ImGui::Text("Save changes to %s?", sceneName.c_str());
-		const auto& saveError = m_unsavedSceneFlow.GetSaveError();
-		if (!saveError.empty())
-		{
-			ImGui::PushStyleColor(ImGuiCol_Text, m_themeService.GetColors().danger);
-			ImGui::TextUnformatted(saveError.c_str());
-			ImGui::PopStyleColor();
-		}
-		ImGui::PopTextWrapPos();
-		ImGui::Spacing();
-
-		const bool save = ImGui::Button("Save");
-		ImGui::SameLine();
-		const bool discard = ImGui::Button("Don't Save");
-		ImGui::SameLine();
-		const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-		ImGui::SetItemDefaultFocus();
-
-		std::string error;
-		bool saved = false;
-		if (save && !cancel)
-		{
-			SetMode(EditorMode::Edit);
-			saved = SaveScene(false, &error);
-		}
-
-		using Decision = EditorUnsavedSceneFlow::Decision;
-		eastl::optional<SceneAction> action;
-		if (cancel) action = m_unsavedSceneFlow.Resolve(Decision::Cancel);
-		else if (discard) action = m_unsavedSceneFlow.Resolve(Decision::Discard);
-		else if (save)
-			action = m_unsavedSceneFlow.Resolve(saved ? Decision::Saved : Decision::SaveFailed, std::move(error));
-
-		if (action) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
+		const auto action = DrawEditorSaveChangesDialog(
+		    m_unsavedSceneFlow, sceneName.c_str(), m_themeService.GetColors().danger,
+		    [this](std::string& error)
+		    {
+			    SetMode(EditorMode::Edit);
+			    return SaveScene(false, &error);
+		    });
 		if (!action) return;
 
 		m_exitRequested = false;
@@ -509,7 +462,7 @@ namespace NeneEngine
 		if (m_panelState.IsPlayViewportFocused())
 		{
 			m_panelState.SetPlayConsoleVisible(true);
-			ImGui::SetWindowFocus(kFocusedConsoleName);
+			FocusEditorPlayConsole();
 			return;
 		}
 
@@ -631,7 +584,7 @@ namespace NeneEngine
 		for (auto& entry : m_panelState.Entries()) entry.panel->Update(*m_context);
 		if (m_panelState.IsPlayViewportFocused())
 		{
-			DrawFocusedPlayPanels();
+			DrawEditorFocusedPlayView(*m_context, m_panelState);
 			return;
 		}
 
@@ -663,43 +616,6 @@ namespace NeneEngine
 
 		// A later tab can take focus as it reappears. Apply the explicit request after all panels are submitted.
 		if (requestedFocus != nullptr) ImGui::SetWindowFocus(requestedFocus);
-	}
-
-	void EditorLayer::DrawFocusedPlayPanels()
-	{
-		const ImGuiViewport* viewport = ImGui::GetMainViewport();
-		const float gap = ImGui::GetStyle().DockingSeparatorSize;
-		const ImVec2 size = EditorDockLayout::ComputeSize();
-		const ImVec2 pos(viewport->WorkPos.x + gap, viewport->WorkPos.y + gap);
-		const bool consoleVisible = m_panelState.IsPlayConsoleVisible();
-		const float consoleHeight = consoleVisible ? size.y * kFocusedConsoleHeightRatio : 0.0f;
-		const float viewportHeight = (eastl::max)(1.0f, size.y - consoleHeight - (consoleVisible ? gap : 0.0f));
-
-		for (auto& entry : m_panelState.Entries())
-		{
-			if (auto* scene = dynamic_cast<ViewportPanel*>(entry.panel.get()))
-			{
-				ImGui::SetNextWindowViewport(viewport->ID);
-				ImGui::SetNextWindowPos(pos);
-				ImGui::SetNextWindowSize(ImVec2(size.x, viewportHeight));
-				const ImGuiWindowFlags flags = kFocusedPanelFlags | ImGuiWindowFlags_NoTitleBar | scene->GetWindowFlags();
-				if (ImGui::Begin(kFocusedViewportName, nullptr, flags)) scene->DrawPlayPreview(*m_context);
-				ImGui::End();
-			}
-			else if (auto* console = dynamic_cast<ConsolePanel*>(entry.panel.get());
-			         console && m_panelState.IsPlayConsoleVisible())
-			{
-				ImGui::SetNextWindowViewport(viewport->ID);
-				ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + viewportHeight + gap));
-				ImGui::SetNextWindowSize(ImVec2(size.x, consoleHeight));
-				bool open = true;
-				const bool draw = ImGui::Begin(kFocusedConsoleName, &open, kFocusedPanelFlags);
-				m_panelState.SetPlayConsoleVisible(open);
-				if (draw) console->Draw(*m_context);
-				ImGui::End();
-				if (!m_panelState.IsPlayConsoleVisible()) ImGui::SetWindowFocus(kFocusedViewportName);
-			}
-		}
 	}
 
 	void EditorLayer::ApplyInputCapture()
