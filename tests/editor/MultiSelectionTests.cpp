@@ -21,8 +21,12 @@
 #include "Editor/ViewportTransformEdit.h"
 #include "Scene/SceneSerializer.h"
 
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <imgui.h>
 
 namespace
@@ -366,6 +370,62 @@ namespace
 
 		snapshot.Restore(world);
 		checkReplacement();
+	}
+
+	void TestSaveEditorScene()
+	{
+		World world;
+		EditorHistory history;
+		EditorContext context{world, history};
+		const Entity entity = AddEntity(world, "Saved entity");
+		auto& transform = world.GetRegistry().get<TransformComponent>(entity);
+		const auto original = transform;
+		transform.position.x = 1.0f;
+		history.RecordComponentChange("First edit", entity, original, transform);
+		const auto saved = transform;
+		transform.position.x = 2.0f;
+		history.RecordComponentChange("Second edit", entity, saved, transform);
+		Check(history.Undo(world) && history.IsDirty(), "The scene must have unsaved edits before saving");
+
+		const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+		const auto directory = std::filesystem::temp_directory_path() / ("nene_editor_save_" + std::to_string(stamp));
+		Check(std::filesystem::create_directory(directory), "Could not create a private scene test directory");
+		const auto path = directory / "scene.json";
+		SaveEditorScene(path, context);
+
+		World reloaded;
+		SceneSerializer::LoadFromFile(path, reloaded);
+		const auto tags = reloaded.GetRegistry().view<const TagComponent>();
+		Check(tags.size() == 1 && tags.get<const TagComponent>(tags.front()).name == "Saved entity",
+		      "The saved file must contain the active scene entity");
+		Check(reloaded.GetRegistry().get<TransformComponent>(tags.front()).position.x == 1.0f,
+		      "The saved file must contain the edit at the current history position");
+		Check(!history.IsDirty() && history.CanUndo() && history.CanRedo(),
+		      "Saving must mark the current history position clean and keep Undo and Redo");
+		Check(history.Undo(world) && transform.position.x == 0.0f && history.IsDirty(),
+		      "Undo away from the saved edit must make the scene dirty");
+		Check(history.Redo(world) && transform.position.x == 1.0f && !history.IsDirty(),
+		      "Redo back to the saved edit must make the scene clean");
+		Check(history.Redo(world) && transform.position.x == 2.0f && history.IsDirty(),
+		      "Redo beyond the saved edit must make the scene dirty");
+
+		const auto invalidPath = directory / "missing" / "scene.json";
+		bool saveFailed = false;
+		try
+		{
+			SaveEditorScene(invalidPath, context);
+		}
+		catch (const std::runtime_error&)
+		{
+			saveFailed = true;
+		}
+		Check(saveFailed && !std::filesystem::exists(invalidPath),
+		      "Saving into a missing directory must report the write error");
+		Check(history.IsDirty(), "A write error must leave the unsaved edit dirty");
+		Check(history.Undo(world) && transform.position.x == 1.0f && !history.IsDirty(),
+		      "A write error must preserve the previous saved position");
+		std::filesystem::remove(path);
+		std::filesystem::remove(directory);
 	}
 
 	void TestInspectorComponentEdits()
@@ -839,6 +899,7 @@ int main()
 	TestUnsavedSceneFlowSave();
 	TestUnsavedSceneFlowDiscardAndCancel();
 	TestApplyEditorScene();
+	TestSaveEditorScene();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestTranslation();
