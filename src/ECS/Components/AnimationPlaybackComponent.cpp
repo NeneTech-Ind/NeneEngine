@@ -14,7 +14,6 @@ namespace NeneEngine::ECS
 	namespace
 	{
 		using State = AnimationPlaybackComponent::State;
-		using StateClips = AnimationPlaybackComponent::StateClips;
 
 		bool ValidateClips(const ozz::animation::Skeleton* skeleton, std::initializer_list<const AnimationClip*> clips)
 		{
@@ -52,32 +51,12 @@ namespace NeneEngine::ECS
 			return true;
 		}
 
-		struct Transition
+		bool ValidateMachine(const ozz::animation::Skeleton* skeleton, const AnimationStateMachine& machine,
+		                     const AnimationClip* current = nullptr)
 		{
-			State from;
-			State to;
-			bool (*matches)(bool moving, bool actionRequested, bool finished);
-		};
-
-		constexpr Transition kTransitions[] = {
-		    {State::Idle, State::Move, [](bool moving, bool, bool) { return moving; }},
-		    {State::Move, State::Action, [](bool, bool requested, bool) { return requested; }},
-		    {State::Move, State::Idle, [](bool moving, bool, bool) { return !moving; }},
-		    {State::Action, State::Move, [](bool moving, bool, bool finished) { return finished && moving; }},
-		    {State::Action, State::Idle, [](bool moving, bool, bool finished) { return finished && !moving; }},
-		};
-
-		struct StatePlayback
-		{
-			eastl::shared_ptr<const AnimationClip> StateClips::* clip;
-			ClipPlayer::Mode mode;
-		};
-
-		constexpr StatePlayback kStatePlayback[] = {
-		    {&StateClips::idle, ClipPlayer::Mode::Loop},
-		    {&StateClips::move, ClipPlayer::Mode::Loop},
-		    {&StateClips::action, ClipPlayer::Mode::OneShot},
-		};
+			const auto& states = machine.states;
+			return ValidateClips(skeleton, {current, states[0].clip.get(), states[1].clip.get(), states[2].clip.get()});
+		}
 	} // namespace
 
 	double AnimationPlaybackComponent::GetNormalizedTime() const noexcept
@@ -90,15 +69,14 @@ namespace NeneEngine::ECS
 
 	bool AnimationPlaybackComponent::BindSkeleton(eastl::shared_ptr<const ozz::animation::Skeleton> skeleton)
 	{
-		if (!skeleton || skeleton->num_joints() == 0 ||
-		    !ValidateClips(skeleton.get(),
-		                   {m_clip.get(), m_stateClips.idle.get(), m_stateClips.move.get(), m_stateClips.action.get()}))
+		if (!skeleton || skeleton->num_joints() == 0 || !ValidateMachine(skeleton.get(), m_machine, m_clip.get()))
 			return false;
 
 		std::vector<ozz::math::Float4x4> pose(skeleton->num_joints());
 		const auto localPose = m_clip ? GetLocalPose() : skeleton->joint_rest_poses();
 		if (!ComputeGlobalPose(*skeleton, localPose, {pose.data(), pose.size()})) return false;
 
+		m_forcePoseUpdate = true;
 		m_skeleton = std::move(skeleton);
 		m_modelSpacePose = std::move(pose);
 		return true;
@@ -106,27 +84,49 @@ namespace NeneEngine::ECS
 
 	bool AnimationPlaybackComponent::ConfigureStateClips(StateClips clips, double startPhase)
 	{
-		if (!clips.idle || !clips.move || !clips.action || !std::isfinite(clips.transitionDurationSeconds) ||
-		    clips.transitionDurationSeconds < 0.0 ||
-		    !ValidateClips(m_skeleton.get(), {clips.idle.get(), clips.move.get(), clips.action.get()}))
+		if (!clips.idle || !clips.move || !clips.action) return false;
+		using Condition = AnimationStateMachine::Condition;
+		AnimationStateMachine machine;
+		machine.transitionDurationSeconds = clips.transitionDurationSeconds;
+		machine.states = {{{std::move(clips.idle), ClipPlayer::Mode::Loop},
+		                   {std::move(clips.move), ClipPlayer::Mode::Loop},
+		                   {std::move(clips.action), ClipPlayer::Mode::OneShot}}};
+		machine.transitions = {
+		    {State::Idle, State::Move, Condition::Moving},
+		    {State::Move, State::Action, Condition::ActionRequested},
+		    {State::Move, State::Idle, Condition::NotMoving},
+		    {State::Action, State::Move, Condition::FinishedAndMoving},
+		    {State::Action, State::Idle, Condition::FinishedAndNotMoving},
+		};
+		return ApplyStateMachine(std::move(machine), startPhase, false);
+	}
+
+	bool AnimationPlaybackComponent::ApplyStateMachine(AnimationStateMachine machine, double startPhase, bool reload)
+	{
+		if (!std::isfinite(machine.transitionDurationSeconds) || machine.transitionDurationSeconds < 0.0 ||
+		    !ValidateMachine(m_skeleton.get(), machine))
 			return false;
-		if (!PlayClip(clips.idle, ClipPlayer::Mode::Loop, 0.0, startPhase))
+
+		const bool keepState = reload && m_state && machine.Get(*m_state).clip;
+		const State state = keepState ? *m_state : machine.initialState;
+		const auto& next = machine.Get(state);
+		// Editing only the rules must leave the current sampling context and any in-flight blend intact.
+		if (!keepState || next.clip != m_clip || next.mode != m_machine.Get(state).mode)
 		{
-			NENE_LOG_ERROR("Could not start animation clip '{}' from '{}'", clips.idle->GetName(),
-			               clips.idle->GetSourcePath());
-			return false;
+			const double duration = reload ? machine.transitionDurationSeconds : 0.0;
+			if (!PlayClip(next.clip, next.mode, duration, startPhase, keepState)) return false;
 		}
-		m_stateClips = std::move(clips);
-		m_state = State::Idle;
-		m_actionRequested = false;
+		m_machine = std::move(machine);
+		m_state = state;
+		if (!keepState) m_actionRequested = false;
 		return true;
 	}
 
 	bool AnimationPlaybackComponent::EnterState(State state)
 	{
-		const auto& playback = kStatePlayback[static_cast<unsigned>(state)];
-		const double duration = m_state ? m_stateClips.transitionDurationSeconds : 0.0;
-		if (!PlayClip(m_stateClips.*playback.clip, playback.mode, duration)) return false;
+		const auto& playback = m_machine.Get(state);
+		const double duration = m_state ? m_machine.transitionDurationSeconds : 0.0;
+		if (!PlayClip(playback.clip, playback.mode, duration)) return false;
 		m_state = state;
 		return true;
 	}
@@ -137,24 +137,28 @@ namespace NeneEngine::ECS
 		return m_movementTransitionEnabled;
 	}
 
-	void AnimationPlaybackComponent::Update(float deltaTime)
+	bool AnimationPlaybackComponent::UpdatePlayback(float deltaTime)
 	{
-		if (m_stateClips.idle && !m_state) (void)EnterState(State::Idle);
+		if (!m_state && m_machine.Get(m_machine.initialState).clip) (void)EnterState(m_machine.initialState);
 
+		const auto previousPlayerState = player.GetState();
 		player.Update(deltaTime);
+		if (previousPlayerState != player.GetState()) m_forcePoseUpdate = true;
 		const bool actionRequested = std::exchange(m_actionRequested, false);
 		if (m_state)
 		{
 			const bool finished = player.GetState() == ClipPlayer::State::Finished;
 			const bool moving = m_moving && m_movementTransitionEnabled;
-			for (const auto& transition : kTransitions)
-			{
-				if (transition.from != m_state || !transition.matches(moving, actionRequested, finished)) continue;
-				if (EnterState(transition.to)) return;
-				break;
-			}
+			const auto next = m_machine.NextState(*m_state, moving, actionRequested, finished);
+			if (next && EnterState(*next)) return true;
 		}
-		SamplePose(deltaTime);
+		// Blend time follows the simulation even on frames that reuse the previous pose.
+		if (m_poseTransition.IsBlending())
+		{
+			m_poseTransition.Update(deltaTime);
+			if (m_poseTransition.IsFinished()) m_forcePoseUpdate = true;
+		}
+		return false;
 	}
 
 	bool AnimationPlaybackComponent::Play(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
@@ -165,31 +169,35 @@ namespace NeneEngine::ECS
 		{
 			if (!ValidateClips(m_skeleton.get(), {clip.get()})) return false;
 		}
-		else if (!ValidateClips(nullptr, {m_clip.get(), m_stateClips.idle.get(), m_stateClips.move.get(),
-		                                  m_stateClips.action.get(), clip.get()}))
+		else if (!ValidateMachine(nullptr, m_machine, clip.get()) ||
+		         !ValidateClips(nullptr, {m_clip.get(), clip.get()}))
 			return false;
 		return PlayClip(std::move(clip), mode, 0.0, startPhase);
 	}
 
 	bool AnimationPlaybackComponent::PlayClip(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
-	                                          double transitionDurationSeconds, double startPhase)
+	                                          double transitionDurationSeconds, double startPhase, bool preservePhase)
 	{
+		if (!clip) return false;
 		ClipPlayer nextPlayer = player;
-		if (!clip || !nextPlayer.Play(clip->GetDurationSeconds(), mode, startPhase)) return false;
+		const bool ready = preservePhase ? nextPlayer.Retarget(clip->GetDurationSeconds(), mode)
+		                                 : nextPlayer.Play(clip->GetDurationSeconds(), mode, startPhase);
+		if (!ready) return false;
 
 		const auto& animation = clip->GetAnimation();
 		auto context = std::make_unique<ozz::animation::SamplingJob::Context>(animation.num_tracks());
 		std::vector<ozz::math::SoaTransform> pose(animation.num_soa_tracks());
 		if (!clip->SampleLocalPose(nextPlayer.GetTimeSeconds(), *context, {pose.data(), pose.size()})) return false;
-		ResetTransition();
-		// Only the prevalidated state clips use a nonzero transition duration.
-		if (transitionDurationSeconds > 0.0 && m_clip && m_poseTransition.Start(transitionDurationSeconds))
+		PoseTransition transition;
+		if (transitionDurationSeconds > 0.0 && m_clip && transition.Start(transitionDurationSeconds))
 		{
 			m_transitionSource = m_localPose;
+			m_poseTransition = transition;
 			m_transitionTarget = std::move(pose);
 		}
 		else
 		{
+			ResetTransition();
 			m_localPose = std::move(pose);
 			UpdateModelSpacePose();
 		}
@@ -197,14 +205,16 @@ namespace NeneEngine::ECS
 		m_samplingContext = std::move(context);
 		m_clip = std::move(clip);
 		player = nextPlayer;
+		m_forcePoseUpdate = true;
 		return true;
 	}
 
-	void AnimationPlaybackComponent::SamplePose(float deltaTime)
+	void AnimationPlaybackComponent::EvaluatePose()
 	{
 		if (!m_clip) return;
 
-		if (!m_poseTransition.IsBlending())
+		// The transition target stays alive until its final pose is published.
+		if (m_transitionTarget.empty())
 		{
 			if (m_clip->SampleLocalPose(player.GetTimeSeconds(), *m_samplingContext,
 			                            {m_localPose.data(), m_localPose.size()}))
@@ -214,7 +224,6 @@ namespace NeneEngine::ECS
 
 		const ozz::span<ozz::math::SoaTransform> target{m_transitionTarget.data(), m_transitionTarget.size()};
 		if (!m_clip->SampleLocalPose(player.GetTimeSeconds(), *m_samplingContext, target)) return;
-		m_poseTransition.Update(deltaTime);
 		if (m_poseTransition.IsFinished() ||
 		    !BlendLocalPoses({m_transitionSource.data(), m_transitionSource.size()}, target,
 		                     m_poseTransition.GetTargetWeight(), {m_localPose.data(), m_localPose.size()}))
@@ -243,6 +252,7 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackComponent::Reset()
 	{
 		m_state.reset();
+		m_lastReloadResult.reset();
 		m_tintBeforeAction.reset();
 		m_moving = false;
 		m_movementTransitionEnabled = true;
@@ -250,7 +260,10 @@ namespace NeneEngine::ECS
 		player = ClipPlayer{};
 		ResetTransition();
 		if (m_samplingContext) m_samplingContext->Invalidate();
-		SamplePose(0.0f);
+		m_lod = {};
+		m_forcePoseUpdate = true;
+		m_skinVisible = false;
+		EvaluatePose();
 	}
 
 } // namespace NeneEngine::ECS

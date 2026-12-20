@@ -13,18 +13,28 @@ namespace NeneEngine::ECS
 	{
 		std::uint32_t activeInstanceCount = 0;
 		float updateMs = 0.0f;
+		std::uint32_t evaluatedPoseCount = 0;
+		std::uint32_t skippedPoseCount = 0;
+		std::uint32_t skinnedMeshCount = 0;
+		std::uint32_t nearInstanceCount = 0;
+		std::uint32_t mediumInstanceCount = 0;
+		std::uint32_t farInstanceCount = 0;
 	};
 
 	class AnimationPlaybackSystem final : public ISystem
 	{
 	  public:
+		// Called on the main thread between world updates, including while Play is paused.
+		[[nodiscard]] static bool ReloadStateMachine(World& world, Entity entity);
 		void Update(World& world, float deltaTime) override;
 		void OnPlayStarted(World& world) override;
 		void OnPlayStopping(World& world) override;
 		void OnSceneRestored(World& world) override;
 
 	  private:
-		static void ResetPlayback(World& world);
+		void ResetPlayback(World& world);
+
+		std::uint64_t m_updateIndex = 0;
 	};
 
 } // namespace NeneEngine::ECS

@@ -2,8 +2,9 @@
 
 #pragma once
 
+#include "ECS/AnimationSettings.h"
 #include "Graphics/Runtime/AnimationClip.h"
-#include "Graphics/Runtime/ClipPlayer.h"
+#include "Graphics/Runtime/AnimationStateMachine.h"
 #include "Graphics/Runtime/PoseBlend.h"
 #include "Graphics/Runtime/SkeletonPose.h"
 
@@ -18,12 +19,7 @@ namespace NeneEngine::ECS
 
 	struct AnimationPlaybackComponent
 	{
-		enum class State
-		{
-			Idle,
-			Move,
-			Action
-		};
+		using State = AnimationStateMachine::State;
 
 		struct StateClips
 		{
@@ -37,6 +33,8 @@ namespace NeneEngine::ECS
 
 		[[nodiscard]] bool BindSkeleton(eastl::shared_ptr<const ozz::animation::Skeleton> skeleton);
 		[[nodiscard]] bool ConfigureStateClips(StateClips clips, double startPhase = 0.0);
+		[[nodiscard]] std::optional<bool> GetLastReloadResult() const noexcept { return m_lastReloadResult; }
+		[[nodiscard]] const AnimationLODInfo& GetLODInfo() const noexcept { return m_lod; }
 		void SetMoving(bool moving) noexcept { m_moving = moving; }
 		bool ToggleMovementTransition() noexcept;
 		void RequestAction() noexcept { m_actionRequested = true; }
@@ -60,11 +58,14 @@ namespace NeneEngine::ECS
 	  private:
 		friend class AnimationPlaybackSystem;
 
-		void Update(float deltaTime);
+		[[nodiscard]] bool ApplyStateMachine(AnimationStateMachine machine, double startPhase, bool reload);
+		// Returns true when entering a state already sampled the new clip.
+		[[nodiscard]] bool UpdatePlayback(float deltaTime);
 		[[nodiscard]] bool EnterState(State state);
 		[[nodiscard]] bool PlayClip(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
-		                            double transitionDurationSeconds, double startPhase = 0.0);
-		void SamplePose(float deltaTime);
+		                            double transitionDurationSeconds, double startPhase = 0.0,
+		                            bool preservePhase = false);
+		void EvaluatePose();
 		void UpdateModelSpacePose();
 		void ResetTransition();
 		void Reset();
@@ -77,9 +78,13 @@ namespace NeneEngine::ECS
 		PoseTransition m_poseTransition;
 		eastl::shared_ptr<const ozz::animation::Skeleton> m_skeleton;
 		std::vector<ozz::math::Float4x4> m_modelSpacePose;
-		StateClips m_stateClips;
+		AnimationStateMachine m_machine;
+		std::optional<bool> m_lastReloadResult;
 		std::optional<State> m_state;
 		std::optional<glm::vec4> m_tintBeforeAction;
+		AnimationLODInfo m_lod;
+		bool m_forcePoseUpdate = true;
+		bool m_skinVisible = false;
 		bool m_moving = false;
 		bool m_movementTransitionEnabled = true;
 		bool m_actionRequested = false;

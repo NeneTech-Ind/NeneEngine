@@ -7,16 +7,22 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
+#include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/World.h"
+#include "ECS/WorldPosition.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
+#include "Graphics/Loaders/AnimationStateMachineLoader.h"
 #include "Graphics/Loaders/SkeletonLoader.h"
 #include "Graphics/Runtime/GeometryBounds.h"
 #include "Graphics/Runtime/MeshSkinning.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 
 namespace NeneEngine::ECS
@@ -41,6 +47,24 @@ namespace NeneEngine::ECS
 			return target->GetData().GetSharedSkeleton();
 		}
 
+		std::optional<AnimationStateMachine> ReadStateMachine(
+		    const AnimationSceneClipsComponent& clips, const ResourceManager::ResourcePtr<ImportedAnimatedModel>& model)
+		{
+			try
+			{
+				const auto path = ResolveFromExecutionRoots(PathFromUtf8(clips.stateMachinePath));
+				if (path.empty()) throw std::runtime_error("File not found");
+				const eastl::shared_ptr<const ImportedAnimatedModel> data(model, &model->GetData());
+				return LoadAnimationStateMachineFromFile(path, data, {clips.idle, clips.move, clips.action});
+			}
+			catch (const std::exception& error)
+			{
+				NENE_LOG_ERROR("{} in '{}'", error.what(), clips.modelPath);
+				NENE_LOG_ERROR("Could not load animation state machine '{}'", clips.stateMachinePath);
+				return std::nullopt;
+			}
+		}
+
 		void UpdateActionTint(MeshRendererComponent& renderer, std::optional<glm::vec4>& previousTint,
 		                      const std::optional<glm::vec4>& actionTint)
 		{
@@ -56,41 +80,176 @@ namespace NeneEngine::ECS
 			}
 		}
 
-		void UpdateSkinnedMesh(entt::registry& registry, Entity entity, const AnimationPlaybackComponent& playback)
+		eastl::optional<glm::dvec3> FindLODCamera(const entt::registry& registry, const AnimationSettings& settings)
+		{
+			if (!settings.enableLOD || !std::isfinite(settings.mediumDistance) ||
+			    !std::isfinite(settings.farDistance) || settings.mediumDistance < 0.0f ||
+			    settings.farDistance <= settings.mediumDistance)
+				return eastl::nullopt;
+
+			for (const auto [entity, camera, transform] :
+			     registry.view<const CameraComponent, const TransformComponent>().each())
+				if (camera.isPrimary) return FindWorldPosition(registry, entity, transform);
+			return eastl::nullopt;
+		}
+
+		AnimationLOD SelectLOD(double distanceSquared, const AnimationSettings& settings,
+		                       const AnimationLODInfo& previous)
+		{
+			// Classify a new instance at the exact thresholds, then use a small dead band to avoid flicker.
+			const double margin = previous.distanceSquared
+			                          ? std::min(0.25f, (settings.farDistance - settings.mediumDistance) * 0.25f)
+			                          : 0.0;
+			const double far = settings.farDistance + (previous.level == AnimationLOD::Far ? -margin : margin);
+			const double medium =
+			    std::max(0.0, settings.mediumDistance + (previous.level == AnimationLOD::Near ? margin : -margin));
+			if (distanceSquared >= far * far) return AnimationLOD::Far;
+			if (distanceSquared >= medium * medium) return AnimationLOD::Medium;
+			return AnimationLOD::Near;
+		}
+
+		std::optional<double> DistanceSquared(const entt::registry& registry, Entity entity,
+		                                      const eastl::optional<glm::dvec3>& camera)
+		{
+			if (!camera) return std::nullopt;
+			const auto* transform = registry.try_get<TransformComponent>(entity);
+			if (!transform) return std::nullopt;
+			const auto position = FindWorldPosition(registry, entity, *transform);
+			if (!position) return std::nullopt;
+			const auto offset = *position - *camera;
+			const double squared = glm::dot(offset, offset);
+			if (!std::isfinite(squared)) return std::nullopt;
+			return squared;
+		}
+
+		bool UpdateLOD(std::optional<double> distanceSquared, const AnimationSettings& settings, AnimationLODInfo& info,
+		               AnimationPlaybackStats& stats)
+		{
+			const auto level = distanceSquared ? SelectLOD(*distanceSquared, settings, info) : AnimationLOD::Near;
+			std::uint32_t interval = 1;
+			switch (level)
+			{
+			case AnimationLOD::Near:
+				++stats.nearInstanceCount;
+				break;
+			case AnimationLOD::Medium:
+				++stats.mediumInstanceCount;
+				interval = std::max(1u, settings.mediumUpdateInterval);
+				break;
+			case AnimationLOD::Far:
+				++stats.farInstanceCount;
+				interval = std::max(1u, settings.farUpdateInterval);
+				break;
+			}
+			const bool changed = info.level != level || info.updateInterval != interval;
+			info.level = level;
+			info.updateInterval = interval;
+			info.distanceSquared = distanceSquared;
+			return changed;
+		}
+
+		const SkinnedMeshComponent* VisibleSkin(const entt::registry& registry, Entity entity)
 		{
 			const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
 			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
-			if (skin == nullptr || renderer == nullptr || !renderer->visible || !skin->Matches(*renderer)) return;
+			return skin && renderer && renderer->visible && skin->Matches(*renderer) ? skin : nullptr;
+		}
 
+		bool UpdateSkinnedMesh(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
+		                       const AnimationPlaybackComponent& playback)
+		{
 			auto geometry = eastl::make_shared<MeshData>();
-			const bool deformed = DeformSkinnedModel(*skin->model, playback.GetModelSpacePose(), *geometry);
-			registry.patch<SkinnedMeshComponent>(entity, [&](SkinnedMeshComponent& mesh)
-			{
-				mesh.localBounds = deformed ? ComputeLocalBounds(*geometry) : eastl::nullopt;
-				mesh.geometry = deformed ? std::move(geometry) : nullptr;
-			});
+			const bool deformed = DeformSkinnedModel(*skin.model, playback.GetModelSpacePose(), *geometry);
+			registry.patch<SkinnedMeshComponent>(entity,
+			                                     [&](SkinnedMeshComponent& mesh)
+			                                     {
+				                                     mesh.localBounds =
+				                                         deformed ? ComputeLocalBounds(*geometry) : eastl::nullopt;
+				                                     mesh.geometry = deformed ? std::move(geometry) : nullptr;
+			                                     });
+			return deformed;
 		}
 	} // namespace
+
+	bool AnimationPlaybackSystem::ReloadStateMachine(World& world, Entity entity)
+	{
+		auto& registry = world.GetRegistry();
+		if (!registry.valid(entity)) return false;
+		auto* playback = registry.try_get<AnimationPlaybackComponent>(entity);
+		const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
+		if (!playback || !clips || clips->stateMachinePath.empty()) return false;
+
+		playback->m_lastReloadResult = false;
+		const auto path = ResolveFromExecutionRoots(PathFromUtf8(clips->modelPath));
+		if (path.empty())
+		{
+			NENE_LOG_ERROR("Animation model was not found: '{}'", clips->modelPath);
+			return false;
+		}
+		const auto model = ResourceManager::GetInstance().Load<ImportedAnimatedModel>(GenericPathToUtf8(path));
+		if (!model) return false;
+		auto machine = ReadStateMachine(*clips, model);
+		if (!machine || !playback->ApplyStateMachine(std::move(*machine), 0.0, true))
+		{
+			NENE_LOG_ERROR("Animation reload failed for '{}', keeping previous configuration", clips->stateMachinePath);
+			return false;
+		}
+
+		playback->m_lastReloadResult = true;
+		if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
+		{
+			const bool inAction = playback->GetState() == AnimationPlaybackComponent::State::Action;
+			UpdateActionTint(*renderer, playback->m_tintBeforeAction, inAction ? clips->actionTint : std::nullopt);
+		}
+		playback->EvaluatePose();
+		++playback->m_lod.poseEvaluations;
+		playback->m_forcePoseUpdate = true;
+		if (const auto* skin = VisibleSkin(registry, entity)) UpdateSkinnedMesh(registry, entity, *skin, *playback);
+		NENE_LOG_INFO("Reloaded animation state machine '{}' in state '{}'", clips->stateMachinePath,
+		              AnimationStateMachine::StateName(*playback->GetState()));
+		return true;
+	}
 
 	void AnimationPlaybackSystem::Update(World& world, float deltaTime)
 	{
 		auto& registry = world.GetRegistry();
-		std::uint32_t activeInstanceCount = 0;
+		AnimationPlaybackStats stats;
 		auto view = registry.view<AnimationPlaybackComponent>();
 		const auto startedAt = std::chrono::steady_clock::now();
+		const auto settings = registry.ctx().emplace<AnimationSettings>();
+		const auto camera = FindLODCamera(registry, settings);
 		for (auto [entity, playback] : view.each())
 		{
 			const auto previousState = playback.GetState();
-			playback.Update(deltaTime);
-			UpdateSkinnedMesh(registry, entity, playback);
-			if (playback.m_clip) ++activeInstanceCount;
+			const bool enteredState = playback.UpdatePlayback(deltaTime);
+			if (!playback.m_clip) continue;
+			++stats.activeInstanceCount;
+
+			auto& lod = playback.m_lod;
+			const bool changed = UpdateLOD(DistanceSquared(registry, entity, camera), settings, lod, stats);
+			const auto* skin = VisibleSkin(registry, entity);
+			const bool appeared = skin && (!playback.m_skinVisible || !skin->geometry);
+			playback.m_skinVisible = skin != nullptr;
+
+			// Stagger work by entity so distant meshes do not all deform in the same frame.
+			const bool scheduled = (m_updateIndex + entt::to_integral(entity)) % lod.updateInterval == 0;
+			if (scheduled || changed || appeared || playback.m_forcePoseUpdate)
+			{
+				if (!enteredState) playback.EvaluatePose();
+				playback.m_forcePoseUpdate = false;
+				++lod.poseEvaluations;
+				++stats.evaluatedPoseCount;
+				if (skin && UpdateSkinnedMesh(registry, entity, *skin, playback)) ++stats.skinnedMeshCount;
+			}
+			else
+				++stats.skippedPoseCount;
+
 			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
 			if (!clips) continue;
 			const auto state = playback.GetState();
 			if (clips->liveControls && state && state != previousState)
 			{
-				constexpr const char* stateNames[] = {"Idle", "Move", "Action"};
-				NENE_LOG_INFO("Animation state: {}", stateNames[static_cast<unsigned>(*state)]);
+				NENE_LOG_INFO("Animation state: {}", AnimationStateMachine::StateName(*state));
 			}
 			if (!clips->actionTint) continue;
 			if (auto* renderer = registry.try_get<MeshRendererComponent>(entity))
@@ -99,12 +258,19 @@ namespace NeneEngine::ECS
 				UpdateActionTint(*renderer, playback.m_tintBeforeAction, inAction ? clips->actionTint : std::nullopt);
 			}
 		}
+		++m_updateIndex;
 		const auto elapsed = std::chrono::steady_clock::now() - startedAt;
-		const float updateMs = std::chrono::duration<float, std::milli>(elapsed).count();
-		registry.ctx().insert_or_assign(AnimationPlaybackStats{activeInstanceCount, updateMs});
-		NENE_PROFILE_PLOT("Animation Active Instances", activeInstanceCount);
+		stats.updateMs = std::chrono::duration<float, std::milli>(elapsed).count();
+		NENE_PROFILE_PLOT("Animation Active Instances", stats.activeInstanceCount);
+		NENE_PROFILE_PLOT("Animation Evaluated Poses", stats.evaluatedPoseCount);
+		NENE_PROFILE_PLOT("Animation Skipped Poses", stats.skippedPoseCount);
+		NENE_PROFILE_PLOT("Animation Skinned Meshes", stats.skinnedMeshCount);
+		NENE_PROFILE_PLOT("Animation Near Instances", stats.nearInstanceCount);
+		NENE_PROFILE_PLOT("Animation Medium Instances", stats.mediumInstanceCount);
+		NENE_PROFILE_PLOT("Animation Far Instances", stats.farInstanceCount);
 		NENE_PROFILE_PLOT("Animation Update CPU Time (ns)",
 		                  std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+		registry.ctx().insert_or_assign(std::move(stats));
 	}
 
 	void AnimationPlaybackSystem::OnPlayStarted(World& world)
@@ -125,21 +291,6 @@ namespace NeneEngine::ECS
 			const auto model = ResourceManager::GetInstance().Load<ImportedAnimatedModel>(GenericPathToUtf8(path));
 			if (!model) continue;
 
-			const auto findClip = [&model, &clips](const std::string& name, const char* state)
-			{
-				const auto* clip = model->GetData().FindClip(name);
-				if (!clip)
-				{
-					NENE_LOG_ERROR("Animation clip '{}' for state '{}' was not found in '{}'", name, state,
-					               clips.modelPath);
-					return eastl::shared_ptr<const AnimationClip>{};
-				}
-				return eastl::shared_ptr<const AnimationClip>(model, clip);
-			};
-			AnimationPlaybackComponent::StateClips stateClips{
-			    findClip(clips.idle, "Idle"), findClip(clips.move, "Move"), findClip(clips.action, "Action")};
-			if (!stateClips.idle || !stateClips.move || !stateClips.action) continue;
-
 			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
 			auto skeleton = ResolvePlaybackSkeleton(renderer, clips, model->GetData());
 			if (!skeleton) continue;
@@ -150,15 +301,37 @@ namespace NeneEngine::ECS
 				NENE_LOG_ERROR("Could not bind the skeleton for animation model '{}'", clips.modelPath);
 				continue;
 			}
-			if (!playback.ConfigureStateClips(std::move(stateClips), clips.startPhase))
+			if (!clips.stateMachinePath.empty())
 			{
-				NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}' with startPhase {}",
-				               clips.idle, clips.move, clips.action, clips.modelPath, clips.startPhase);
-				continue;
+				auto machine = ReadStateMachine(clips, model);
+				if (!machine || !playback.ApplyStateMachine(std::move(*machine), clips.startPhase, false)) continue;
+			}
+			else
+			{
+				const auto findClip = [&model, &clips](const std::string& name, const char* state)
+				{
+					const auto* clip = model->GetData().FindClip(name);
+					if (!clip)
+					{
+						NENE_LOG_ERROR("Animation clip '{}' for state '{}' was not found in '{}'", name, state,
+						               clips.modelPath);
+						return eastl::shared_ptr<const AnimationClip>{};
+					}
+					return eastl::shared_ptr<const AnimationClip>(model, clip);
+				};
+				AnimationPlaybackComponent::StateClips stateClips{
+				    findClip(clips.idle, "Idle"), findClip(clips.move, "Move"), findClip(clips.action, "Action")};
+				if (!stateClips.idle || !stateClips.move || !stateClips.action) continue;
+
+				if (!playback.ConfigureStateClips(std::move(stateClips), clips.startPhase))
+				{
+					NENE_LOG_ERROR("Could not configure animation clips '{}', '{}', '{}' for '{}' with startPhase {}",
+					               clips.idle, clips.move, clips.action, clips.modelPath, clips.startPhase);
+					continue;
+				}
 			}
 
-			const auto& instance =
-			    registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
+			const auto& instance = registry.emplace_or_replace<AnimationPlaybackComponent>(entity, std::move(playback));
 			const auto& skin = model->GetData().GetSkinnedModel();
 			if (renderer != nullptr &&
 			    ResolveAssetPath(renderer->meshPath).lexically_normal() == path.lexically_normal() &&
@@ -167,7 +340,8 @@ namespace NeneEngine::ECS
 				registry.emplace_or_replace<SkinnedMeshComponent>(
 				    entity, SkinnedMeshComponent{eastl::shared_ptr<const ImportedSkinnedModel>(model, &skin),
 				                                 renderer->meshPath, renderer->meshPart});
-				UpdateSkinnedMesh(registry, entity, instance);
+				if (const auto* visible = VisibleSkin(registry, entity))
+					UpdateSkinnedMesh(registry, entity, *visible, instance);
 			}
 		}
 	}
@@ -188,6 +362,7 @@ namespace NeneEngine::ECS
 	void AnimationPlaybackSystem::ResetPlayback(World& world)
 	{
 		auto& registry = world.GetRegistry();
+		m_updateIndex = 0;
 		registry.ctx().erase<AnimationPlaybackStats>();
 		registry.clear<SkinnedMeshComponent>();
 		auto view = registry.view<AnimationPlaybackComponent>();

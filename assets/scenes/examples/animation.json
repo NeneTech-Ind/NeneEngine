@@ -63,6 +63,7 @@
           "offset": { "x": 0.0, "y": 0.51, "z": 0.0 }
         },
         "AnimationSceneClipsComponent": {
+          "stateMachinePath": "assets/animations/character.state-machine.json",
           "modelPath": "assets/models/chibi_princess/chibi_princess.glb",
           "idle": "Idle",
           "move": "Walk",

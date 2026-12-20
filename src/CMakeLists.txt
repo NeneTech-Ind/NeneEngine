@@ -375,6 +375,8 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Components/AnimationPlaybackComponent.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/AnimationPlaybackSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationStateMachineLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/AnimationStateMachine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
