@@ -67,6 +67,8 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSceneActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSceneFileDialog.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorSceneFileDialog.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorSaveChangesDialog.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorSaveChangesDialog.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorStatusBar.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorStatusBar.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorTitleBar.cpp"

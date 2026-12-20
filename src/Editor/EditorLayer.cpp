@@ -4,6 +4,7 @@
 
 #include "EditorDockLayout.h"
 #include "EditorMainMenu.h"
+#include "EditorSaveChangesDialog.h"
 #include "EditorSceneFileDialog.h"
 #include "EditorStatusBar.h"
 #include "EditorTitleBar.h"
@@ -25,7 +26,6 @@
 #include "Editor/Panels/ViewportPanel.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeLoader.h"
-#include "Editor/Theme/EditorWidgets.h"
 #include "GameStates/GameStateMachine.h"
 #include "Graphics/Backend/IImGuiBackend.h"
 #include "Input/InputDevice.h"
@@ -33,7 +33,6 @@
 #include "Scene/SceneSerializer.h"
 #include <EASTL/algorithm.h>
 #include <EASTL/fixed_vector.h>
-#include <EASTL/optional.h>
 #include <Windows.h>
 
 #include <ImGuizmo.h>
@@ -55,9 +54,6 @@ namespace NeneEngine
 		constexpr const char* kMascotFiles[] = {"mascot_sleep_256.png", "mascot_search_256.png", "mascot_happy_256.png",
 		                                        "mascot_scared_256.png"};
 		static_assert(std::size(kMascotFiles) == static_cast<size_t>(EditorMascotPose::Count));
-
-		constexpr const char* kSaveChangesDialog = "Save changes?";
-		constexpr float kSaveChangesTextWidth = 320.0f;
 
 		std::string ToUtf8(const std::filesystem::path& path)
 		{
@@ -390,51 +386,14 @@ namespace NeneEngine
 	void EditorLayer::DrawSaveChangesDialog()
 	{
 		if (!m_unsavedSceneFlow.HasPendingAction()) return;
-		if (!ImGui::IsPopupOpen(kSaveChangesDialog)) ImGui::OpenPopup(kSaveChangesDialog);
-
-		const ImGuiViewport* viewport = ImGui::GetMainViewport();
-		ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		constexpr ImGuiWindowFlags flags =
-		    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
-		if (!ImGui::BeginPopupModal(kSaveChangesDialog, nullptr, flags)) return;
-
 		const std::string sceneName = m_scenePath.empty() ? "Untitled" : ToUtf8(m_scenePath.filename());
-		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ScaledSize(kSaveChangesTextWidth));
-		ImGui::Text("Save changes to %s?", sceneName.c_str());
-		const auto& saveError = m_unsavedSceneFlow.GetSaveError();
-		if (!saveError.empty())
-		{
-			ImGui::PushStyleColor(ImGuiCol_Text, m_themeService.GetColors().danger);
-			ImGui::TextUnformatted(saveError.c_str());
-			ImGui::PopStyleColor();
-		}
-		ImGui::PopTextWrapPos();
-		ImGui::Spacing();
-
-		const bool save = ImGui::Button("Save");
-		ImGui::SameLine();
-		const bool discard = ImGui::Button("Don't Save");
-		ImGui::SameLine();
-		const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-		ImGui::SetItemDefaultFocus();
-
-		std::string error;
-		bool saved = false;
-		if (save && !cancel)
-		{
-			SetMode(EditorMode::Edit);
-			saved = SaveScene(false, &error);
-		}
-
-		using Decision = EditorUnsavedSceneFlow::Decision;
-		eastl::optional<SceneAction> action;
-		if (cancel) action = m_unsavedSceneFlow.Resolve(Decision::Cancel);
-		else if (discard) action = m_unsavedSceneFlow.Resolve(Decision::Discard);
-		else if (save)
-			action = m_unsavedSceneFlow.Resolve(saved ? Decision::Saved : Decision::SaveFailed, std::move(error));
-
-		if (action) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
+		const auto action = DrawEditorSaveChangesDialog(
+		    m_unsavedSceneFlow, sceneName.c_str(), m_themeService.GetColors().danger,
+		    [this](std::string& error)
+		    {
+			    SetMode(EditorMode::Edit);
+			    return SaveScene(false, &error);
+		    });
 		if (!action) return;
 
 		m_exitRequested = false;
