@@ -12,6 +12,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 
+#include <cstddef>
 #include <string>
 
 namespace NeneEngine
@@ -94,6 +95,17 @@ namespace NeneEngine
 		const bool changed = ImGui::Checkbox(label, &value);
 		TrackItem(edits);
 		return changed;
+	}
+
+	template <typename Enum, std::size_t Count>
+	bool EnumCombo(const char* label, Enum& value, const char* const (&names)[Count], InspectorFieldEdits& edits)
+	{
+		int index = static_cast<int>(value);
+		if (!ImGui::Combo(label, &index, names, static_cast<int>(Count))) return false;
+
+		value = static_cast<Enum>(index);
+		edits.component.changedInstantly = true;
+		return true;
 	}
 
 	inline const char* GetEntityName(const entt::registry& registry, ECS::Entity entity)

@@ -31,7 +31,6 @@
 #include <cfloat>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
-#include <misc/cpp/imgui_stdlib.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,15 +39,10 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr float kPositionDragSpeed = 0.05f;
-		constexpr float kRotationDragSpeed = 0.5f;
-		constexpr float kScaleDragSpeed = 0.01f;
-		constexpr float kMinScale = 0.001f;
-		constexpr float kMaxScale = 1000.0f;
 		constexpr float kMinMass = 0.001f;
 		constexpr float kMinColliderSize = 0.001f;
+		constexpr float kMaxColliderSize = 1000.0f;
 
-		constexpr const char* kPrimitiveTypeNames[] = {"Line", "Triangle", "Quad", "Cube"};
 		constexpr const char* kColliderTypeNames[] = {"Box", "Sphere"};
 		constexpr const char* kAddComponentLabel = "Add Component";
 		constexpr const char* kGoToComponentLabel = "Go to Component";
@@ -62,17 +56,6 @@ namespace NeneEngine
 		template <> constexpr bool kRemovable<ECS::MovementComponent> = true;
 		template <> constexpr bool kRemovable<ECS::PlayerControllerComponent> = true;
 		template <> constexpr bool kRemovable<ECS::PrimitiveControlComponent> = true;
-
-		template <typename Enum, size_t Count>
-		bool EnumCombo(const char* label, Enum& value, const char* const (&names)[Count], InspectorFieldEdits& edits)
-		{
-			int index = static_cast<int>(value);
-			if (!ImGui::Combo(label, &index, names, static_cast<int>(Count))) return false;
-
-			value = static_cast<Enum>(index);
-			edits.component.changedInstantly = true;
-			return true;
-		}
 
 		void ReadOnlyVec3(const char* label, const glm::vec3& value, InspectorFieldEdits& edits)
 		{
@@ -316,28 +299,14 @@ namespace NeneEngine
 	{
 		const ECS::Entity entity = context.selection.GetActiveEntity();
 
-		DrawComponent<ECS::TagComponent>(context, navigation, NENE_ICON_TAG, "Tag",
-		                                 [](ECS::TagComponent& tag, InspectorFieldEdits& edits)
-		                                 {
-			                                 ImGui::InputText("Name", &tag.name);
-			                                 TrackItem(edits);
-		                                 });
+		DrawComponent<ECS::TagComponent>(context, navigation, NENE_ICON_TAG, "Tag", DrawTagFields);
 
 		DrawComponent<ECS::TransformComponent>(context, navigation, NENE_ICON_TRANSFORM, "Transform",
 		                                       [this, entity](ECS::TransformComponent& transform, InspectorFieldEdits& edits)
-		                                       { DrawTransformFields(entity, transform, edits); });
+		                                       { m_transformFields.Draw(entity, transform, edits); });
 
 		DrawComponent<ECS::MeshRendererComponent>(context, navigation, NENE_ICON_MESH, "Mesh Renderer",
-		                                          [](ECS::MeshRendererComponent& meshRenderer, InspectorFieldEdits& edits)
-		                                          {
-			                                          EnumCombo("Primitive", meshRenderer.primitiveType,
-			                                                    kPrimitiveTypeNames, edits);
-			                                          Checkbox("Visible", meshRenderer.visible, edits);
-			                                          ImGui::BeginDisabled(!meshRenderer.CanOcclude() && !meshRenderer.occluder);
-			                                          Checkbox("Occluder", meshRenderer.occluder, edits);
-			                                          ImGui::SetItemTooltip("Use this untextured opaque cube to hide fully covered objects");
-			                                          ImGui::EndDisabled();
-		                                          });
+		                                          DrawMeshRendererFields);
 
 		DrawMaterial(context, navigation);
 
@@ -347,9 +316,9 @@ namespace NeneEngine
 		    {
 			    EnumCombo("Type", collider.type, kColliderTypeNames, edits);
 			    if (collider.type == ECS::ColliderType::Box)
-				    DragVec3("Half Extents", collider.halfExtents, 0.01f, edits, kMinColliderSize, kMaxScale);
+				    DragVec3("Half Extents", collider.halfExtents, 0.01f, edits, kMinColliderSize, kMaxColliderSize);
 			    else
-				    DragFloat("Radius", collider.radius, 0.01f, edits, kMinColliderSize, kMaxScale);
+				    DragFloat("Radius", collider.radius, 0.01f, edits, kMinColliderSize, kMaxColliderSize);
 			    DragVec3("Offset", collider.offset, 0.01f, edits);
 		    });
 
@@ -434,25 +403,6 @@ namespace NeneEngine
 		if (context.renderer == nullptr || !navigation.DrawHeader(NENE_ICON_PALETTE, "Material")) return;
 
 		m_materialSection.Draw(context, m_materialEdits, entity, *material);
-	}
-
-	void InspectorPanel::DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits)
-	{
-		DragVec3("Position", transform.position, kPositionDragSpeed, edits);
-
-		if (entity != m_eulerEntity || transform.rotation != m_eulerSource)
-		{
-			m_eulerEntity = entity;
-			m_eulerSource = transform.rotation;
-			m_eulerDegrees = glm::degrees(glm::eulerAngles(transform.rotation));
-		}
-		if (DragVec3("Rotation", m_eulerDegrees, kRotationDragSpeed, edits))
-		{
-			transform.rotation = glm::quat(glm::radians(m_eulerDegrees));
-			m_eulerSource = transform.rotation;
-		}
-
-		DragVec3("Scale", transform.scale, kScaleDragSpeed, edits, kMinScale, kMaxScale);
 	}
 
 } // namespace NeneEngine
