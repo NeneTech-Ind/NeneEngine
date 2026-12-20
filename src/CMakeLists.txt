@@ -306,8 +306,11 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../tests/scripting/LuaSandboxTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/ScriptSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorPlayActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorScriptActions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/GameStateMachine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/PauseState.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/PlayState.cpp"
@@ -324,7 +327,7 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneScriptingTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
-target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES})
+target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
 set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
