@@ -3,6 +3,7 @@
 #include "Editor/EditorLayer.h"
 
 #include "EditorDockLayout.h"
+#include "EditorSceneFileDialog.h"
 
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
@@ -31,7 +32,6 @@
 #include <EASTL/fixed_vector.h>
 #include <EASTL/optional.h>
 #include <Windows.h>
-#include <commdlg.h>
 
 #include <EASTL/string.h>
 #include <ImGuizmo.h>
@@ -91,25 +91,6 @@ namespace NeneEngine
 		{
 			const std::u8string utf8Path = path.u8string();
 			return std::string(utf8Path.begin(), utf8Path.end());
-		}
-
-		std::filesystem::path ChooseSceneFile(bool save, const std::filesystem::path& current)
-		{
-			wchar_t buffer[32768]{};
-			const auto initial = current.empty() ? std::wstring(L"scene.json") : current.wstring();
-			wcsncpy_s(buffer, initial.c_str(), _TRUNCATE);
-			const auto directory = ResolveFromExecutionRoots("assets/scenes").wstring();
-			OPENFILENAMEW dialog{};
-			dialog.lStructSize = sizeof(dialog);
-			dialog.hwndOwner = GetActiveWindow();
-			dialog.lpstrFile = buffer;
-			dialog.nMaxFile = static_cast<DWORD>(std::size(buffer));
-			dialog.lpstrFilter = L"Scene JSON (*.json)\0*.json\0All files (*.*)\0*.*\0";
-			dialog.lpstrDefExt = L"json";
-			dialog.lpstrInitialDir = directory.c_str();
-			dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-			return (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)) ? std::filesystem::path(buffer)
-			                                                                      : std::filesystem::path{};
 		}
 	} // namespace
 
@@ -503,7 +484,7 @@ namespace NeneEngine
 		CommitPendingEdits();
 		try
 		{
-			const auto path = saveAs || m_scenePath.empty() ? ChooseSceneFile(true, m_scenePath) : m_scenePath;
+			const auto path = saveAs || m_scenePath.empty() ? ChooseSceneFileToSave(m_scenePath) : m_scenePath;
 			if (path.empty()) return false;
 			SaveEditorScene(path, *m_context);
 			m_scenePath = path;
@@ -604,7 +585,7 @@ namespace NeneEngine
 	void EditorLayer::LoadScene()
 	{
 		if (!m_resourceLoads) return;
-		const auto path = ChooseSceneFile(false, m_scenePath);
+		const auto path = ChooseSceneFileToOpen(m_scenePath);
 		if (path.empty()) return;
 		m_context->SetStatus(EditorStatusKind::Muted, "Loading scene...");
 		m_context->isSceneLoading = true;
