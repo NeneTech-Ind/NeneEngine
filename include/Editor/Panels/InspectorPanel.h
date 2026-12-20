@@ -7,6 +7,7 @@
 #include "Editor/Commands/IEditorCommand.h"
 #include "Editor/IEditorPanel.h"
 #include "Editor/InspectorComponentEdits.h"
+#include "Editor/InspectorMaterialEdits.h"
 #include "Editor/InspectorScriptEdits.h"
 #include "Editor/Theme/EditorIcons.h"
 #include "Editor/Panels/InspectorScriptSection.h"
@@ -47,7 +48,7 @@ namespace NeneEngine
 		{
 			m_componentEdits.Clear();
 			m_eulerEntity = ECS::NullEntity;
-			m_colorEntity = ECS::NullEntity;
+			m_materialEdits.Clear();
 			m_materialError.clear();
 			m_scriptEdits.Clear();
 		}
@@ -79,7 +80,6 @@ namespace NeneEngine
 		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
 		                       const ECS::MeshRendererComponent& material, bool texture);
 		void DrawMaterialPreview(EditorContext& context, const ECS::MeshRendererComponent& material);
-		void CommitPendingTint(EditorContext& context);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
 
@@ -95,8 +95,7 @@ namespace NeneEngine
 		glm::quat m_eulerSource = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 		glm::vec3 m_eulerDegrees = {0.0f, 0.0f, 0.0f};
 
-		ECS::Entity m_colorEntity = ECS::NullEntity;
-		glm::vec4 m_tintBefore{};
+		InspectorMaterialEdits m_materialEdits;
 		std::string m_materialError;
 	};
 

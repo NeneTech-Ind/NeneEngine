@@ -257,12 +257,12 @@ namespace NeneEngine
 		if (context.CanEdit())
 		{
 			m_componentEdits.CommitPending(context.world, context.history);
-			CommitPendingTint(context);
+			m_materialEdits.CommitPending(context.world, context.history);
 		}
 		else
 		{
 			m_componentEdits.Clear();
-			m_colorEntity = ECS::NullEntity;
+			m_materialEdits.Clear();
 		}
 		m_scriptEdits.Finish(context, m_scriptEngine);
 	}
@@ -275,7 +275,7 @@ namespace NeneEngine
 		{
 			CommitPendingEdits(context);
 			m_componentEdits.Clear();
-			m_colorEntity = ECS::NullEntity;
+			m_materialEdits.Clear();
 			m_materialError.clear();
 			DrawEmptyState(context.GetMascot(EditorMascotPose::Search), "Select an entity to inspect it");
 			return;
@@ -508,17 +508,10 @@ namespace NeneEngine
 		ImGui::BeginDisabled(!context.CanEdit());
 		const auto beforeTint = material->tint;
 		const bool tintChanged = ImGui::ColorEdit4("Tint", glm::value_ptr(material->tint));
-		if (context.CanEdit() && tintChanged && m_colorEntity != entity)
+		if (context.CanEdit())
 		{
-			CommitPendingTint(context);
-			m_tintBefore = beforeTint;
-			m_colorEntity = entity;
-		}
-		if (context.CanEdit() && m_colorEntity == entity &&
-		    (ImGui::IsItemDeactivatedAfterEdit() || (tintChanged && !ImGui::IsItemActive())))
-		{
-			CommitPendingTint(context);
-			m_colorEntity = ECS::NullEntity;
+			const bool tintFinished = ImGui::IsItemDeactivatedAfterEdit() || (tintChanged && !ImGui::IsItemActive());
+			m_materialEdits.UpdateTint(context.world, context.history, entity, beforeTint, tintChanged, tintFinished);
 		}
 		if (!material->meshPath.empty() ||
 		    (material->primitiveType != PrimitiveType::Line && material->primitiveType != PrimitiveType::DebugLine))
@@ -539,18 +532,6 @@ namespace NeneEngine
 		    context.assetResolver.GetShaderState(material->shaderPath, *context.renderer) == ResourceLoadState::Failed)
 			StatusText(colors, EditorStatusKind::Danger, "Shader loading failed. Refresh assets to retry.");
 		ImGui::PopID();
-	}
-
-	void InspectorPanel::CommitPendingTint(EditorContext& context)
-	{
-		if (!context.world.GetRegistry().valid(m_colorEntity)) return;
-		const auto* material = context.world.GetComponent<ECS::MeshRendererComponent>(m_colorEntity);
-		if (material == nullptr || material->tint == m_tintBefore) return;
-
-		auto before = *material;
-		before.tint = m_tintBefore;
-		context.history.RecordComponentChange("Change Tint", m_colorEntity, before, *material);
-		m_tintBefore = material->tint;
 	}
 
 	void InspectorPanel::DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits)
