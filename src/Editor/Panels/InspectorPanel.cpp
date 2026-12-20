@@ -29,9 +29,7 @@
 #include <EASTL/algorithm.h>
 #include <EASTL/string.h>
 #include <cfloat>
-#include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
-#include <string>
 #include <string_view>
 #include <utility>
 
@@ -39,11 +37,6 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr float kMinMass = 0.001f;
-		constexpr float kMinColliderSize = 0.001f;
-		constexpr float kMaxColliderSize = 1000.0f;
-
-		constexpr const char* kColliderTypeNames[] = {"Box", "Sphere"};
 		constexpr const char* kAddComponentLabel = "Add Component";
 		constexpr const char* kGoToComponentLabel = "Go to Component";
 		constexpr const char* kAddComponentPopup = "##AddComponent";
@@ -56,27 +49,6 @@ namespace NeneEngine
 		template <> constexpr bool kRemovable<ECS::MovementComponent> = true;
 		template <> constexpr bool kRemovable<ECS::PlayerControllerComponent> = true;
 		template <> constexpr bool kRemovable<ECS::PrimitiveControlComponent> = true;
-
-		void ReadOnlyVec3(const char* label, const glm::vec3& value, InspectorFieldEdits& edits)
-		{
-			glm::vec3 copy = value;
-			ImGui::BeginDisabled();
-			if (edits.colors != nullptr)
-				DrawAxisField(label, glm::value_ptr(copy), 1.0f, 0.0f, 0.0f, ImGuiSliderFlags_None, edits);
-			else
-				DrawValueField(label, edits,
-				               [&](const char* widgetId) { return ImGui::DragFloat3(widgetId, glm::value_ptr(copy)); });
-			ImGui::EndDisabled();
-		}
-
-		void DrawReadOnlyValue(ImFont* font, const char* label, const char* value)
-		{
-			if (font != nullptr) ImGui::PushFont(font, 0.0f);
-			ImGui::TextUnformatted(value);
-			if (font != nullptr) ImGui::PopFont();
-			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-			ImGui::TextUnformatted(label);
-		}
 	} // namespace
 
 	bool InspectorPanel::SectionNavigation::DrawHeader(const char* icon, const char* label)
@@ -310,85 +282,24 @@ namespace NeneEngine
 
 		DrawMaterial(context, navigation);
 
-		DrawComponent<ECS::ColliderComponent>(
-		    context, navigation, NENE_ICON_COLLIDER, "Collider",
-		    [](ECS::ColliderComponent& collider, InspectorFieldEdits& edits)
-		    {
-			    EnumCombo("Type", collider.type, kColliderTypeNames, edits);
-			    if (collider.type == ECS::ColliderType::Box)
-				    DragVec3("Half Extents", collider.halfExtents, 0.01f, edits, kMinColliderSize, kMaxColliderSize);
-			    else
-				    DragFloat("Radius", collider.radius, 0.01f, edits, kMinColliderSize, kMaxColliderSize);
-			    DragVec3("Offset", collider.offset, 0.01f, edits);
-		    });
-
-		DrawComponent<ECS::RigidbodyComponent>(context, navigation, NENE_ICON_RIGIDBODY, "Rigidbody",
-		                                       [](ECS::RigidbodyComponent& rigidbody, InspectorFieldEdits& edits)
-		                                       {
-			                                       DragFloat("Mass", rigidbody.mass, 0.01f, edits, kMinMass, 10000.0f);
-			                                       Checkbox("Use Gravity", rigidbody.useGravity, edits);
-			                                       Checkbox("Freeze Rotation", rigidbody.freezeRotation, edits);
-			                                       DragVec3("Acceleration", rigidbody.acceleration, 0.05f, edits);
-			                                       ReadOnlyVec3("Velocity", rigidbody.velocity, edits);
-		                                       });
+		DrawComponent<ECS::ColliderComponent>(context, navigation, NENE_ICON_COLLIDER, "Collider", DrawColliderFields);
+		DrawComponent<ECS::RigidbodyComponent>(context, navigation, NENE_ICON_RIGIDBODY, "Rigidbody", DrawRigidbodyFields);
 
 		if (const auto* contactState = context.world.GetComponent<ECS::ContactStateComponent>(entity);
 		    contactState != nullptr && navigation.DrawHeader(NENE_ICON_SNAP, "Contact State"))
 		{
 			ComponentCardScope card;
-			const std::string contactCount = std::to_string(contactState->contactCount);
-			DrawReadOnlyValue(context.monospaceFont, "Contacts", contactCount.c_str());
-			DrawReadOnlyValue(context.monospaceFont, "Grounded", contactState->isGrounded ? "yes" : "no");
+			DrawContactStateFields(*contactState, context.monospaceFont);
 		}
 
-		DrawComponent<ECS::MovementComponent>(context, navigation, NENE_ICON_MOVEMENT, "Movement",
-		                                      [](ECS::MovementComponent& movement, InspectorFieldEdits& edits)
-		                                      {
-			                                      DragVec3("Velocity", movement.velocity, 0.05f, edits);
-			                                      Checkbox("Oscillate", movement.useOscillation, edits);
-			                                      if (!movement.useOscillation) return;
-
-			                                      DragVec3("Origin", movement.origin, 0.05f, edits);
-			                                      DragVec3("Axis", movement.oscillationAxis, 0.01f, edits);
-			                                      DragFloat("Amplitude", movement.oscillationAmplitude, 0.01f, edits);
-			                                      DragFloat("Speed", movement.oscillationSpeed, 0.01f, edits);
-		                                      });
-
-		DrawComponent<ECS::PlayerControllerComponent>(
-		    context, navigation, NENE_ICON_CONTROLLER, "Player Controller",
-		    [](ECS::PlayerControllerComponent& controller, InspectorFieldEdits& edits)
-		    {
-			    DragFloat("Move Speed", controller.moveSpeed, 0.05f, edits, 0.0f, 100.0f);
-			    DragFloat("Jump Speed", controller.jumpSpeed, 0.05f, edits, 0.0f, 100.0f);
-		    });
-
-		DrawComponent<ECS::PrimitiveControlComponent>(
-		    context, navigation, NENE_ICON_CONTROLLER, "Primitive Control",
-		    [](ECS::PrimitiveControlComponent& control, InspectorFieldEdits& edits)
-		    {
-			    DragFloat("Move Speed", control.moveSpeed, 0.05f, edits, 0.0f, 100.0f);
-			    DragFloat("Scale Smoothing", control.scaleSmoothing, 0.1f, edits, 0.0f, 100.0f);
-			    DragFloat("Rotation Smoothing", control.rotationSmoothing, 0.1f, edits, 0.0f, 100.0f);
-		    });
-
-		DrawComponent<ECS::CameraComponent>(
-		    context, navigation, NENE_ICON_CAMERA, "Camera",
-		    [](ECS::CameraComponent& camera, InspectorFieldEdits& edits)
-		    {
-			    DragFloat("FOV", camera.fovDegrees, 0.1f, edits, 1.0f, 179.0f);
-			    DragFloat("Near", camera.nearPlane, 0.01f, edits, 0.001f, camera.farPlane);
-			    DragFloat("Far", camera.farPlane, 1.0f, edits, camera.nearPlane, 100000.0f);
-			    DrawReadOnlyValue(edits.valueFont, "Primary", camera.isPrimary ? "yes" : "no");
-		    });
-
-		DrawComponent<ECS::CameraControllerComponent>(
-		    context, navigation, NENE_ICON_CONTROLLER, "Camera Controller",
-		    [](ECS::CameraControllerComponent& controller, InspectorFieldEdits& edits)
-		    {
-			    DragFloat("Move Speed", controller.moveSpeed, 0.05f, edits, 0.0f, 100.0f);
-			    DragFloat("Sprint Multiplier", controller.sprintMultiplier, 0.05f, edits, 1.0f, 20.0f);
-			    DragFloat("Look Sensitivity", controller.lookSensitivity, 0.0001f, edits, 0.0001f, 0.1f);
-		    });
+		DrawComponent<ECS::MovementComponent>(context, navigation, NENE_ICON_MOVEMENT, "Movement", DrawMovementFields);
+		DrawComponent<ECS::PlayerControllerComponent>(context, navigation, NENE_ICON_CONTROLLER, "Player Controller",
+		                                              DrawPlayerControllerFields);
+		DrawComponent<ECS::PrimitiveControlComponent>(context, navigation, NENE_ICON_CONTROLLER, "Primitive Control",
+		                                              DrawPrimitiveControlFields);
+		DrawComponent<ECS::CameraComponent>(context, navigation, NENE_ICON_CAMERA, "Camera", DrawCameraFields);
+		DrawComponent<ECS::CameraControllerComponent>(context, navigation, NENE_ICON_CONTROLLER, "Camera Controller",
+		                                              DrawCameraControllerFields);
 	}
 
 	void InspectorPanel::DrawMaterial(EditorContext& context, SectionNavigation& navigation)

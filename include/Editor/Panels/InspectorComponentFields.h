@@ -7,19 +7,37 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+struct ImFont;
+
 namespace NeneEngine
 {
 	struct InspectorFieldEdits;
 
 	namespace ECS
 	{
+		struct CameraComponent;
+		struct CameraControllerComponent;
+		struct ColliderComponent;
+		struct ContactStateComponent;
 		struct MeshRendererComponent;
+		struct MovementComponent;
+		struct PlayerControllerComponent;
+		struct PrimitiveControlComponent;
+		struct RigidbodyComponent;
 		struct TagComponent;
 		struct TransformComponent;
 	}
 
 	void DrawTagFields(ECS::TagComponent& tag, InspectorFieldEdits& edits);
 	void DrawMeshRendererFields(ECS::MeshRendererComponent& mesh, InspectorFieldEdits& edits);
+	void DrawColliderFields(ECS::ColliderComponent& collider, InspectorFieldEdits& edits);
+	void DrawRigidbodyFields(ECS::RigidbodyComponent& rigidbody, InspectorFieldEdits& edits);
+	void DrawContactStateFields(const ECS::ContactStateComponent& contact, ImFont* valueFont);
+	void DrawMovementFields(ECS::MovementComponent& movement, InspectorFieldEdits& edits);
+	void DrawPlayerControllerFields(ECS::PlayerControllerComponent& controller, InspectorFieldEdits& edits);
+	void DrawPrimitiveControlFields(ECS::PrimitiveControlComponent& control, InspectorFieldEdits& edits);
+	void DrawCameraFields(ECS::CameraComponent& camera, InspectorFieldEdits& edits);
+	void DrawCameraControllerFields(ECS::CameraControllerComponent& controller, InspectorFieldEdits& edits);
 
 	class InspectorTransformFields final
 	{
