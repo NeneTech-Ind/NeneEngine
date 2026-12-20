@@ -9,8 +9,7 @@
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/InspectorScriptEdits.h"
 #include "Editor/Theme/EditorIcons.h"
-#include "Editor/Theme/EditorThemeConfig.h"
-#include "Scripting/ScriptFieldSchema.h"
+#include "Editor/Panels/InspectorScriptSection.h"
 
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
@@ -22,6 +21,7 @@
 namespace NeneEngine
 {
 	class ScriptEngine;
+	struct InspectorFieldEdits;
 
 	namespace ECS
 	{
@@ -52,14 +52,6 @@ namespace NeneEngine
 			m_scriptEdits.Clear();
 		}
 
-		struct FieldEdits
-		{
-			InspectorComponentEdits::FrameEvents component;
-			bool active = false;
-			ImFont* valueFont = nullptr;
-			const EditorThemeColorsConfig* colors = nullptr;
-		};
-
 	  private:
 		struct SectionNavigation
 		{
@@ -82,7 +74,7 @@ namespace NeneEngine
 		void DrawComponents(EditorContext& context, SectionNavigation& navigation);
 		void DrawAddComponent(EditorContext& context, float width);
 		bool DrawAddScript(EditorContext& context);
-		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits);
+		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
 		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
 		                       const ECS::MeshRendererComponent& material, bool texture);
@@ -90,14 +82,13 @@ namespace NeneEngine
 		void CommitPendingTint(EditorContext& context);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
-		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
 
 		InspectorComponentEdits m_componentEdits;
 
 		ScriptEngine& m_scriptEngine;
 		eastl::vector<std::string> m_scriptChoices;
 		InspectorScriptEdits m_scriptEdits;
-		ImGuiTextFilter m_scriptEntityFilter;
+		InspectorScriptSection m_scriptSection;
 		eastl::unique_ptr<IEditorCommand> m_pendingCommand;
 
 		ECS::Entity m_eulerEntity = ECS::NullEntity;
