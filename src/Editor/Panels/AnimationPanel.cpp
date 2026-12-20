@@ -2,6 +2,7 @@
 
 #include "Editor/Panels/AnimationPanel.h"
 
+#include "ECS/AnimationSettings.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/TagComponent.h"
@@ -11,6 +12,7 @@
 #include "Editor/Theme/EditorThemeConfig.h"
 #include "Editor/Theme/EditorWidgets.h"
 
+#include <cmath>
 #include <imgui.h>
 
 namespace NeneEngine
@@ -55,7 +57,41 @@ namespace NeneEngine
 			return "Unknown";
 		}
 
-		void DrawSceneStats(const EditorContext& context, const ECS::AnimationPlaybackStats* stats)
+		void DrawLODSettings(ECS::AnimationSettings& settings)
+		{
+			if (ImGui::Button("LOD settings")) ImGui::OpenPopup("##AnimationLODSettings");
+			if (!ImGui::BeginPopup("##AnimationLODSettings")) return;
+			ImGui::SeparatorText("Distance from primary camera");
+			ImGui::DragFloat("Medium distance", &settings.mediumDistance, 0.1f, 0.0f, settings.farDistance - 0.1f,
+			                 "%.1f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragFloat("Far distance", &settings.farDistance, 0.1f, settings.mediumDistance + 0.1f, 10000.0f,
+			                 "%.1f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SeparatorText("Frames per pose");
+			const std::uint32_t minimum = 1;
+			const std::uint32_t maximum = 60;
+			ImGui::DragScalar("Medium interval", ImGuiDataType_U32, &settings.mediumUpdateInterval, 0.1f, &minimum,
+			                  &settings.farUpdateInterval, "%u", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragScalar("Far interval", ImGuiDataType_U32, &settings.farUpdateInterval, 0.1f,
+			                  &settings.mediumUpdateInterval, &maximum, "%u", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::EndPopup();
+		}
+
+		void DrawInstanceLOD(const ECS::AnimationLODInfo& info)
+		{
+			const char* level = info.level == ECS::AnimationLOD::Far      ? "Far"
+			                    : info.level == ECS::AnimationLOD::Medium ? "Medium"
+			                                                              : "Near";
+			if (info.distanceSquared)
+				ImGui::Text("LOD  %s    Distance  %.2f", level, std::sqrt(*info.distanceSquared));
+			else
+				ImGui::TextDisabled("Full rate");
+			if (ImGui::GetContentRegionAvail().x > ImGui::GetFontSize() * 32.0f) ImGui::SameLine();
+			ImGui::TextWrapped("Interval  %u    Pose evaluations  %llu", info.updateInterval,
+			                   static_cast<unsigned long long>(info.poseEvaluations));
+		}
+
+		void DrawSceneStats(const EditorContext& context, const ECS::AnimationPlaybackStats* stats,
+		                    ECS::AnimationSettings& settings)
 		{
 			ImGui::TextDisabled("Active instances");
 			ImGui::SameLine();
@@ -75,6 +111,19 @@ namespace NeneEngine
 				ImGui::TextDisabled("--");
 			ImGui::PopFont();
 			ImGui::SetItemTooltip("Last animation system update, including CPU skinning");
+
+			const float width = ImGui::GetContentRegionAvail().x;
+			if (width >= ImGui::GetFontSize() * 43.0f) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 3.0f);
+			ImGui::Checkbox("Enable animation LOD", &settings.enableLOD);
+			if (width >= ImGui::GetFontSize() * 19.0f) ImGui::SameLine();
+			DrawLODSettings(settings);
+			if (stats)
+			{
+				ImGui::TextWrapped("Poses  %u    Skipped  %u    Skinned  %u    Near  %u    Medium  %u    Far  %u",
+				                   stats->evaluatedPoseCount, stats->skippedPoseCount, stats->skinnedMeshCount,
+				                   stats->nearInstanceCount, stats->mediumInstanceCount, stats->farInstanceCount);
+				ImGui::SetItemTooltip("Scene totals for the last animation update");
+			}
 			ImGui::Separator();
 		}
 
@@ -144,9 +193,10 @@ namespace NeneEngine
 
 	void AnimationPanel::Draw(EditorContext& context)
 	{
-		const auto& registry = context.world.GetRegistry();
+		auto& registry = context.world.GetRegistry();
 		const bool playing = context.mode == EditorMode::Play;
-		DrawSceneStats(context, playing ? registry.ctx().find<ECS::AnimationPlaybackStats>() : nullptr);
+		auto& settings = registry.ctx().emplace<ECS::AnimationSettings>();
+		DrawSceneStats(context, playing ? registry.ctx().find<ECS::AnimationPlaybackStats>() : nullptr, settings);
 
 		const auto entity = context.selection.GetActiveEntity();
 		if (!playing)
@@ -160,6 +210,7 @@ namespace NeneEngine
 			if (clip)
 			{
 				DrawPlayback(context, entity, *playback, *clip);
+				DrawInstanceLOD(playback->GetLODInfo());
 				DrawStateMachine(context, entity, *playback);
 			}
 			else

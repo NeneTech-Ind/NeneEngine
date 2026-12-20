@@ -76,6 +76,7 @@ namespace NeneEngine::ECS
 		const auto localPose = m_clip ? GetLocalPose() : skeleton->joint_rest_poses();
 		if (!ComputeGlobalPose(*skeleton, localPose, {pose.data(), pose.size()})) return false;
 
+		m_forcePoseUpdate = true;
 		m_skeleton = std::move(skeleton);
 		m_modelSpacePose = std::move(pose);
 		return true;
@@ -136,20 +137,28 @@ namespace NeneEngine::ECS
 		return m_movementTransitionEnabled;
 	}
 
-	void AnimationPlaybackComponent::Update(float deltaTime)
+	bool AnimationPlaybackComponent::UpdatePlayback(float deltaTime)
 	{
 		if (!m_state && m_machine.Get(m_machine.initialState).clip) (void)EnterState(m_machine.initialState);
 
+		const auto previousPlayerState = player.GetState();
 		player.Update(deltaTime);
+		if (previousPlayerState != player.GetState()) m_forcePoseUpdate = true;
 		const bool actionRequested = std::exchange(m_actionRequested, false);
 		if (m_state)
 		{
 			const bool finished = player.GetState() == ClipPlayer::State::Finished;
 			const bool moving = m_moving && m_movementTransitionEnabled;
 			const auto next = m_machine.NextState(*m_state, moving, actionRequested, finished);
-			if (next && EnterState(*next)) return;
+			if (next && EnterState(*next)) return true;
 		}
-		SamplePose(deltaTime);
+		// Blend time follows the simulation even on frames that reuse the previous pose.
+		if (m_poseTransition.IsBlending())
+		{
+			m_poseTransition.Update(deltaTime);
+			if (m_poseTransition.IsFinished()) m_forcePoseUpdate = true;
+		}
+		return false;
 	}
 
 	bool AnimationPlaybackComponent::Play(eastl::shared_ptr<const AnimationClip> clip, ClipPlayer::Mode mode,
@@ -196,14 +205,16 @@ namespace NeneEngine::ECS
 		m_samplingContext = std::move(context);
 		m_clip = std::move(clip);
 		player = nextPlayer;
+		m_forcePoseUpdate = true;
 		return true;
 	}
 
-	void AnimationPlaybackComponent::SamplePose(float deltaTime)
+	void AnimationPlaybackComponent::EvaluatePose()
 	{
 		if (!m_clip) return;
 
-		if (!m_poseTransition.IsBlending())
+		// The transition target stays alive until its final pose is published.
+		if (m_transitionTarget.empty())
 		{
 			if (m_clip->SampleLocalPose(player.GetTimeSeconds(), *m_samplingContext,
 			                            {m_localPose.data(), m_localPose.size()}))
@@ -213,7 +224,6 @@ namespace NeneEngine::ECS
 
 		const ozz::span<ozz::math::SoaTransform> target{m_transitionTarget.data(), m_transitionTarget.size()};
 		if (!m_clip->SampleLocalPose(player.GetTimeSeconds(), *m_samplingContext, target)) return;
-		m_poseTransition.Update(deltaTime);
 		if (m_poseTransition.IsFinished() ||
 		    !BlendLocalPoses({m_transitionSource.data(), m_transitionSource.size()}, target,
 		                     m_poseTransition.GetTargetWeight(), {m_localPose.data(), m_localPose.size()}))
@@ -250,7 +260,10 @@ namespace NeneEngine::ECS
 		player = ClipPlayer{};
 		ResetTransition();
 		if (m_samplingContext) m_samplingContext->Invalidate();
-		SamplePose(0.0f);
+		m_lod = {};
+		m_forcePoseUpdate = true;
+		m_skinVisible = false;
+		EvaluatePose();
 	}
 
 } // namespace NeneEngine::ECS

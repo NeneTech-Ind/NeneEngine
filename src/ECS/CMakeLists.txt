@@ -1,4 +1,5 @@
 target_sources(NeneEngine PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/AnimationSettings.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/EventBus.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/DebugDrawSettings.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Entity.h"
@@ -10,6 +11,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Events/CollisionEvent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Events/SceneRestoredEvent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/World.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/WorldPosition.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/AnimationPlaybackComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/AnimationSceneClipsComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/CameraComponent.h"
