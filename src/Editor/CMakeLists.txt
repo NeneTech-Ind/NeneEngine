@@ -54,6 +54,8 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorAboutWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorDockLayout.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorDockLayout.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorFocusedPlayView.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/EditorFocusedPlayView.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorMainMenu.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/EditorMainMenu.h"

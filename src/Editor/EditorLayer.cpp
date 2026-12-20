@@ -3,6 +3,7 @@
 #include "Editor/EditorLayer.h"
 
 #include "EditorDockLayout.h"
+#include "EditorFocusedPlayView.h"
 #include "EditorMainMenu.h"
 #include "EditorSaveChangesDialog.h"
 #include "EditorSceneFileDialog.h"
@@ -24,7 +25,6 @@
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/StatisticsPanel.h"
 #include "Editor/Panels/ViewportPanel.h"
-#include "Editor/Theme/EditorIcons.h"
 #include "Editor/Theme/EditorThemeLoader.h"
 #include "GameStates/GameStateMachine.h"
 #include "Graphics/Backend/IImGuiBackend.h"
@@ -45,12 +45,6 @@ namespace NeneEngine
 {
 	namespace
 	{
-		constexpr const char* kFocusedViewportName = "##FocusedPlayViewport";
-		constexpr const char* kFocusedConsoleName = NENE_ICON_FILE_CODE " Console###FocusedPlayConsole";
-		constexpr ImGuiWindowFlags kFocusedPanelFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-		                                                ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
-		                                                ImGuiWindowFlags_NoSavedSettings;
-		constexpr float kFocusedConsoleHeightRatio = 0.35f;
 		constexpr const char* kMascotFiles[] = {"mascot_sleep_256.png", "mascot_search_256.png", "mascot_happy_256.png",
 		                                        "mascot_scared_256.png"};
 		static_assert(std::size(kMascotFiles) == static_cast<size_t>(EditorMascotPose::Count));
@@ -310,7 +304,7 @@ namespace NeneEngine
 			    if (m_panelState.IsPlayConsoleVisible())
 			    {
 				    m_panelState.SetPlayConsoleVisible(false);
-				    ImGui::SetWindowFocus(kFocusedViewportName);
+				    FocusEditorPlayViewport();
 			    }
 			    else OpenConsole();
 		    },
@@ -468,7 +462,7 @@ namespace NeneEngine
 		if (m_panelState.IsPlayViewportFocused())
 		{
 			m_panelState.SetPlayConsoleVisible(true);
-			ImGui::SetWindowFocus(kFocusedConsoleName);
+			FocusEditorPlayConsole();
 			return;
 		}
 
@@ -590,7 +584,7 @@ namespace NeneEngine
 		for (auto& entry : m_panelState.Entries()) entry.panel->Update(*m_context);
 		if (m_panelState.IsPlayViewportFocused())
 		{
-			DrawFocusedPlayPanels();
+			DrawEditorFocusedPlayView(*m_context, m_panelState);
 			return;
 		}
 
@@ -622,43 +616,6 @@ namespace NeneEngine
 
 		// A later tab can take focus as it reappears. Apply the explicit request after all panels are submitted.
 		if (requestedFocus != nullptr) ImGui::SetWindowFocus(requestedFocus);
-	}
-
-	void EditorLayer::DrawFocusedPlayPanels()
-	{
-		const ImGuiViewport* viewport = ImGui::GetMainViewport();
-		const float gap = ImGui::GetStyle().DockingSeparatorSize;
-		const ImVec2 size = EditorDockLayout::ComputeSize();
-		const ImVec2 pos(viewport->WorkPos.x + gap, viewport->WorkPos.y + gap);
-		const bool consoleVisible = m_panelState.IsPlayConsoleVisible();
-		const float consoleHeight = consoleVisible ? size.y * kFocusedConsoleHeightRatio : 0.0f;
-		const float viewportHeight = (eastl::max)(1.0f, size.y - consoleHeight - (consoleVisible ? gap : 0.0f));
-
-		for (auto& entry : m_panelState.Entries())
-		{
-			if (auto* scene = dynamic_cast<ViewportPanel*>(entry.panel.get()))
-			{
-				ImGui::SetNextWindowViewport(viewport->ID);
-				ImGui::SetNextWindowPos(pos);
-				ImGui::SetNextWindowSize(ImVec2(size.x, viewportHeight));
-				const ImGuiWindowFlags flags = kFocusedPanelFlags | ImGuiWindowFlags_NoTitleBar | scene->GetWindowFlags();
-				if (ImGui::Begin(kFocusedViewportName, nullptr, flags)) scene->DrawPlayPreview(*m_context);
-				ImGui::End();
-			}
-			else if (auto* console = dynamic_cast<ConsolePanel*>(entry.panel.get());
-			         console && m_panelState.IsPlayConsoleVisible())
-			{
-				ImGui::SetNextWindowViewport(viewport->ID);
-				ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + viewportHeight + gap));
-				ImGui::SetNextWindowSize(ImVec2(size.x, consoleHeight));
-				bool open = true;
-				const bool draw = ImGui::Begin(kFocusedConsoleName, &open, kFocusedPanelFlags);
-				m_panelState.SetPlayConsoleVisible(open);
-				if (draw) console->Draw(*m_context);
-				ImGui::End();
-				if (!m_panelState.IsPlayConsoleVisible()) ImGui::SetWindowFocus(kFocusedViewportName);
-			}
-		}
 	}
 
 	void EditorLayer::ApplyInputCapture()
