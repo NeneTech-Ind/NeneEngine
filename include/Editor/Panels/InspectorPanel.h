@@ -9,8 +9,9 @@
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/InspectorMaterialEdits.h"
 #include "Editor/InspectorScriptEdits.h"
-#include "Editor/Theme/EditorIcons.h"
+#include "Editor/Panels/InspectorMaterialSection.h"
 #include "Editor/Panels/InspectorScriptSection.h"
+#include "Editor/Theme/EditorIcons.h"
 
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
@@ -49,7 +50,7 @@ namespace NeneEngine
 			m_componentEdits.Clear();
 			m_eulerEntity = ECS::NullEntity;
 			m_materialEdits.Clear();
-			m_materialError.clear();
+			m_materialSection.Clear();
 			m_scriptEdits.Clear();
 		}
 
@@ -77,9 +78,6 @@ namespace NeneEngine
 		bool DrawAddScript(EditorContext& context);
 		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, InspectorFieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
-		void DrawMaterialAsset(EditorContext& context, ECS::Entity entity,
-		                       const ECS::MeshRendererComponent& material, bool texture);
-		void DrawMaterialPreview(EditorContext& context, const ECS::MeshRendererComponent& material);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
 
@@ -96,7 +94,7 @@ namespace NeneEngine
 		glm::vec3 m_eulerDegrees = {0.0f, 0.0f, 0.0f};
 
 		InspectorMaterialEdits m_materialEdits;
-		std::string m_materialError;
+		InspectorMaterialSection m_materialSection;
 	};
 
 } // namespace NeneEngine
