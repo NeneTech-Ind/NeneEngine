@@ -19,6 +19,7 @@
 #include "Editor/EditorSceneLoader.h"
 #include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorScriptActions.h"
+#include "Editor/EditorScriptReloadFlow.h"
 #include "GameStates/GameStateMachine.h"
 #include "GameStates/PlayState.h"
 #include "Input/IInputHandler.h"
@@ -146,9 +147,8 @@ namespace
 
 		void Tick() { world.Update(1.0f / 60.0f); }
 
-		void Reload()
+		void WaitForReload()
 		{
-			engine.ReloadChangedScripts();
 			const auto deadline = std::chrono::steady_clock::now() + 5s;
 			while (engine.IsReloadPending() && std::chrono::steady_clock::now() < deadline)
 			{
@@ -156,6 +156,12 @@ namespace
 				std::this_thread::sleep_for(1ms);
 			}
 			Check(!engine.IsReloadPending(), "Lua reload did not complete before the test deadline");
+		}
+
+		void Reload()
+		{
+			engine.ReloadChangedScripts();
+			WaitForReload();
 			Tick();
 		}
 	};
@@ -181,6 +187,97 @@ namespace
 			end
 			return Actor
 		)lua";
+	}
+
+	void TestEditorScriptReload()
+	{
+		ScriptTest test;
+		EditorScriptReloadFlow flow;
+		const auto start = std::chrono::steady_clock::time_point{};
+		test.assets.Write("actor.lua", EnvironmentScript(0));
+		const auto actor = test.Actor("Actor", "actor.lua");
+		test.Tick();
+		Check(!test.engine.IsReloadPending(), "The initial script must be loaded before polling");
+
+		test.assets.Write("actor.lua", EnvironmentScript(100));
+		flow.PollChanges(test.engine, false, start);
+		Check(!test.engine.IsReloadPending(), "Background polling must be skipped when editing is unavailable");
+		flow.PollChanges(test.engine, true, start);
+		Check(test.engine.IsReloadPending(), "The first background poll must queue a reload check");
+		test.WaitForReload();
+		test.Tick();
+		Check(test.Position(actor).x == 101.0f, "Background polling must apply the edited script");
+
+		test.assets.Write("actor.lua", EnvironmentScript(200));
+		flow.PollChanges(test.engine, true, start + 499ms);
+		Check(!test.engine.IsReloadPending(), "Background polling must wait for the full 500 ms interval");
+		flow.PollChanges(test.engine, true, start + 500ms);
+		Check(test.engine.IsReloadPending(), "Background polling must resume at the 500 ms boundary");
+		test.WaitForReload();
+		test.Tick();
+		Check(test.Position(actor).x == 201.0f, "The next background poll must apply the new revision");
+
+		const auto revision = test.engine.GetScriptRevision(test.assets.Script("actor.lua"));
+		flow.RequestManualReload(test.engine, EditorMode::Edit);
+		Check(flow.UpdateStatus(test.engine, 1.0).kind == EditorStatusKind::Muted,
+		      "A pending manual reload must not report success");
+		test.WaitForReload();
+		flow.PollChanges(test.engine, true, start + 1s);
+		Check(!test.engine.IsReloadPending(), "Polling must wait until the manual reload result is handled");
+		const auto& success = flow.UpdateStatus(test.engine, 2.0);
+		Check(success.kind == EditorStatusKind::Success && success.time == 2.0 &&
+		          test.engine.GetScriptRevision(test.assets.Script("actor.lua")) > revision,
+		      "Manual reload in Edit must reload even an unchanged script and report success");
+		flow.PollChanges(test.engine, true, start + 1s);
+		Check(test.engine.IsReloadPending(), "Polling must resume after the manual reload result is handled");
+		test.WaitForReload();
+
+		test.assets.Write("actor.lua", "local =");
+		flow.RequestManualReload(test.engine, EditorMode::Play);
+		test.WaitForReload();
+		const auto& error = flow.UpdateStatus(test.engine, 3.0);
+		Check(error.kind == EditorStatusKind::Danger && error.message.find("actor.lua") != std::string::npos,
+		      "A manual reload in Play must report the failed script");
+		Check(flow.UpdateStatus(test.engine, 4.0).time == 3.0, "A repeated error must keep its original timestamp");
+
+		test.assets.Write("actor.lua", EnvironmentScript(300));
+		flow.PollChanges(test.engine, true, start + 1500ms);
+		Check(test.engine.IsReloadPending(), "A failed manual reload must not block recovery by polling");
+		test.WaitForReload();
+		test.Tick();
+		Check(flow.UpdateStatus(test.engine, 5.0).kind == EditorStatusKind::Success &&
+		          test.Position(actor).x == 301.0f,
+		      "Fixing the script must update the running behaviour and replace the error with success");
+	}
+
+	void TestEditorPlayWaitsForScriptReload()
+	{
+		ScriptTest test;
+		EditorScriptReloadFlow flow;
+		Check(flow.PreparePlay(test.engine) && !flow.IsPlayPending() && !flow.ConsumeReadyPlay(test.engine),
+		      "Play must start immediately when there are no scripts to reload");
+
+		test.assets.Write("actor.lua", EnvironmentScript(0));
+		const auto actor = test.Actor("Actor", "actor.lua");
+		test.Tick();
+		test.assets.Write("actor.lua", EnvironmentScript(100));
+		Check(!flow.PreparePlay(test.engine) && flow.IsPlayPending() && !flow.ConsumeReadyPlay(test.engine),
+		      "Play must wait for Lua reload to finish");
+		test.WaitForReload();
+		flow.PollChanges(test.engine, true, std::chrono::steady_clock::time_point{});
+		Check(!test.engine.IsReloadPending(), "Background polling must wait while a Play request is pending");
+		Check(flow.ConsumeReadyPlay(test.engine) && !flow.IsPlayPending() && !flow.ConsumeReadyPlay(test.engine),
+		      "A ready Play request must be consumed exactly once");
+		test.Tick();
+		Check(test.Position(actor).x == 101.0f, "The new script must be active when Play becomes ready");
+
+		test.assets.Write("actor.lua", EnvironmentScript(200));
+		Check(!flow.PreparePlay(test.engine) && flow.IsPlayPending(), "A second Play request must wait for Lua again");
+		flow.CancelPlay();
+		Check(!flow.IsPlayPending() && test.engine.IsReloadPending(),
+		      "Cancelling Play must clear the request while the Lua reload continues");
+		test.WaitForReload();
+		Check(!flow.ConsumeReadyPlay(test.engine), "Reload completion must not start a cancelled Play request");
 	}
 
 	void TestPausedFrameStepping()
@@ -1144,6 +1241,8 @@ int main()
 		TestPausedFrameStepping();
 		TestSceneReplacementLifecycle();
 		TestEditorPlayTransitions();
+		TestEditorScriptReload();
+		TestEditorPlayWaitsForScriptReload();
 		TestEditorSceneLoading();
 		TestRuntimeLevelLoading();
 		TestLuaLevelLoad();
