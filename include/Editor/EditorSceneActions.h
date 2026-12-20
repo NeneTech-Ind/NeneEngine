@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <filesystem>
+
 namespace NeneEngine
 {
 	class EditorSceneSnapshot;
@@ -9,4 +11,5 @@ namespace NeneEngine
 	struct PreparedScene;
 
 	void ApplyEditorScene(const PreparedScene& scene, EditorContext& context, EditorSceneSnapshot& snapshot);
+	void SaveEditorScene(const std::filesystem::path& path, EditorContext& context);
 } // namespace NeneEngine
