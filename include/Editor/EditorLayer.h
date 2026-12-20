@@ -23,6 +23,7 @@
 namespace NeneEngine
 {
 	class EditorDockLayout;
+	class EditorTitleBar;
 	class GameStateMachine;
 	class IImGuiBackend;
 	class InputDevice;
@@ -63,12 +64,6 @@ namespace NeneEngine
 	  private:
 		using SceneAction = EditorUnsavedSceneFlow::SceneAction;
 
-		struct TitleBarRect
-		{
-			ImVec2 min;
-			ImVec2 max;
-		};
-
 		void HandleShortcuts();
 		void CommitPendingEdits();
 		void DrawMainMenuBar();
@@ -86,9 +81,6 @@ namespace NeneEngine
 		void DrawThemeMenu();
 		void SetTheme(EditorThemeVariant variant);
 		void DrawPlayControls();
-		void DrawWindowButtons();
-		void AddTitleBarInteractiveRect(const ImVec2& min, const ImVec2& max);
-		[[nodiscard]] WindowHitArea HitTestTitleBar(int32_t x, int32_t y) const;
 		void TogglePlayMode();
 		void SetMode(EditorMode mode);
 		[[nodiscard]] auto CollectDockPanels() const;
@@ -104,9 +96,6 @@ namespace NeneEngine
 		ScriptEngine* m_scriptEngine = nullptr;
 		RuntimeLevelLoader* m_runtimeLevelLoader = nullptr;
 		EditorScriptReloadFlow m_scriptReloadFlow;
-		TitleBarRect m_titleBar;
-		TitleBarRect m_maximizeButtonRect;
-		eastl::vector<TitleBarRect> m_titleBarInteractiveRects;
 		RequestShutdownCallback m_requestShutdown;
 		ModeChangedCallback m_onModeChanged;
 		GameStateMachine* m_gameStateMachine = nullptr;
@@ -121,6 +110,7 @@ namespace NeneEngine
 		ResourceLoadQueue* m_resourceLoads = nullptr;
 		EditorSceneLoader m_sceneLoader;
 		eastl::unique_ptr<EditorDockLayout> m_dockLayout;
+		eastl::unique_ptr<EditorTitleBar> m_titleBar;
 		bool m_exitRequested = false;
 		EditorUnsavedSceneFlow m_unsavedSceneFlow;
 	};
