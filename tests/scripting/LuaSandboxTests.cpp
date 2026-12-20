@@ -13,8 +13,11 @@
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
+#include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorPlayActions.h"
 #include "Editor/EditorSceneLoader.h"
+#include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorScriptActions.h"
 #include "GameStates/GameStateMachine.h"
 #include "GameStates/PlayState.h"
@@ -342,6 +345,55 @@ namespace
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 1), "New on_start must run before the first on_update");
 		test.Tick();
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 2), "New on_start must run only once");
+	}
+
+	void TestEditorPlayTransitions()
+	{
+		ScriptTest test;
+		test.assets.Write("play_transition.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x, 10, position.z))
+			end
+			return Actor
+		)lua");
+
+		const auto actor = test.Actor("Editor actor", "play_transition.lua");
+		EditorHistory history;
+		EditorContext context{test.world, history};
+		EditorSceneSnapshot snapshot;
+		context.selection.Select(actor);
+
+		auto& transform = *test.world.GetComponent<ECS::TransformComponent>(actor);
+		const auto original = transform;
+		transform.position.x = 1.0f;
+		history.RecordComponentChange("First edit", actor, original, transform);
+		const auto firstEdit = transform;
+		transform.position.x = 2.0f;
+		history.RecordComponentChange("Second edit", actor, firstEdit, transform);
+		Check(history.Undo(test.world) && history.IsDirty(), "Play must start from a scene with Undo and Redo history");
+
+		BeginEditorPlay(context, snapshot, test.levels);
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(1, 10, 0), "Lua must change the actor during Play");
+		const auto runtimeEntity = test.world.CreateEntity("Runtime entity");
+		context.selection.Add(runtimeEntity);
+		Check(context.selection.GetActiveEntity() == runtimeEntity, "The runtime entity must be active before Stop");
+
+		EndEditorPlay(context, snapshot, test.levels);
+		Check(test.Position(actor) == glm::vec3(1, 0, 0), "Stop must restore the actor to its pre-Play transform");
+		Check(!test.world.GetRegistry().valid(runtimeEntity), "Stop must remove entities created during Play");
+		Check(context.selection.GetCount() == 1 && context.selection.GetActiveEntity() == actor,
+		      "Stop must remove the runtime entity from selection and keep the editor actor selected");
+		Check(history.IsDirty() && history.CanUndo() && history.CanRedo(),
+		      "Stop must preserve the dirty state and both history stacks");
+		Check(history.Undo(test.world) && test.Position(actor) == glm::vec3(0) && !history.IsDirty(),
+		      "Undo after Stop must return to the saved state");
+		Check(history.Redo(test.world) && test.Position(actor) == glm::vec3(1, 0, 0),
+		      "Redo after Stop must restore the first edit");
+		Check(history.Redo(test.world) && test.Position(actor) == glm::vec3(2, 0, 0) && history.IsDirty(),
+		      "Redo after Stop must preserve the edit that was already undone before Play");
 	}
 
 	void TestEditorSceneLoading()
@@ -1091,6 +1143,7 @@ int main()
 		TestEnvironments();
 		TestPausedFrameStepping();
 		TestSceneReplacementLifecycle();
+		TestEditorPlayTransitions();
 		TestEditorSceneLoading();
 		TestRuntimeLevelLoading();
 		TestLuaLevelLoad();

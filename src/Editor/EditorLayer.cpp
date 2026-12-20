@@ -10,6 +10,7 @@
 #include "ECS/World.h"
 #include "Editor/Commands/DuplicateEntitiesCommand.h"
 #include "Editor/EditorEntityActions.h"
+#include "Editor/EditorPlayActions.h"
 #include "Editor/EditorSceneActions.h"
 #include "Editor/Panels/AnimationPanel.h"
 #include "Editor/Panels/AssetBrowserPanel.h"
@@ -1041,19 +1042,13 @@ namespace NeneEngine
 		if (m_context->mode == mode) return;
 		CommitPendingEdits();
 
-		ECS::World& world = m_context->world;
 		if (mode == EditorMode::Play)
 		{
-			m_sceneSnapshot.Capture(world, m_context->windowCameras);
-			m_runtimeLevelLoader->BeginPlay();
-			world.NotifyPlayStarted();
+			BeginEditorPlay(*m_context, m_sceneSnapshot, *m_runtimeLevelLoader);
 		}
 		else
 		{
-			m_runtimeLevelLoader->EndPlay();
-			world.NotifyPlayStopping();
-			m_sceneSnapshot.Restore(world);
-			m_context->selection.RemoveInvalid(world.GetRegistry());
+			EndEditorPlay(*m_context, m_sceneSnapshot, *m_runtimeLevelLoader);
 			m_focusPlayViewport = false;
 			m_showPlayConsole = false;
 		}
