@@ -19,6 +19,22 @@ namespace NeneEngine
 		return true;
 	}
 
+	bool ClipPlayer::Retarget(double clipDurationSeconds, Mode mode) noexcept
+	{
+		if (m_clipDurationSeconds <= 0.0 || !std::isfinite(clipDurationSeconds) || clipDurationSeconds <= 0.0)
+			return false;
+
+		m_timeSeconds = (m_timeSeconds / m_clipDurationSeconds) * clipDurationSeconds;
+		m_clipDurationSeconds = clipDurationSeconds;
+		m_mode = mode;
+		if (m_state == State::Finished && mode == Mode::Loop)
+		{
+			m_timeSeconds = 0.0;
+			m_state = State::Playing;
+		}
+		return true;
+	}
+
 	void ClipPlayer::Stop() noexcept
 	{
 		m_timeSeconds = 0.0;

@@ -570,6 +570,7 @@ namespace NeneEngine
 			if (clips->actionTint) animation["actionTint"] = ToJson(*clips->actionTint);
 			if (clips->liveControls) animation["liveControls"] = true;
 			if (clips->startPhase != 0.0) animation["startPhase"] = clips->startPhase;
+			if (!clips->stateMachinePath.empty()) animation["stateMachinePath"] = clips->stateMachinePath;
 		}
 		return entityJson;
 	}
@@ -636,9 +637,14 @@ namespace NeneEngine
 		{
 			auto& clips = world.AddComponent<ECS::AnimationSceneClipsComponent>(entity);
 			clips.modelPath = animation->at("modelPath").get<std::string>();
-			clips.idle = animation->at("idle").get<std::string>();
-			clips.move = animation->at("move").get<std::string>();
-			clips.action = animation->at("action").get<std::string>();
+			clips.stateMachinePath = animation->value("stateMachinePath", "");
+			const auto readClip = [&](const char* key)
+			{
+				return clips.stateMachinePath.empty() ? animation->at(key).get<std::string>() : animation->value(key, "");
+			};
+			clips.idle = readClip("idle");
+			clips.move = readClip("move");
+			clips.action = readClip("action");
 			clips.liveControls = animation->value("liveControls", false);
 			clips.startPhase = animation->value("startPhase", 0.0);
 			if (const auto tint = animation->find("actionTint"); tint != animation->end())

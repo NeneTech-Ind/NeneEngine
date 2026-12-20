@@ -3,6 +3,7 @@
 #include "Editor/Panels/AnimationPanel.h"
 
 #include "ECS/Components/AnimationPlaybackComponent.h"
+#include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/World.h"
@@ -22,20 +23,22 @@ namespace NeneEngine
 		constexpr float kPlaybackColumnWidthEm = 14.0f;
 		constexpr float kBarHeight = 5.0f;
 
-		const char* StateName(const Playback& playback)
+		void DrawStateMachine(EditorContext& context, ECS::Entity entity, const Playback& playback)
 		{
-			const auto state = playback.GetState();
-			if (!state) return "Direct playback";
-			switch (*state)
+			const auto* clips = context.world.GetComponent<ECS::AnimationSceneClipsComponent>(entity);
+			if (!clips || clips->stateMachinePath.empty()) return;
+
+			ImGui::Separator();
+			if (ImGui::Button("Reload State Machine"))
+				(void)ECS::AnimationPlaybackSystem::ReloadStateMachine(context.world, entity);
+			if (const auto result = playback.GetLastReloadResult())
 			{
-			case Playback::State::Idle:
-				return "Idle";
-			case Playback::State::Move:
-				return "Move";
-			case Playback::State::Action:
-				return "Action";
+				ImGui::SameLine();
+				const auto& colors = *context.themeColors;
+				ImGui::TextColored(*result ? colors.success : colors.danger, "%s",
+				                   *result ? "Reloaded" : "Failed - see Console");
 			}
-			return "Unknown";
+			ImGui::TextWrapped("%s", clips->stateMachinePath.c_str());
 		}
 
 		const char* PlayerStateName(ClipPlayer::State state)
@@ -110,7 +113,9 @@ namespace NeneEngine
 				ImGui::Text("Entity %u", entt::to_integral(entity));
 			ImGui::TextDisabled("State");
 			ImGui::SameLine();
-			ImGui::TextColored(colors.accentPlay, "%s", StateName(playback));
+			const auto state = playback.GetState();
+			ImGui::TextColored(colors.accentPlay, "%s",
+			                   state ? AnimationStateMachine::StateName(*state) : "Direct playback");
 			ImGui::TextDisabled("Clip");
 			ImGui::SameLine();
 			const auto name = clip.GetName();
@@ -153,7 +158,10 @@ namespace NeneEngine
 			const auto* playback = registry.try_get<Playback>(entity);
 			const auto* clip = playback ? playback->GetCurrentClip() : nullptr;
 			if (clip)
+			{
 				DrawPlayback(context, entity, *playback, *clip);
+				DrawStateMachine(context, entity, *playback);
+			}
 			else
 				DrawEmptyState(context.GetMascot(EditorMascotPose::Search), "No active clip on the selected entity.");
 		}
