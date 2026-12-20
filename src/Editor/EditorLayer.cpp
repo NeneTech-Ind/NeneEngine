@@ -3,6 +3,7 @@
 #include "Editor/EditorLayer.h"
 
 #include "EditorDockLayout.h"
+#include "EditorMainMenu.h"
 #include "EditorSceneFileDialog.h"
 #include "EditorTitleBar.h"
 
@@ -34,9 +35,9 @@
 #include <EASTL/optional.h>
 #include <Windows.h>
 
-#include <EASTL/string.h>
 #include <ImGuizmo.h>
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <imgui.h>
 #include <iterator>
@@ -51,12 +52,6 @@ namespace NeneEngine
 		                                                ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
 		                                                ImGuiWindowFlags_NoSavedSettings;
 		constexpr float kFocusedConsoleHeightRatio = 0.35f;
-		constexpr const char* kPlayLabel = NENE_ICON_PLAY " Play###PlayStop";
-		constexpr const char* kStopLabel = NENE_ICON_STOP " Stop###PlayStop";
-		constexpr const char* kCancelPlayLabel = NENE_ICON_STOP " Cancel Play###PlayStop";
-		constexpr const char* kPauseLabel = "Pause###PauseResume";
-		constexpr const char* kResumeLabel = "Resume###PauseResume";
-		constexpr float kStopButtonHoveredTint = 0.25f;
 		constexpr const char* kMascotFiles[] = {"mascot_sleep_256.png", "mascot_search_256.png", "mascot_happy_256.png",
 		                                        "mascot_scared_256.png"};
 		static_assert(std::size(kMascotFiles) == static_cast<size_t>(EditorMascotPose::Count));
@@ -68,12 +63,6 @@ namespace NeneEngine
 		constexpr float kStatusBarBorderSize = 1.0f;
 		constexpr const char* kSaveChangesDialog = "Save changes?";
 		constexpr float kSaveChangesTextWidth = 320.0f;
-
-		ImVec4 Mix(const ImVec4& from, const ImVec4& to, float amount)
-		{
-			return ImVec4(from.x + (to.x - from.x) * amount, from.y + (to.y - from.y) * amount,
-			              from.z + (to.z - from.z) * amount, from.w + (to.w - from.w) * amount);
-		}
 
 		std::string ToUtf8(const std::filesystem::path& path)
 		{
@@ -318,127 +307,32 @@ namespace NeneEngine
 
 	void EditorLayer::DrawMainMenuBar()
 	{
-		const EditorThemeColorsConfig& colors = m_themeService.GetColors();
-		if (!ImGui::BeginMainMenuBar()) return;
-
-		const ImVec2 min = ImGui::GetWindowPos();
-		m_titleBar->SetFrameBounds(min, ImVec2(min.x + ImGui::GetWindowWidth(), min.y + ImGui::GetWindowHeight()));
-		if (m_window != nullptr && !m_window->IsWindowMaximized())
-			m_titleBar->DrawTopBorder(colors, m_themeService.GetDpiScale());
-
-		const ImVec4& logoColor =
-		    m_context->mode == EditorMode::Play ? colors.accentPlay : ImGui::GetStyleColorVec4(ImGuiCol_Button);
-		ImGui::PushStyleColor(ImGuiCol_Text, logoColor);
-		ImGui::TextUnformatted(NENE_ICON_LOGO);
-		ImGui::PopStyleColor();
-		ImGui::TextUnformatted(kProductName);
-
-		const float menusStartX = ImGui::GetCursorScreenPos().x;
-		if (ImGui::BeginMenu("File"))
-		{
-			const bool canEdit = m_context->CanEdit();
-			if (ImGui::MenuItem(NENE_ICON_SAVE " Save Scene", "Ctrl+S", false, canEdit)) SaveScene(false);
-			if (ImGui::MenuItem(NENE_ICON_SAVE " Save Scene As...", "Ctrl+Shift+S", false, canEdit)) SaveScene(true);
-			if (ImGui::MenuItem(NENE_ICON_FOLDER_OPEN " Load Scene...", "Ctrl+O", false, canEdit))
-				RequestSceneAction(SceneAction::Load);
-			ImGui::Separator();
-			if (ImGui::MenuItem(NENE_ICON_EXIT " Exit")) RequestSceneAction(SceneAction::Exit);
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("Edit"))
-		{
-			DrawHistoryMenuItems();
-			ImGui::Separator();
-			if (ImGui::MenuItem(NENE_ICON_REFRESH " Reload Scripts", nullptr, false, !m_context->isSceneLoading))
-				ReloadScripts();
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("View"))
-		{
-			if (m_context->mode == EditorMode::Play)
-			{
-				const bool focused = m_panelState.IsPlayViewportFocused();
-				if (ImGui::MenuItem("Focus Viewport", nullptr, focused)) m_panelState.SetPlayViewportFocused(!focused);
-				ImGui::Separator();
-			}
-			if (m_panelState.IsPlayViewportFocused())
-			{
-				const bool consoleVisible = m_panelState.IsPlayConsoleVisible();
-				if (ImGui::MenuItem(NENE_ICON_FILE_CODE " Console", nullptr, consoleVisible))
-				{
-					if (consoleVisible)
-					{
-						m_panelState.SetPlayConsoleVisible(false);
-						ImGui::SetWindowFocus(kFocusedViewportName);
-					}
-					else OpenConsole();
-				}
-			}
-			else DrawWorkspacePanelMenu();
-			ImGui::Separator();
-			DrawThemeMenu();
-			if (!m_panelState.IsPlayViewportFocused() && ImGui::MenuItem(NENE_ICON_LAYOUT " Reset Layout"))
-			{
-				m_panelState.ResetWorkspace();
-				const auto panels = CollectDockPanels();
-				m_dockLayout->Reset({panels.data(), panels.size()});
-			}
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("Help"))
-		{
-			if (ImGui::MenuItem(NENE_ICON_LOGO " About NeneEngine")) m_aboutWindow.Open();
-			ImGui::EndMenu();
-		}
-		m_titleBar->AddMenuRange(menusStartX, ImGui::GetCursorScreenPos().x);
-
-		DrawPlayControls();
-		if (m_window != nullptr) m_titleBar->DrawWindowButtons(*m_window, colors, m_themeService.GetDpiScale());
-		ImGui::EndMainMenuBar();
-	}
-
-	void EditorLayer::DrawWorkspacePanelMenu()
-	{
-		const bool leftVisible = m_panelState.IsSidebarVisible(EditorDockSlot::Left);
-		if (ImGui::MenuItem("Left Sidebar", nullptr, leftVisible))
-		{
-			m_panelState.SetSidebarVisible(EditorDockSlot::Left, !leftVisible);
-			if (leftVisible)
-			{
-				for (auto& entry : m_panelState.Entries())
-				{
-					if (!entry.isOpen || entry.panel->GetDefaultDockSlot() != EditorDockSlot::Left) continue;
-					entry.SetFocusRequested(EditorDockLayout::IsVisibleTab(entry.windowTitle.c_str()));
-				}
-			}
-		}
-		const bool rightVisible = m_panelState.IsSidebarVisible(EditorDockSlot::Right);
-		if (ImGui::MenuItem("Right Sidebar", nullptr, rightVisible))
-		{
-			m_panelState.SetSidebarVisible(EditorDockSlot::Right, !rightVisible);
-			if (rightVisible) CommitPendingEdits();
-		}
-		ImGui::Separator();
-		for (auto& entry : m_panelState.Entries())
-		{
-			if (ImGui::MenuItem(entry.windowTitle.c_str(), nullptr, m_panelState.IsVisible(entry)))
-				m_panelState.TogglePanel(entry);
-		}
-	}
-
-	void EditorLayer::DrawThemeMenu()
-	{
-		if (!ImGui::BeginMenu("Theme")) return;
-
-		const EditorThemeVariant current = m_themeService.GetVariant();
-		if (ImGui::MenuItem(NENE_ICON_MOON " Evening", nullptr, current == EditorThemeVariant::Evening))
-			SetTheme(EditorThemeVariant::Evening);
-		if (ImGui::MenuItem(NENE_ICON_SUN " Day", nullptr, current == EditorThemeVariant::Day))
-			SetTheme(EditorThemeVariant::Day);
-		ImGui::EndMenu();
+		const EditorMainMenuContext menu{*m_context, m_panelState, m_themeService, *m_titleBar, m_window,
+		                                 *m_gameStateMachine, m_scriptReloadFlow};
+		const EditorMainMenuActions actions{
+		    .saveScene = [this](bool saveAs) { SaveScene(saveAs); },
+		    .requestSceneAction = [this](SceneAction action) { RequestSceneAction(action); },
+		    .reloadScripts = [this] { ReloadScripts(); },
+		    .commitPendingEdits = [this] { CommitPendingEdits(); },
+		    .togglePlayConsole = [this]
+		    {
+			    if (m_panelState.IsPlayConsoleVisible())
+			    {
+				    m_panelState.SetPlayConsoleVisible(false);
+				    ImGui::SetWindowFocus(kFocusedViewportName);
+			    }
+			    else OpenConsole();
+		    },
+		    .setTheme = [this](EditorThemeVariant variant) { SetTheme(variant); },
+		    .resetLayout = [this]
+		    {
+			    m_panelState.ResetWorkspace();
+			    const auto panels = CollectDockPanels();
+			    m_dockLayout->Reset({panels.data(), panels.size()});
+		    },
+		    .openAbout = [this] { m_aboutWindow.Open(); },
+		    .togglePlayMode = [this] { TogglePlayMode(); }};
+		DrawEditorMainMenu(menu, actions);
 	}
 
 	void EditorLayer::SetTheme(EditorThemeVariant variant)
@@ -743,86 +637,6 @@ namespace NeneEngine
 				return;
 			}
 		}
-	}
-
-	void EditorLayer::DrawHistoryMenuItems()
-	{
-		const bool isEditMode = m_context->CanEdit();
-
-		const char* undoName = m_history.GetUndoName();
-		const eastl::string undoLabel =
-		    undoName != nullptr ? eastl::string(NENE_ICON_UNDO " Undo ") + undoName : NENE_ICON_UNDO " Undo";
-		if (ImGui::MenuItem(undoLabel.c_str(), "Ctrl+Z", false, isEditMode && m_history.CanUndo()))
-			m_history.Undo(m_context->world);
-
-		const char* redoName = m_history.GetRedoName();
-		const eastl::string redoLabel =
-		    redoName != nullptr ? eastl::string(NENE_ICON_REDO " Redo ") + redoName : NENE_ICON_REDO " Redo";
-		if (ImGui::MenuItem(redoLabel.c_str(), "Ctrl+Y", false, isEditMode && m_history.CanRedo()))
-			m_history.Redo(m_context->world);
-	}
-
-	void EditorLayer::DrawPlayControls()
-	{
-		const bool isPlaying = m_context->mode == EditorMode::Play;
-		const bool isPlayPending = m_scriptReloadFlow.IsPlayPending();
-		const ImGuiStyle& style = ImGui::GetStyle();
-		const float buttonWidth = (eastl::max)({ImGui::CalcTextSize(kPlayLabel, nullptr, true).x,
-		                                      ImGui::CalcTextSize(kStopLabel, nullptr, true).x,
-		                                      ImGui::CalcTextSize(kCancelPlayLabel, nullptr, true).x}) +
-		                          style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
-		const float centeredButtonX = (ImGui::GetWindowWidth() - buttonWidth) * 0.5f;
-
-		if (isPlaying)
-		{
-			const bool focused = m_panelState.IsPlayViewportFocused();
-			const char* focusLabel = focused ? "Restore Layout###PlayViewportFocus"
-			                                            : "Focus Viewport###PlayViewportFocus";
-			const float focusWidth = ImGui::CalcTextSize(focusLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
-			const float focusX = centeredButtonX - focusWidth - style.ItemSpacing.x;
-			if (focusX >= ImGui::GetCursorPosX())
-			{
-				ImGui::SetCursorPosX(focusX);
-				if (PillButton(focusLabel)) m_panelState.SetPlayViewportFocused(!focused);
-				m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-				ImGui::SameLine();
-			}
-
-			const EditorThemeColorsConfig& colors = m_themeService.GetColors();
-			ImGui::PushStyleColor(ImGuiCol_Button, colors.accentPlay);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Mix(colors.accentPlay, colors.text, kStopButtonHoveredTint));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, colors.accentPlay);
-			ImGui::PushStyleColor(ImGuiCol_Text, colors.background);
-		}
-
-		ImGui::SetCursorPosX(centeredButtonX);
-		const char* label = isPlaying ? kStopLabel : isPlayPending ? kCancelPlayLabel : kPlayLabel;
-		if (PillButton(label, ImVec2(buttonWidth, 0.0f))) TogglePlayMode();
-		if (isPlaying) ImGui::PopStyleColor(4);
-
-		m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		ImGui::SetItemTooltip(isPlaying ? "Stop and restore the scene (Ctrl+P)"
-		                                : isPlayPending ? "Cancel Play while scripts are being prepared (Ctrl+P)"
-		                                                     : "Start the game (Ctrl+P)");
-
-		if (m_context->mode != EditorMode::Play) return;
-
-		const bool isPaused = m_gameStateMachine->IsPaused();
-		const float pauseWidth = (eastl::max)(ImGui::CalcTextSize(kPauseLabel, nullptr, true).x,
-		                                     ImGui::CalcTextSize(kResumeLabel, nullptr, true).x) +
-		                         style.FramePadding.x * 2.0f;
-		ImGui::SameLine();
-		if (PillButton(isPaused ? kResumeLabel : kPauseLabel, ImVec2(pauseWidth, 0.0f)))
-			m_gameStateMachine->TogglePause();
-		m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		ImGui::SetItemTooltip(isPaused ? "Resume the game (Esc)" : "Pause the game (Esc)");
-
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!m_gameStateMachine->IsPaused());
-		if (PillButton("Step")) m_gameStateMachine->RequestStep();
-		ImGui::EndDisabled();
-		m_titleBar->AddInteractiveRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		ImGui::SetItemTooltip("Advance the paused game by one frame");
 	}
 
 	void EditorLayer::SetWindow(IWindow* window)
