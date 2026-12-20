@@ -21,6 +21,7 @@
 #include "Editor/InspectorComponentEdits.h"
 #include "Editor/InspectorMaterialEdits.h"
 #include "Editor/ViewportTransformEdit.h"
+#include "EditorTitleBar.h"
 #include "Scene/SceneSerializer.h"
 
 #include <chrono>
@@ -541,6 +542,57 @@ namespace
 		panels.ResetWorkspace();
 		Check(panels.IsVisible(inspector) && !panels.IsVisible(console) && !console.ConsumeFocusRequest(),
 		      "Resetting the workspace must restore default visibility and discard pending focus requests");
+	}
+
+	void TestEditorTitleBarBounds()
+	{
+		EditorTitleBar titleBar;
+		Check(titleBar.HitTest(0, 0) == WindowHitArea::Client, "An empty title bar must not capture hits");
+		titleBar.SetFrameBounds({-100, 30}, {200, 60});
+		Check(titleBar.HitTest(-100, 30) == WindowHitArea::Caption &&
+		          titleBar.HitTest(199, 59) == WindowHitArea::Caption,
+		      "The top-left and last interior pixels of the title bar must be draggable");
+		Check(titleBar.HitTest(-101, 30) == WindowHitArea::Client &&
+		          titleBar.HitTest(0, 29) == WindowHitArea::Client &&
+		          titleBar.HitTest(200, 45) == WindowHitArea::Client &&
+		          titleBar.HitTest(0, 60) == WindowHitArea::Client,
+		      "Points outside the title bar, including its right and bottom edges, must remain client hits");
+
+		titleBar.AddMenuRange(-80, -40);
+		titleBar.AddInteractiveRect({0, 36}, {20, 54});
+		Check(titleBar.HitTest(-80, 30) == WindowHitArea::Client &&
+		          titleBar.HitTest(-41, 59) == WindowHitArea::Client &&
+		          titleBar.HitTest(-40, 45) == WindowHitArea::Caption,
+		      "The menu range must be interactive across the title bar height up to its right edge");
+		Check(titleBar.HitTest(0, 36) == WindowHitArea::Client && titleBar.HitTest(19, 53) == WindowHitArea::Client &&
+		          titleBar.HitTest(20, 45) == WindowHitArea::Caption && titleBar.HitTest(10, 54) == WindowHitArea::Caption,
+		      "Interactive rectangles must exclude their right and bottom edges");
+
+		titleBar.SetFrameBounds({-100, 30}, {200, 60});
+		Check(titleBar.HitTest(-80, 45) == WindowHitArea::Caption && titleBar.HitTest(10, 45) == WindowHitArea::Caption,
+		      "A new frame must discard menu and control rectangles from the previous frame");
+	}
+
+	void TestEditorTitleBarMaximizeButtonPriority()
+	{
+		EditorTitleBar titleBar;
+		titleBar.SetFrameBounds({0, 30}, {200, 60});
+		titleBar.AddInteractiveRect({100, 30}, {200, 60});
+		titleBar.SetMaximizeButtonBounds({130, 32}, {165, 58});
+		Check(titleBar.HitTest(130, 32) == WindowHitArea::MaximizeButton &&
+		          titleBar.HitTest(164, 57) == WindowHitArea::MaximizeButton,
+		      "The maximize button must take priority over an overlapping interactive rectangle");
+		Check(titleBar.HitTest(129, 32) == WindowHitArea::Client && titleBar.HitTest(165, 32) == WindowHitArea::Client &&
+		          titleBar.HitTest(140, 58) == WindowHitArea::Client,
+		      "Button-strip hits outside the maximize rectangle must remain client hits");
+
+		titleBar.SetFrameBounds({0, 30}, {150, 60});
+		Check(titleBar.HitTest(155, 40) == WindowHitArea::Client,
+		      "Title bar bounds must take priority over a maximize rectangle that extends outside them");
+		titleBar.SetMaximizeButtonBounds({105, 32}, {125, 58});
+		Check(titleBar.HitTest(105, 32) == WindowHitArea::MaximizeButton &&
+		          titleBar.HitTest(140, 40) == WindowHitArea::Caption,
+		      "Updating the maximize button bounds must replace the previous rectangle");
 	}
 
 	void TestInspectorComponentEdits()
@@ -1116,6 +1168,8 @@ int main()
 	TestEditorPanelVisibilityAndFocus();
 	TestEditorPanelPendingEditCommit();
 	TestEditorPanelPlayFocusAndReset();
+	TestEditorTitleBarBounds();
+	TestEditorTitleBarMaximizeButtonPriority();
 	TestInspectorComponentEdits();
 	TestInspectorPendingEditCommit();
 	TestInspectorMaterialTintUndo();
