@@ -6,16 +6,15 @@
 #include "Editor/EditorAboutWindow.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorPanelState.h"
 #include "Editor/EditorSceneLoader.h"
 #include "Editor/EditorSceneSnapshot.h"
 #include "Editor/EditorScriptReloadFlow.h"
 #include "Editor/EditorUnsavedSceneFlow.h"
-#include "Editor/IEditorPanel.h"
 #include "Editor/Theme/EditorThemeService.h"
 #include "Platform/IWindow.h"
 
 #include <EASTL/functional.h>
-#include <EASTL/string.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
 #include <cstdint>
@@ -70,16 +69,6 @@ namespace NeneEngine
 			ImVec2 max;
 		};
 
-		struct PanelEntry
-		{
-			eastl::unique_ptr<IEditorPanel> panel;
-			bool isOpenByDefault = true;
-			bool isOpen = isOpenByDefault;
-			eastl::string windowTitle;
-			bool focusRequested = false;
-			bool wasDrawn = false;
-		};
-
 		void HandleShortcuts();
 		void CommitPendingEdits();
 		void DrawMainMenuBar();
@@ -103,7 +92,6 @@ namespace NeneEngine
 		void TogglePlayMode();
 		void SetMode(EditorMode mode);
 		[[nodiscard]] auto CollectDockPanels() const;
-		bool* GetSideDockVisibility(EditorDockSlot slot);
 		void DrawPanels();
 		void DrawFocusedPlayPanels();
 		void ApplyInputCapture();
@@ -128,15 +116,11 @@ namespace NeneEngine
 		EditorThemeService m_themeService;
 		EditorAboutWindow m_aboutWindow;
 		eastl::unique_ptr<EditorContext> m_context;
-		eastl::vector<PanelEntry> m_panels;
+		EditorPanelState m_panelState;
 		std::filesystem::path m_scenePath;
 		ResourceLoadQueue* m_resourceLoads = nullptr;
 		EditorSceneLoader m_sceneLoader;
 		eastl::unique_ptr<EditorDockLayout> m_dockLayout;
-		bool m_showLeftDock = true;
-		bool m_showRightDock = true;
-		bool m_focusPlayViewport = false;
-		bool m_showPlayConsole = false;
 		bool m_exitRequested = false;
 		EditorUnsavedSceneFlow m_unsavedSceneFlow;
 	};
