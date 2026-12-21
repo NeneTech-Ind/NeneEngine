@@ -32,10 +32,14 @@ namespace NeneEngine
 		void Clear();
 
 		[[nodiscard]] RenderTargetId GetActiveId() const { return m_activeTarget; }
-		[[nodiscard]] const OffscreenTarget* Find(RenderTargetId target) const;
 		[[nodiscard]] const OffscreenTarget* FindActive() const { return Find(m_activeTarget); }
 
+		[[nodiscard]] RenderTargetImage ReadPixels(const DiligentDX12SharedDevice& shared, RenderTargetId target) const;
+		[[nodiscard]] uintptr_t GetTextureHandle(RenderTargetId target) const;
+
 	  private:
+		[[nodiscard]] const OffscreenTarget* Find(RenderTargetId target) const;
+
 		eastl::unordered_map<uint32_t, OffscreenTarget> m_renderTargets;
 		RenderTargetId m_activeTarget{};
 		uint32_t m_nextTargetId = 1;

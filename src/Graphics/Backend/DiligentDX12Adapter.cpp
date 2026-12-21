@@ -136,44 +136,9 @@ namespace NeneEngine
 
 	RenderTargetImage DiligentDX12Adapter::ReadRenderTarget(RenderTargetId target)
 	{
-		const auto* found = m_renderTargets.Find(target);
-		if (m_frameActive || !m_submissionStats.completed || !found ||
-		    !m_shared->immediateContext)
+		if (m_frameActive || !m_submissionStats.completed)
 			throw std::runtime_error("ReadRenderTarget requires a completed frame and a valid target");
-		const auto& source = found->color;
-		auto desc = source->GetDesc();
-		if (m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM &&
-		    m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM_SRGB)
-			throw std::runtime_error("ReadRenderTarget supports RGBA8 targets only");
-		desc.Name = "Render target readback";
-		desc.Format = m_shared->colorBufferFormat;
-		desc.BindFlags = BIND_NONE;
-		desc.Usage = USAGE_STAGING;
-		desc.CPUAccessFlags = CPU_ACCESS_READ;
-		RefCntAutoPtr<ITexture> staging;
-		m_shared->device->CreateTexture(desc, nullptr, &staging);
-		if (!staging) throw std::runtime_error("Could not create render target readback texture");
-		RenderTargetImage image{desc.Width, desc.Height};
-		const size_t rowBytes = static_cast<size_t>(image.width) * 4;
-		image.pixels.resize(rowBytes * image.height);
-		auto& context = *m_shared->immediateContext;
-		context.SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
-		context.CopyTexture(CopyTextureAttribs{source, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, staging,
-		                                       RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
-		context.WaitForIdle();
-		MappedTextureSubresource mapped;
-		context.MapTextureSubresource(staging, 0, 0, MAP_READ, MAP_FLAG_DO_NOT_WAIT, nullptr, mapped);
-		if (!mapped.pData) throw std::runtime_error("Could not map render target readback texture");
-		if (mapped.Stride < rowBytes)
-		{
-			context.UnmapTextureSubresource(staging, 0, 0);
-			throw std::runtime_error("Invalid render target readback row pitch");
-		}
-		for (uint32_t row = 0; row < image.height; ++row)
-			std::memcpy(image.pixels.data() + row * rowBytes,
-			            static_cast<const uint8_t*>(mapped.pData) + row * mapped.Stride, rowBytes);
-		context.UnmapTextureSubresource(staging, 0, 0);
-		return image;
+		return m_renderTargets.ReadPixels(*m_shared, target);
 	}
 
 	void DiligentDX12Adapter::Shutdown()
@@ -292,8 +257,7 @@ namespace NeneEngine
 
 	uintptr_t DiligentDX12Adapter::GetRenderTargetTextureHandle(RenderTargetId target) const
 	{
-		const auto* found = m_renderTargets.Find(target);
-		return found ? reinterpret_cast<uintptr_t>(found->imguiView.RawPtr()) : 0;
+		return m_renderTargets.GetTextureHandle(target);
 	}
 
 	uintptr_t DiligentDX12Adapter::GetTextureHandle(TextureId texture) const
