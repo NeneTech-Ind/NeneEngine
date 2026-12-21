@@ -5,6 +5,7 @@
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 
 #include "Core/NeneLogger.h"
+#include "Core/Profiler.h"
 
 #include <EASTL/algorithm.h>
 #include <EASTL/vector.h>
@@ -101,6 +102,36 @@ namespace NeneEngine
 		NENE_LOG_INFO("DiligentDX12Adapter: created shared D3D12 device (validation={}, transfer queue={})",
 		              kEnableGpuValidation, static_cast<bool>(transferContext));
 		return true;
+	}
+
+	void DiligentDX12SharedDevice::SetTransferQueueEnabled(bool enabled)
+	{
+		transferEnabled.store(enabled, std::memory_order_relaxed);
+	}
+
+	bool DiligentDX12SharedDevice::UsesTransferQueue() const
+	{
+		return device && transferContext && transferEnabled.load(std::memory_order_relaxed);
+	}
+
+	void DiligentDX12SharedDevice::RunOnTransferQueue(const eastl::function<void()>& record)
+	{
+		NENE_PROFILE_PLOT("Transfer Uploads In Flight", transferUploadsInFlight.fetch_add(1) + 1);
+		uint64_t value = 0;
+		{
+			NENE_PROFILE_SCOPE("Transfer Queue Submit");
+			std::scoped_lock lock(transferMutex);
+			record();
+			value = nextTransferFenceValue++;
+			transferContext->EnqueueSignal(transferFence, value);
+			transferContext->Flush();
+			transferContext->FinishFrame();
+		}
+		{
+			NENE_PROFILE_SCOPE("Transfer Fence Wait");
+			transferFence->Wait(value);
+		}
+		NENE_PROFILE_PLOT("Transfer Uploads In Flight", transferUploadsInFlight.fetch_sub(1) - 1);
 	}
 
 } // namespace NeneEngine

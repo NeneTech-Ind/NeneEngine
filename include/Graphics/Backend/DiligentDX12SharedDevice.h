@@ -68,17 +68,22 @@ namespace NeneEngine
 		bool InitializeDevice(Diligent::IEngineFactoryD3D12& factory,
 		                      Diligent::ADAPTER_TYPE adapterType = Diligent::ADAPTER_TYPE_UNKNOWN);
 		bool InitializePipelines(Diligent::TEXTURE_FORMAT colorFormat, Diligent::TEXTURE_FORMAT depthFormat);
+		void SetTransferQueueEnabled(bool enabled);
 		void RunOnTransferQueue(const eastl::function<void()>& record);
 		[[nodiscard]] bool UsesTransferQueue() const;
 
 		Diligent::RefCntAutoPtr<Diligent::IRenderDevice> device;
 		Diligent::RefCntAutoPtr<Diligent::IDeviceContext> immediateContext;
 		Diligent::RefCntAutoPtr<Diligent::IDeviceContext> transferContext;
+
+	  private:
 		Diligent::RefCntAutoPtr<Diligent::IFence> transferFence;
 		uint64_t nextTransferFenceValue = 1;
 		std::mutex transferMutex;
 		std::atomic<bool> transferEnabled{true};
 		std::atomic<uint32_t> transferUploadsInFlight{0};
+
+	  public:
 
 		Diligent::TEXTURE_FORMAT colorBufferFormat = Diligent::TEX_FORMAT_UNKNOWN;
 		Diligent::TEXTURE_FORMAT depthBufferFormat = Diligent::TEX_FORMAT_UNKNOWN;

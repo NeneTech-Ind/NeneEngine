@@ -443,31 +443,6 @@ namespace NeneEngine
 		}
 	} // namespace
 
-	bool DiligentDX12SharedDevice::UsesTransferQueue() const
-	{
-		return device && transferContext && transferEnabled.load(std::memory_order_relaxed);
-	}
-
-	void DiligentDX12SharedDevice::RunOnTransferQueue(const eastl::function<void()>& record)
-	{
-		NENE_PROFILE_PLOT("Transfer Uploads In Flight", transferUploadsInFlight.fetch_add(1) + 1);
-		uint64_t value = 0;
-		{
-			NENE_PROFILE_SCOPE("Transfer Queue Submit");
-			std::scoped_lock lock(transferMutex);
-			record();
-			value = nextTransferFenceValue++;
-			transferContext->EnqueueSignal(transferFence, value);
-			transferContext->Flush();
-			transferContext->FinishFrame();
-		}
-		{
-			NENE_PROFILE_SCOPE("Transfer Fence Wait");
-			transferFence->Wait(value);
-		}
-		NENE_PROFILE_PLOT("Transfer Uploads In Flight", transferUploadsInFlight.fetch_sub(1) - 1);
-	}
-
 	bool DiligentDX12SharedDevice::InitializePipelines(TEXTURE_FORMAT colorFormat, TEXTURE_FORMAT depthFormat)
 	{
 		if (pipelinesCreated)
@@ -695,7 +670,7 @@ namespace NeneEngine
 
 	void DiligentDX12Adapter::SetTransferQueueEnabled(bool enabled)
 	{
-		m_shared->transferEnabled.store(enabled, std::memory_order_relaxed);
+		m_shared->SetTransferQueueEnabled(enabled);
 		NENE_LOG_INFO("DiligentDX12Adapter: transfer queue uploads {}", enabled ? "enabled" : "disabled");
 	}
 
