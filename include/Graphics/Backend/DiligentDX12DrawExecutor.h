@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Graphics/Backend/DiligentDX12DrawPreparation.h"
+
 #include <cstdint>
 
 namespace Diligent
@@ -29,10 +31,9 @@ namespace NeneEngine
 			uint32_t stateChanges = 0;
 		};
 
-		void BindDrawState(Diligent::IDeviceContext& context, DrawExecutionState& state, Diligent::IPipelineState* pipeline,
-		                   const void* geometry, Diligent::IShaderResourceBinding* shaderResourceBinding);
-		[[nodiscard]] bool WriteDrawConstants(Diligent::IDeviceContext& context, Diligent::IBuffer* constantBuffer,
-		                                      const RenderItem& item);
+		void DrawMesh(const DiligentDX12SharedDevice& shared, const DiligentDX12FrameGeometry& frameGeometry,
+		              const DiligentDX12DrawPreparation::PreparedDraw& draw, DrawExecutionState& state);
+		void DrawPrimitive(const DiligentDX12SharedDevice& shared, const RenderItem& item, DrawExecutionState& state);
 
 	} // namespace DiligentDX12DrawExecutor
 

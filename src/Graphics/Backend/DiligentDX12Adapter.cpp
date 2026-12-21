@@ -21,33 +21,6 @@ namespace NeneEngine
 
 	using namespace Diligent;
 
-	namespace
-	{
-#ifdef NDEBUG
-		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
-#else
-		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_VERIFY_ALL;
-#endif
-
-		constexpr uint32_t GetPrimitiveVertexCount(PrimitiveType primitiveType)
-		{
-			switch (primitiveType)
-			{
-			case PrimitiveType::Line:
-			case PrimitiveType::DebugLine:
-				return 2;
-			case PrimitiveType::Triangle:
-				return 3;
-			case PrimitiveType::Quad:
-				return 6;
-			case PrimitiveType::Cube:
-				return 36;
-			default:
-				return 3;
-			}
-		}
-	} // namespace
-
 	DiligentDX12Adapter::DiligentDX12Adapter(eastl::shared_ptr<DiligentDX12SharedDevice> sharedDevice)
 	    : m_shared(std::move(sharedDevice))
 	{
@@ -326,7 +299,7 @@ namespace NeneEngine
 			for (const auto& line : m_debugLines)
 			{
 				const uint32_t previousDrawCalls = state.drawCalls;
-				DrawPrimitive(line, state);
+				DiligentDX12DrawExecutor::DrawPrimitive(*m_shared, line, state);
 				m_submissionStats.debugDrawCalls += state.drawCalls - previousDrawCalls;
 			}
 		}
@@ -370,9 +343,9 @@ namespace NeneEngine
 	{
 		const uint32_t previousDrawCalls = state.drawCalls;
 		if (draw.mesh != nullptr || draw.frameMesh.indexCount != 0)
-			DrawMesh(draw, state);
+			DiligentDX12DrawExecutor::DrawMesh(*m_shared, m_frameGeometry, draw, state);
 		else if (!draw.item->frameMesh)
-			DrawPrimitive(*draw.item, state);
+			DiligentDX12DrawExecutor::DrawPrimitive(*m_shared, *draw.item, state);
 		const uint32_t drawCalls = state.drawCalls - previousDrawCalls;
 		if (draw.item->primitiveType == PrimitiveType::DebugLine)
 		{
@@ -390,71 +363,6 @@ namespace NeneEngine
 		m_submissionStats.lastDepth = depth;
 		m_submissionStats.submittedObjects += draw.item->objectCount;
 		m_submissionStats.drawCalls += drawCalls;
-	}
-
-	void DiligentDX12Adapter::DrawMesh(const PreparedDraw& draw, DrawExecutionState& state)
-	{
-		const RenderItem& item = *draw.item;
-		if (draw.pipeline == nullptr || !m_shared->meshPipeline.constantBuffer)
-		{
-			NENE_LOG_WARN("DiligentDX12Adapter: mesh pipeline resources are missing for mesh {}", item.meshId.value);
-			return;
-		}
-
-		IDeviceContext& context = *m_shared->immediateContext;
-		if (!DiligentDX12DrawExecutor::WriteDrawConstants(context, m_shared->meshPipeline.constantBuffer, item))
-			return;
-
-		const auto* mesh = draw.mesh;
-		IBuffer* vertexBuffers[] = {mesh ? mesh->vertexBuffer.RawPtr() : m_frameGeometry.GetVertexBuffer()};
-		IBuffer* indexBuffer = mesh ? mesh->indexBuffer.RawPtr() : m_frameGeometry.GetIndexBuffer();
-		const Uint64 offsets[] = {draw.frameMesh.vertexOffset};
-		const uint32_t indexCount = mesh ? mesh->indexCount : draw.frameMesh.indexCount;
-
-		const void* geometry = mesh ? static_cast<const void*>(mesh) : item.frameMesh.get();
-		DiligentDX12DrawExecutor::BindDrawState(context, state, draw.pipeline, geometry, draw.shaderResourceBinding);
-		context.SetVertexBuffers(0, 1, vertexBuffers, offsets, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-		                         SET_VERTEX_BUFFERS_FLAG_RESET);
-		context.SetIndexBuffer(indexBuffer, draw.frameMesh.indexOffset, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		if (draw.shaderResourceBinding != nullptr)
-			context.CommitShaderResources(draw.shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-
-		context.DrawIndexed(DrawIndexedAttribs{indexCount, VT_UINT32, kDrawVerifyFlags});
-		++state.drawCalls;
-
-		NENE_LOG_DEBUG("DiligentDX12Adapter: drew mesh={} material={} shader={} indices={} "
-		               "texture={} tint=({:.2f}, {:.2f}, {:.2f}, {:.2f})",
-		               item.meshId.value, item.materialId.value, item.shaderId.value, indexCount,
-		               item.textureId.value, item.tint.r, item.tint.g, item.tint.b, item.tint.a);
-	}
-
-	void DiligentDX12Adapter::DrawPrimitive(const RenderItem& item, DrawExecutionState& state)
-	{
-		const DrawPipeline& pipeline = m_shared->primitivePipelines[static_cast<size_t>(item.primitiveType)];
-		if (!pipeline.pipelineState || !pipeline.constantBuffer)
-		{
-			NENE_LOG_WARN("DiligentDX12Adapter: resources are missing for primitive type {}",
-			              static_cast<int>(item.primitiveType));
-			return;
-		}
-
-		IDeviceContext& context = *m_shared->immediateContext;
-		if (!DiligentDX12DrawExecutor::WriteDrawConstants(context, pipeline.constantBuffer, item)) return;
-
-		DiligentDX12DrawExecutor::BindDrawState(context, state, pipeline.pipelineState, nullptr, pipeline.shaderResourceBinding);
-		if (pipeline.shaderResourceBinding)
-			context.CommitShaderResources(pipeline.shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-
-		DrawAttribs drawAttribs{};
-		drawAttribs.NumVertices = GetPrimitiveVertexCount(item.primitiveType);
-		drawAttribs.Flags = kDrawVerifyFlags;
-		context.Draw(drawAttribs);
-		++state.drawCalls;
-
-		NENE_LOG_DEBUG("DiligentDX12Adapter: drew primitive={} mesh={} material={} shader={} tint=({:.2f}, "
-		               "{:.2f}, {:.2f}, {:.2f})",
-		               static_cast<int>(item.primitiveType), item.meshId.value, item.materialId.value,
-		               item.shaderId.value, item.tint.r, item.tint.g, item.tint.b, item.tint.a);
 	}
 
 	void DiligentDX12Adapter::Present(uint32_t syncInterval)

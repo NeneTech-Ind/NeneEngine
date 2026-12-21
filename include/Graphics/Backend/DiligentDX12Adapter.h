@@ -79,15 +79,12 @@ namespace NeneEngine
 		[[nodiscard]] Diligent::ISwapChain* GetSwapChain() const { return m_swapChain; }
 
 	  private:
-		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
 		using DrawExecutionState = DiligentDX12DrawExecutor::DrawExecutionState;
 		using PreparedDraw = DiligentDX12DrawPreparation::PreparedDraw;
 
 		void SubmitDebugLine(const RenderItem& item) override;
 		void DrawScene(DrawExecutionState& state);
 		void DrawSceneItem(const PreparedDraw& draw, DrawExecutionState& state);
-		void DrawMesh(const PreparedDraw& draw, DrawExecutionState& state);
-		void DrawPrimitive(const RenderItem& item, DrawExecutionState& state);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
 		DiligentDX12RenderTargets m_renderTargets;
