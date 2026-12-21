@@ -462,7 +462,7 @@ namespace NeneEngine
 		class DiligentShaderProgramUploadData final : public IShaderProgramUploadData
 		{
 		  public:
-			DiligentDX12SharedDevice::UploadedShaderProgram program;
+			DiligentDX12Resources::UploadedShaderProgram program;
 		};
 	} // namespace
 
@@ -515,7 +515,7 @@ namespace NeneEngine
 		if (!prepared || !prepared->loader) return {};
 		const auto& textureLoader = prepared->loader;
 
-		DiligentDX12SharedDevice::UploadedTexture uploadedTexture{};
+		DiligentDX12Resources::UploadedTexture uploadedTexture{};
 		const auto sourceFormat = textureLoader->GetTextureDesc().Format;
 		uploadedTexture.texture = prepared->texture;
 		if (!uploadedTexture.texture)
@@ -574,7 +574,7 @@ namespace NeneEngine
 		subresource.pData = kPixels;
 		subresource.Stride = 2 * sizeof(uint32_t);
 		TextureData initialData{&subresource, 1};
-		DiligentDX12SharedDevice::UploadedTexture uploaded{};
+		DiligentDX12Resources::UploadedTexture uploaded{};
 		m_shared->device->CreateTexture(desc, &initialData, &uploaded.texture);
 		if (!uploaded.texture) return {};
 		uploaded.shaderResourceView = uploaded.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
@@ -643,7 +643,7 @@ namespace NeneEngine
 			TextureData data{};
 			data.pSubResources = &subresource;
 			data.NumSubresources = 1;
-			DiligentDX12SharedDevice::UploadedTexture texture;
+			DiligentDX12Resources::UploadedTexture texture;
 			m_shared->device->CreateTexture(desc, &data, &texture.texture);
 			if (!texture.texture) return {};
 			texture.shaderResourceView = texture.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);

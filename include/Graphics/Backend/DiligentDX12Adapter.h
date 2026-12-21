@@ -78,8 +78,8 @@ namespace NeneEngine
 
 	  private:
 		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
-		using UploadedMesh = DiligentDX12SharedDevice::UploadedMesh;
-		using UploadedShaderProgram = DiligentDX12SharedDevice::UploadedShaderProgram;
+		using UploadedMesh = DiligentDX12Resources::UploadedMesh;
+		using UploadedShaderProgram = DiligentDX12Resources::UploadedShaderProgram;
 
 		[[nodiscard]] bool IsDeviceReady(const char* operation) const;
 		[[nodiscard]] GPUBufferId CreateImmutableBuffer(const char* name, Diligent::BIND_FLAGS bindFlags,

@@ -25,6 +25,6 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 	    Diligent::IRenderDevice& device, const char* name, Diligent::BIND_FLAGS bindFlags, uint64_t size);
 	[[nodiscard]] bool CreateBuiltinPipelines(DiligentDX12SharedDevice& shared);
 	void CreateShaderProgramPipelines(const DiligentDX12SharedDevice& shared, const ShaderProgramResource& shaderProgram,
-	                                  DiligentDX12SharedDevice::UploadedShaderProgram& program);
+	                                  DiligentDX12Resources::UploadedShaderProgram& program);
 
 } // namespace NeneEngine::DiligentDX12PipelineFactory

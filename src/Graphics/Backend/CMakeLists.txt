@@ -1,5 +1,6 @@
 target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Adapter.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Resources.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12SharedDevice.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentImGuiBackend.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/IImGuiBackend.h"
