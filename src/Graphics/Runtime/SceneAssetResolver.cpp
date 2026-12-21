@@ -37,7 +37,7 @@ namespace NeneEngine
 
 	namespace
 	{
-		std::string AssetPath(const std::string& path)
+		std::string ResolvePathUncached(const std::string& path)
 		{
 			const auto resolved = ResolveAssetPath(path);
 			return GenericPathToUtf8(
@@ -101,6 +101,8 @@ namespace NeneEngine
 
 	struct SceneAssetResolver::Impl
 	{
+		std::string ResolvePath(const std::string& path) const { return ResolvePathUncached(path); }
+
 		ResourceLoadQueue* loads = nullptr;
 		uint64_t retryRevision = 0;
 		eastl::unordered_map<std::string, eastl::shared_ptr<ModelAsset>> models;
@@ -117,7 +119,7 @@ namespace NeneEngine
 
 	eastl::shared_ptr<const ModelAsset> SceneAssetResolver::Model(const std::string& path)
 	{
-		const auto resolved = AssetPath(path);
+		const auto resolved = m_impl->ResolvePath(path);
 		if (const auto it = m_impl->models.find(resolved); it != m_impl->models.end()) return it->second;
 		if (!m_impl->loads) throw std::logic_error("Asset resolver has no resource loading queue");
 		auto asset = eastl::make_shared<ModelAsset>();
@@ -155,7 +157,7 @@ namespace NeneEngine
 			return MeshGeometryBinding{placeholder, ResourceLoadState::Loading};
 		};
 		const bool builtin = path == "@quad" || path == "@triangle" || path == "@cube";
-		const auto resolved = builtin ? path : AssetPath(path);
+		const auto resolved = builtin ? path : m_impl->ResolvePath(path);
 		const auto key = CacheKey(resolved, renderer) + ":" + std::to_string(part);
 		if (const auto it = m_impl->meshes.find(key); it != m_impl->meshes.end())
 		{
@@ -234,7 +236,7 @@ namespace NeneEngine
 	GPUTexture SceneAssetResolver::Texture(const std::string& path, IRenderAdapter& renderer)
 	{
 		if (path.empty()) return {};
-		const auto resolved = AssetPath(path);
+		const auto resolved = m_impl->ResolvePath(path);
 		const auto key = CacheKey(resolved, renderer);
 		auto it = m_impl->textures.find(key);
 		if (it == m_impl->textures.end())
@@ -276,7 +278,7 @@ namespace NeneEngine
 	GPUShaderProgram SceneAssetResolver::Shader(const std::string& path, IRenderAdapter& renderer, JobPriority priority)
 	{
 		if (path.empty()) return {};
-		const auto resolved = AssetPath(path);
+		const auto resolved = m_impl->ResolvePath(path);
 		const auto key = CacheKey(resolved, renderer);
 		if (const auto it = m_impl->shaders.find(key); it != m_impl->shaders.end()) return it->second->data;
 		if (!m_impl->loads) throw std::logic_error("Asset resolver has no resource loading queue");
@@ -310,13 +312,13 @@ namespace NeneEngine
 
 	ResourceLoadState SceneAssetResolver::GetTextureState(const std::string& path, const IRenderAdapter& renderer) const
 	{
-		const auto it = m_impl->textures.find(CacheKey(AssetPath(path), renderer));
+		const auto it = m_impl->textures.find(CacheKey(m_impl->ResolvePath(path), renderer));
 		return it == m_impl->textures.end() ? ResourceLoadState::Loading : it->second->state;
 	}
 
 	ResourceLoadState SceneAssetResolver::GetShaderState(const std::string& path, const IRenderAdapter& renderer) const
 	{
-		const auto it = m_impl->shaders.find(CacheKey(AssetPath(path), renderer));
+		const auto it = m_impl->shaders.find(CacheKey(m_impl->ResolvePath(path), renderer));
 		return it == m_impl->shaders.end() ? ResourceLoadState::Loading : it->second->state;
 	}
 
