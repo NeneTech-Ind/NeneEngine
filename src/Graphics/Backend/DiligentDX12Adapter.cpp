@@ -3,10 +3,10 @@
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
 #include "DiligentDX12BuiltinShaders.h"
+#include "DiligentDX12PipelineFactory.h"
 
 #include "../external/DiligentEngine/DiligentCore/Common/interface/DataBlobImpl.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Shader.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsTools/interface/MapHelper.hpp"
 #include "../external/DiligentEngine/DiligentTools/TextureLoader/interface/TextureLoader.h"
@@ -38,6 +38,7 @@ namespace NeneEngine
 	namespace
 	{
 		using namespace DiligentDX12BuiltinShaders;
+		using namespace DiligentDX12PipelineFactory;
 
 #ifdef NDEBUG
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
@@ -93,10 +94,6 @@ namespace NeneEngine
 			return IsSRGBFormat(framebufferFormat) ? SRGBFormatToUnorm(textureFormat) : textureFormat;
 		}
 
-		const LayoutElement kMeshLayoutElements[] = {LayoutElement{0, 0, 3, VT_FLOAT32, false},
-		                                             LayoutElement{1, 0, 3, VT_FLOAT32, false},
-		                                             LayoutElement{2, 0, 2, VT_FLOAT32, false}};
-
 		const ShaderResourceVariableDesc kDrawConstantsVariables[] = {
 		    {SHADER_TYPE_VERTEX, "Constants", SHADER_RESOURCE_VARIABLE_TYPE_STATIC}};
 
@@ -111,119 +108,12 @@ namespace NeneEngine
 			return source;
 		}
 
-		struct ShaderPair
-		{
-			RefCntAutoPtr<IShader> vertexShader;
-			RefCntAutoPtr<IShader> pixelShader;
-
-			[[nodiscard]] bool IsValid() const { return vertexShader && pixelShader; }
-		};
-
-		ShaderPair CreateShaderPair(IRenderDevice& device, const char* vertexName, const char* vertexSource,
-		                            const char* pixelName, const char* pixelSource)
-		{
-			ShaderCreateInfo shaderCreateInfo{};
-			shaderCreateInfo.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
-			shaderCreateInfo.Desc.UseCombinedTextureSamplers = true;
-
-			ShaderPair shaders;
-
-			shaderCreateInfo.Desc.ShaderType = SHADER_TYPE_VERTEX;
-			shaderCreateInfo.Desc.Name = vertexName;
-			shaderCreateInfo.Source = vertexSource;
-			device.CreateShader(shaderCreateInfo, &shaders.vertexShader);
-
-			shaderCreateInfo.Desc.ShaderType = SHADER_TYPE_PIXEL;
-			shaderCreateInfo.Desc.Name = pixelName;
-			shaderCreateInfo.Source = pixelSource;
-			device.CreateShader(shaderCreateInfo, &shaders.pixelShader);
-
-			return shaders;
-		}
-
-		void ConfigureGraphicsPipeline(GraphicsPipelineStateCreateInfo& createInfo, const char* name,
-		                               TEXTURE_FORMAT colorFormat, TEXTURE_FORMAT depthFormat,
-		                               PRIMITIVE_TOPOLOGY topology, bool depthEnabled)
-		{
-			createInfo.PSODesc.Name = name;
-			createInfo.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
-
-			auto& pipeline = createInfo.GraphicsPipeline;
-			pipeline.NumRenderTargets = 1;
-			pipeline.RTVFormats[0] = colorFormat;
-			pipeline.DSVFormat = depthFormat;
-			pipeline.PrimitiveTopology = topology;
-			pipeline.RasterizerDesc.CullMode = CULL_MODE_NONE;
-			pipeline.DepthStencilDesc.DepthEnable = depthEnabled;
-			pipeline.DepthStencilDesc.DepthWriteEnable = depthEnabled;
-			pipeline.DepthStencilDesc.DepthFunc = COMPARISON_FUNC_LESS;
-		}
-
-		void SetMeshInputLayout(GraphicsPipelineStateCreateInfo& createInfo)
-		{
-			createInfo.GraphicsPipeline.InputLayout.LayoutElements = kMeshLayoutElements;
-			createInfo.GraphicsPipeline.InputLayout.NumElements = _countof(kMeshLayoutElements);
-		}
-
-		RefCntAutoPtr<IBuffer> CreateDynamicBuffer(IRenderDevice& device, const char* name,
-		                                         Diligent::BIND_FLAGS bindFlags, uint64_t size)
-		{
-			BufferDesc bufferDesc{};
-			bufferDesc.Name = name;
-			bufferDesc.Size = size;
-			bufferDesc.BindFlags = bindFlags;
-			bufferDesc.Usage = USAGE_DYNAMIC;
-			bufferDesc.CPUAccessFlags = CPU_ACCESS_WRITE;
-
-			RefCntAutoPtr<IBuffer> buffer;
-			device.CreateBuffer(bufferDesc, nullptr, &buffer);
-			return buffer;
-		}
-
 		void EnsureFrameBuffer(IRenderDevice& device, RefCntAutoPtr<IBuffer>& buffer, const char* name,
 		                       Diligent::BIND_FLAGS bindFlags, uint64_t requiredSize)
 		{
 			const uint64_t size = buffer ? buffer->GetDesc().Size : 0;
 			if (size < requiredSize)
 				buffer = CreateDynamicBuffer(device, name, bindFlags, (eastl::max)(requiredSize, size + size / 2));
-		}
-
-		bool CreateDrawPipeline(IRenderDevice& device, const GraphicsPipelineStateCreateInfo& createInfo,
-		                        const char* constantBufferName, DiligentDX12SharedDevice::DrawPipeline& pipeline)
-		{
-			const char* name = createInfo.PSODesc.Name;
-
-			device.CreateGraphicsPipelineState(createInfo, &pipeline.pipelineState);
-			if (!pipeline.pipelineState)
-			{
-				NENE_LOG_ERROR("Failed to create graphics pipeline state '{}'", name);
-				return false;
-			}
-
-			pipeline.constantBuffer =
-			    CreateDynamicBuffer(device, constantBufferName, BIND_UNIFORM_BUFFER, sizeof(DrawConstants));
-			if (!pipeline.constantBuffer)
-			{
-				NENE_LOG_ERROR("Failed to create constant buffer for '{}'", name);
-				return false;
-			}
-
-			auto* constantsVariable = pipeline.pipelineState->GetStaticVariableByName(SHADER_TYPE_VERTEX, "Constants");
-			if (constantsVariable == nullptr)
-			{
-				NENE_LOG_ERROR("Failed to get shader constant variable for '{}'", name);
-				return false;
-			}
-
-			constantsVariable->Set(pipeline.constantBuffer);
-			pipeline.pipelineState->CreateShaderResourceBinding(&pipeline.shaderResourceBinding, true);
-			if (!pipeline.shaderResourceBinding)
-			{
-				NENE_LOG_ERROR("Failed to create shader resource binding for '{}'", name);
-				return false;
-			}
-
-			return true;
 		}
 
 		constexpr size_t GetSamplerVariantIndex(TextureFilterMode filterMode, TextureAddressMode addressMode)
@@ -364,7 +254,7 @@ namespace NeneEngine
 		createInfo.pVS = shaders.vertexShader;
 		createInfo.pPS = shaders.pixelShader;
 
-		return CreateDrawPipeline(*device, createInfo, "Primitive Draw Constants",
+		return CreateDrawPipeline(*device, createInfo, "Primitive Draw Constants", sizeof(DrawConstants),
 		                          primitivePipelines[static_cast<size_t>(primitiveType)]);
 	}
 
@@ -390,7 +280,7 @@ namespace NeneEngine
 		createInfo.pVS = shaders.vertexShader;
 		createInfo.pPS = shaders.pixelShader;
 
-		return CreateDrawPipeline(*device, createInfo, "Mesh Draw Constants", meshPipeline);
+		return CreateDrawPipeline(*device, createInfo, "Mesh Draw Constants", sizeof(DrawConstants), meshPipeline);
 	}
 
 	DiligentDX12Adapter::DiligentDX12Adapter(eastl::shared_ptr<DiligentDX12SharedDevice> sharedDevice)
