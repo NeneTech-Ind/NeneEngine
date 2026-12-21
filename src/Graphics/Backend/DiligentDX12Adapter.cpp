@@ -3,15 +3,13 @@
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
 #include "DiligentDX12PipelineFactory.h"
+#include "DiligentDX12ResourceUploader.h"
+#include "DiligentDX12TextureViews.h"
 
-#include "../external/DiligentEngine/DiligentCore/Common/interface/DataBlobImpl.hpp"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsTools/interface/MapHelper.hpp"
-#include "../external/DiligentEngine/DiligentTools/TextureLoader/interface/TextureLoader.h"
 
 #include "Core/NeneLogger.h"
-#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
@@ -20,7 +18,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -35,54 +32,13 @@ namespace NeneEngine
 	namespace
 	{
 		using namespace DiligentDX12PipelineFactory;
+		using namespace DiligentDX12TextureViews;
 
 #ifdef NDEBUG
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
 #else
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_VERIFY_ALL;
 #endif
-		constexpr Uint64 kGraphicsAndTransferContexts = 0b11;
-
-		TEXTURE_FORMAT ColorStorageFormat(TEXTURE_FORMAT format)
-		{
-			// Typeless storage allows a linear-sampling scene SRV and an encoded-color UI SRV.
-			switch (format)
-			{
-			case TEX_FORMAT_RGBA8_UNORM_SRGB:
-				return TEX_FORMAT_RGBA8_TYPELESS;
-			case TEX_FORMAT_BGRA8_UNORM_SRGB:
-				return TEX_FORMAT_BGRA8_TYPELESS;
-			case TEX_FORMAT_BGRX8_UNORM_SRGB:
-				return TEX_FORMAT_BGRX8_TYPELESS;
-			case TEX_FORMAT_BC1_UNORM_SRGB:
-				return TEX_FORMAT_BC1_TYPELESS;
-			case TEX_FORMAT_BC2_UNORM_SRGB:
-				return TEX_FORMAT_BC2_TYPELESS;
-			case TEX_FORMAT_BC3_UNORM_SRGB:
-				return TEX_FORMAT_BC3_TYPELESS;
-			case TEX_FORMAT_BC7_UNORM_SRGB:
-				return TEX_FORMAT_BC7_TYPELESS;
-			default:
-				return format;
-			}
-		}
-
-		RefCntAutoPtr<ITextureView> CreateColorView(ITexture& texture, TEXTURE_VIEW_TYPE type, TEXTURE_FORMAT format)
-		{
-			TextureViewDesc desc{};
-			desc.ViewType = type;
-			desc.Format = format;
-			RefCntAutoPtr<ITextureView> view;
-			texture.CreateView(desc, &view);
-			return view;
-		}
-
-		TEXTURE_FORMAT ImGuiSamplingFormat(TEXTURE_FORMAT textureFormat, TEXTURE_FORMAT framebufferFormat)
-		{
-			// Diligent's ImGui AUTO mode already decodes sRGB in its pixel shader.
-			// Sample encoded bytes here so the same conversion is not also done by the SRV.
-			return IsSRGBFormat(framebufferFormat) ? SRGBFormatToUnorm(textureFormat) : textureFormat;
-		}
 
 		void EnsureFrameBuffer(IRenderDevice& device, RefCntAutoPtr<IBuffer>& buffer, const char* name,
 		                       Diligent::BIND_FLAGS bindFlags, uint64_t requiredSize)
@@ -109,38 +65,6 @@ namespace NeneEngine
 				return 3;
 			}
 		}
-
-		RefCntAutoPtr<IBuffer> CreateBufferWithData(IRenderDevice& device, const char* name,
-		                                            Diligent::BIND_FLAGS bindFlags, const void* data,
-		                                            uint64_t sizeBytes, IDeviceContext* context = nullptr,
-		                                            Uint64 contextMask = BufferDesc{}.ImmediateContextMask)
-		{
-			BufferDesc bufferDesc{};
-			bufferDesc.Name = name;
-			bufferDesc.BindFlags = bindFlags;
-			bufferDesc.Usage = USAGE_IMMUTABLE;
-			bufferDesc.Size = sizeBytes;
-			bufferDesc.ImmediateContextMask = contextMask;
-
-			BufferData bufferData{};
-			bufferData.pData = data;
-			bufferData.DataSize = sizeBytes;
-			bufferData.pContext = context;
-
-			RefCntAutoPtr<IBuffer> buffer;
-			device.CreateBuffer(bufferDesc, &bufferData, &buffer);
-			return buffer;
-		}
-
-		class DiligentMeshUploadData final : public IMeshUploadData
-		{
-		  public:
-			MeshData meshData;
-			RefCntAutoPtr<IBuffer> vertexBuffer;
-			RefCntAutoPtr<IBuffer> indexBuffer;
-			uint32_t vertexCount = 0;
-			uint32_t indexCount = 0;
-		};
 	} // namespace
 
 	DiligentDX12Adapter::DiligentDX12Adapter(eastl::shared_ptr<DiligentDX12SharedDevice> sharedDevice)
@@ -292,349 +216,71 @@ namespace NeneEngine
 		NENE_LOG_INFO("DiligentDX12Adapter: transfer queue uploads {}", enabled ? "enabled" : "disabled");
 	}
 
-	bool DiligentDX12Adapter::IsDeviceReady(const char* operation) const
-	{
-		if (m_shared->device) return true;
-
-		NENE_LOG_ERROR("DiligentDX12Adapter: {} called before device initialization", operation);
-		return false;
-	}
-
-	GPUBufferId DiligentDX12Adapter::CreateImmutableBuffer(const char* name, Diligent::BIND_FLAGS bindFlags,
-	                                                       const void* data, uint64_t sizeBytes)
-	{
-		return m_shared->resources.RegisterBuffer(
-		    CreateBufferWithData(*m_shared->device, name, bindFlags, data, sizeBytes));
-	}
-
 	GPUBuffer DiligentDX12Adapter::CreateVertexBuffer(const void* vertexData, uint64_t sizeBytes, uint32_t vertexCount)
 	{
-		if (!IsDeviceReady("CreateVertexBuffer")) return {};
-
-		if (vertexData == nullptr || sizeBytes == 0 || vertexCount == 0)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: CreateVertexBuffer received empty data");
-			return {};
-		}
-
-		const GPUBufferId bufferId =
-		    CreateImmutableBuffer("Mesh Vertex Buffer", BIND_VERTEX_BUFFER, vertexData, sizeBytes);
-		if (!bufferId.IsValid())
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: failed to create vertex buffer (bytes={}, vertices={})", sizeBytes,
-			               vertexCount);
-			return {};
-		}
-
-		return GPUBuffer{bufferId, sizeBytes, vertexCount};
+		return DiligentDX12ResourceUploader::CreateVertexBuffer(*m_shared, vertexData, sizeBytes, vertexCount);
 	}
 
 	GPUBuffer DiligentDX12Adapter::CreateIndexBuffer(const uint32_t* indices, uint32_t indexCount)
 	{
-		if (!IsDeviceReady("CreateIndexBuffer")) return {};
-
-		if (indices == nullptr || indexCount == 0)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: CreateIndexBuffer received empty data");
-			return {};
-		}
-
-		const uint64_t sizeBytes = static_cast<uint64_t>(indexCount) * sizeof(uint32_t);
-		const GPUBufferId bufferId = CreateImmutableBuffer("Mesh Index Buffer", BIND_INDEX_BUFFER, indices, sizeBytes);
-		if (!bufferId.IsValid())
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: failed to create index buffer (indices={})", indexCount);
-			return {};
-		}
-
-		return GPUBuffer{bufferId, sizeBytes, indexCount};
+		return DiligentDX12ResourceUploader::CreateIndexBuffer(*m_shared, indices, indexCount);
 	}
 
 	GPUMesh DiligentDX12Adapter::UploadMesh(const MeshData& meshData)
 	{
-		NENE_PROFILE_SCOPE("Mesh Upload");
-
-		if (meshData.vertices.empty() || meshData.indices.empty())
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: UploadMesh received empty mesh data");
-			return {};
-		}
-
-		const auto vertexCount = static_cast<uint32_t>(meshData.vertices.size());
-		const auto indexCount = static_cast<uint32_t>(meshData.indices.size());
-		const GPUBuffer vertexBuffer =
-		    CreateVertexBuffer(meshData.vertices.data(), meshData.vertices.size() * sizeof(Vertex), vertexCount);
-		const GPUBuffer indexBuffer = CreateIndexBuffer(meshData.indices.data(), indexCount);
-		if (!vertexBuffer.IsValid() || !indexBuffer.IsValid()) return {};
-
-		return m_shared->resources.RegisterMesh(vertexBuffer.bufferId, indexBuffer.bufferId, vertexCount, indexCount);
+		return DiligentDX12ResourceUploader::UploadMesh(*m_shared, meshData);
 	}
 
 	eastl::shared_ptr<IMeshUploadData> DiligentDX12Adapter::PrepareMesh(const MeshData& meshData) const
 	{
-		if (meshData.vertices.empty() || meshData.indices.empty())
-			throw std::runtime_error("Mesh has no vertices or indices");
-
-		auto prepared = eastl::make_shared<DiligentMeshUploadData>();
-		prepared->vertexCount = static_cast<uint32_t>(meshData.vertices.size());
-		prepared->indexCount = static_cast<uint32_t>(meshData.indices.size());
-		if (!m_shared->UsesTransferQueue())
-		{
-			prepared->meshData = meshData;
-			return prepared;
-		}
-
-		{
-			NENE_PROFILE_SCOPE("Mesh Transfer Upload");
-			m_shared->RunOnTransferQueue(
-			    [&]()
-			    {
-				    prepared->vertexBuffer =
-				        CreateBufferWithData(*m_shared->device, "Mesh Vertex Buffer", BIND_VERTEX_BUFFER,
-				                             meshData.vertices.data(), meshData.vertices.size() * sizeof(Vertex),
-				                             m_shared->transferContext, kGraphicsAndTransferContexts);
-				    prepared->indexBuffer =
-				        CreateBufferWithData(*m_shared->device, "Mesh Index Buffer", BIND_INDEX_BUFFER,
-				                             meshData.indices.data(), meshData.indices.size() * sizeof(uint32_t),
-				                             m_shared->transferContext, kGraphicsAndTransferContexts);
-			    });
-		}
-		if (!prepared->vertexBuffer || !prepared->indexBuffer)
-			throw std::runtime_error("Could not upload mesh buffers");
-		prepared->vertexBuffer->SetState(RESOURCE_STATE_COMMON);
-		prepared->indexBuffer->SetState(RESOURCE_STATE_COMMON);
-		return prepared;
+		return DiligentDX12ResourceUploader::PrepareMesh(*m_shared, meshData);
 	}
 
 	GPUMesh DiligentDX12Adapter::UploadMesh(const IMeshUploadData& data)
 	{
-		NENE_PROFILE_SCOPE("Mesh Create");
-		if (!IsDeviceReady("UploadMesh")) return {};
-		const auto* prepared = dynamic_cast<const DiligentMeshUploadData*>(&data);
-		if (!prepared) return {};
-		if (!prepared->vertexBuffer) return UploadMesh(prepared->meshData);
-
-		const GPUBufferId vertexBufferId = m_shared->resources.RegisterBuffer(prepared->vertexBuffer);
-		const GPUBufferId indexBufferId = m_shared->resources.RegisterBuffer(prepared->indexBuffer);
-		return m_shared->resources.RegisterMesh(vertexBufferId, indexBufferId, prepared->vertexCount, prepared->indexCount);
+		return DiligentDX12ResourceUploader::UploadMesh(*m_shared, data);
 	}
-
-	namespace
-	{
-		class DiligentTextureUploadData final : public ITextureUploadData
-		{
-		  public:
-			RefCntAutoPtr<ITextureLoader> loader;
-			RefCntAutoPtr<ITexture> texture;
-		};
-
-		class DiligentShaderProgramUploadData final : public IShaderProgramUploadData
-		{
-		  public:
-			DiligentDX12Resources::UploadedShaderProgram program;
-		};
-	} // namespace
 
 	eastl::shared_ptr<ITextureUploadData> DiligentDX12Adapter::PrepareTexture2D(const TextureResource& texture) const
 	{
-		NENE_PROFILE_SCOPE("Texture File Load");
-		NENE_PROFILE_ZONE_TEXT(texture.path.data(), texture.path.size());
-		TextureLoadInfo loadInfo{};
-		loadInfo.IsSRGB = texture.isSrgb;
-		auto prepared = eastl::make_shared<DiligentTextureUploadData>();
-		std::ifstream file(PathFromUtf8(texture.path), std::ios::binary | std::ios::ate);
-		const auto size = static_cast<std::streamsize>(file.tellg());
-		if (size <= 0) throw std::runtime_error("Could not read texture: " + texture.path);
-		auto bytes = DataBlobImpl::Create(static_cast<size_t>(size));
-		file.seekg(0);
-		if (!file.read(bytes->GetDataPtr<char>(), size))
-			throw std::runtime_error("Could not read texture: " + texture.path);
-		CreateTextureLoaderFromDataBlob(bytes.RawPtr(), loadInfo, &prepared->loader);
-		if (!prepared->loader) throw std::runtime_error("Could not decode texture: " + texture.path);
-		if (!m_shared->UsesTransferQueue()) return prepared;
-
-		auto storageDesc = prepared->loader->GetTextureDesc();
-		storageDesc.Format = ColorStorageFormat(storageDesc.Format);
-		storageDesc.ImmediateContextMask = kGraphicsAndTransferContexts;
-		auto textureData = prepared->loader->GetTextureData();
-		textureData.pContext = m_shared->transferContext;
-		{
-			NENE_PROFILE_SCOPE("Texture Transfer Upload");
-			NENE_PROFILE_ZONE_TEXT(texture.path.data(), texture.path.size());
-			m_shared->RunOnTransferQueue(
-			    [&]() { m_shared->device->CreateTexture(storageDesc, &textureData, &prepared->texture); });
-		}
-		if (!prepared->texture) throw std::runtime_error("Could not upload texture: " + texture.path);
-		prepared->texture->SetState(RESOURCE_STATE_COMMON);
-		return prepared;
+		return DiligentDX12ResourceUploader::PrepareTexture2D(*m_shared, texture);
 	}
 
 	GPUTexture DiligentDX12Adapter::CreateTexture2D(const TextureResource& texture)
 	{
-		const auto prepared = PrepareTexture2D(texture);
-		return CreateTexture2D(texture, *prepared);
+		return DiligentDX12ResourceUploader::CreateTexture2D(*m_shared, texture);
 	}
 
 	GPUTexture DiligentDX12Adapter::CreateTexture2D(const TextureResource& texture, const ITextureUploadData& data)
 	{
-		NENE_PROFILE_SCOPE("Texture Create");
-		NENE_PROFILE_ZONE_TEXT(texture.path.data(), texture.path.size());
-		if (!IsDeviceReady("CreateTexture2D")) return {};
-		const auto* prepared = dynamic_cast<const DiligentTextureUploadData*>(&data);
-		if (!prepared || !prepared->loader) return {};
-		const auto& textureLoader = prepared->loader;
-
-		DiligentDX12Resources::UploadedTexture uploadedTexture{};
-		const auto sourceFormat = textureLoader->GetTextureDesc().Format;
-		uploadedTexture.texture = prepared->texture;
-		if (!uploadedTexture.texture)
-		{
-			NENE_PROFILE_SCOPE("Texture Upload");
-			auto storageDesc = textureLoader->GetTextureDesc();
-			storageDesc.Format = ColorStorageFormat(sourceFormat);
-			const auto textureData = textureLoader->GetTextureData();
-			m_shared->device->CreateTexture(storageDesc, &textureData, &uploadedTexture.texture);
-		}
-		if (!uploadedTexture.texture)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: failed to create GPU texture for '{}'", texture.path);
-			return {};
-		}
-
-		uploadedTexture.filterMode = texture.filterMode;
-		uploadedTexture.addressMode = texture.addressMode;
-		uploadedTexture.shaderResourceView =
-		    CreateColorView(*uploadedTexture.texture, TEXTURE_VIEW_SHADER_RESOURCE, sourceFormat);
-		uploadedTexture.imguiView = CreateColorView(*uploadedTexture.texture, TEXTURE_VIEW_SHADER_RESOURCE,
-		                                            ImGuiSamplingFormat(sourceFormat, m_shared->colorBufferFormat));
-		if (!uploadedTexture.shaderResourceView || !uploadedTexture.imguiView)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: texture '{}' has no shader resource view", texture.path);
-			return {};
-		}
-
-		if (m_shared->immediateContext)
-		{
-			StateTransitionDesc barrier(uploadedTexture.texture, RESOURCE_STATE_UNKNOWN, RESOURCE_STATE_SHADER_RESOURCE,
-			                            STATE_TRANSITION_FLAG_UPDATE_STATE);
-			m_shared->immediateContext->TransitionResourceState(barrier);
-		}
-
-		const auto& textureDesc = uploadedTexture.texture->GetDesc();
-		const TextureId textureId = m_shared->resources.RegisterTexture(std::move(uploadedTexture));
-		NENE_LOG_INFO("DiligentDX12Adapter: uploaded texture {} '{}' ({}x{})", textureId.value, texture.path,
-		              textureDesc.Width, textureDesc.Height);
-		return GPUTexture{textureId, textureDesc.Width, textureDesc.Height};
+		return DiligentDX12ResourceUploader::CreateTexture2D(*m_shared, texture, data);
 	}
 
 	GPUTexture DiligentDX12Adapter::CreatePlaceholderTexture()
 	{
-		if (!IsDeviceReady("CreatePlaceholderTexture")) return {};
-		constexpr uint32_t kPixels[] = {0xFF555555, 0xFFBBBBBB, 0xFFBBBBBB, 0xFF555555};
-		TextureDesc desc{};
-		desc.Name = "Loading placeholder";
-		desc.Type = RESOURCE_DIM_TEX_2D;
-		desc.Width = desc.Height = 2;
-		desc.Format = TEX_FORMAT_RGBA8_UNORM;
-		desc.Usage = USAGE_IMMUTABLE;
-		desc.BindFlags = BIND_SHADER_RESOURCE;
-		TextureSubResData subresource{};
-		subresource.pData = kPixels;
-		subresource.Stride = 2 * sizeof(uint32_t);
-		TextureData initialData{&subresource, 1};
-		DiligentDX12Resources::UploadedTexture uploaded{};
-		m_shared->device->CreateTexture(desc, &initialData, &uploaded.texture);
-		if (!uploaded.texture) return {};
-		uploaded.shaderResourceView = uploaded.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-		uploaded.imguiView = uploaded.shaderResourceView;
-		const TextureId id = m_shared->resources.RegisterTexture(std::move(uploaded));
-		return {id, 2, 2};
+		return DiligentDX12ResourceUploader::CreatePlaceholderTexture(*m_shared);
 	}
 
 	eastl::shared_ptr<IShaderProgramUploadData> DiligentDX12Adapter::PrepareShaderProgram(
 	    const ShaderProgramResource& shaderProgram) const
 	{
-		NENE_PROFILE_SCOPE("Shader Program Compile");
-		NENE_PROFILE_ZONE_TEXT(shaderProgram.vertexPath.data(), shaderProgram.vertexPath.size());
-		NENE_PROFILE_ZONE_TEXT(shaderProgram.pixelPath.data(), shaderProgram.pixelPath.size());
-
-		if (!m_shared->device || !m_shared->pipelinesCreated)
-			throw std::runtime_error("Shader program requested before renderer initialization");
-
-		auto prepared = eastl::make_shared<DiligentShaderProgramUploadData>();
-		CreateShaderProgramPipelines(*m_shared, shaderProgram, prepared->program);
-		return prepared;
+		return DiligentDX12ResourceUploader::PrepareShaderProgram(*m_shared, shaderProgram);
 	}
 
 	GPUShaderProgram DiligentDX12Adapter::CreateShaderProgram(const ShaderProgramResource& shaderProgram)
 	{
-		try
-		{
-			const auto prepared = PrepareShaderProgram(shaderProgram);
-			return CreateShaderProgram(shaderProgram, *prepared);
-		}
-		catch (const std::exception& exception)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: {}", exception.what());
-			return {};
-		}
+		return DiligentDX12ResourceUploader::CreateShaderProgram(*m_shared, shaderProgram);
 	}
 
 	GPUShaderProgram DiligentDX12Adapter::CreateShaderProgram(const ShaderProgramResource& shaderProgram,
 	                                                          const IShaderProgramUploadData& data)
 	{
-		NENE_PROFILE_SCOPE("Shader Program Create");
-		NENE_PROFILE_ZONE_TEXT(shaderProgram.vertexPath.data(), shaderProgram.vertexPath.size());
-
-		if (!m_shared->device || !m_shared->pipelinesCreated)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: CreateShaderProgram called before renderer initialization");
-			return {};
-		}
-		const auto* prepared = dynamic_cast<const DiligentShaderProgramUploadData*>(&data);
-		if (!prepared) return {};
-
-		if (!m_shared->resources.GetWhiteTextureId().IsValid())
-		{
-			TextureDesc desc{};
-			desc.Name = "Material white texture";
-			desc.Type = RESOURCE_DIM_TEX_2D;
-			desc.Width = desc.Height = 1;
-			desc.Format = TEX_FORMAT_RGBA8_UNORM;
-			desc.BindFlags = BIND_SHADER_RESOURCE;
-			desc.Usage = USAGE_IMMUTABLE;
-			const uint32_t white = 0xffffffffu;
-			TextureSubResData subresource{};
-			subresource.pData = &white;
-			subresource.Stride = sizeof(white);
-			TextureData data{};
-			data.pSubResources = &subresource;
-			data.NumSubresources = 1;
-			DiligentDX12Resources::UploadedTexture texture;
-			m_shared->device->CreateTexture(desc, &data, &texture.texture);
-			if (!texture.texture) return {};
-			texture.shaderResourceView = texture.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-			texture.imguiView = texture.shaderResourceView;
-			m_shared->resources.RegisterWhiteTexture(std::move(texture));
-		}
-
-		UploadedShaderProgram uploadedShader{};
-		uploadedShader.pipelineStates = prepared->program.pipelineStates;
-		for (auto& pipelineState : uploadedShader.pipelineStates)
-		{
-			if (!pipelineState) return {};
-			if (auto* constantsVariable = pipelineState->GetStaticVariableByName(SHADER_TYPE_VERTEX, "Constants"))
-				constantsVariable->Set(m_shared->meshPipeline.constantBuffer);
-		}
-
-		const ShaderId shaderId = m_shared->resources.RegisterShaderProgram(std::move(uploadedShader));
-		NENE_LOG_INFO("DiligentDX12Adapter: created shader program {}", shaderId.value);
-		return GPUShaderProgram{shaderId};
+		return DiligentDX12ResourceUploader::CreateShaderProgram(*m_shared, shaderProgram, data);
 	}
 
 	RenderTarget DiligentDX12Adapter::CreateRenderTarget(uint32_t width, uint32_t height)
 	{
-		if (!IsDeviceReady("CreateRenderTarget") || width == 0 || height == 0) return {};
+		if (!m_shared->IsDeviceReady("CreateRenderTarget") || width == 0 || height == 0) return {};
 		TextureDesc desc{};
 		desc.Name = "Editor render target";
 		desc.Type = RESOURCE_DIM_TEX_2D;

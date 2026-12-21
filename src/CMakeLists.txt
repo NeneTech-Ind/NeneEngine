@@ -403,6 +403,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12PipelineFactory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12ResourceStore.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12ResourceUploader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12SharedDevice.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ShaderLoader.cpp"
