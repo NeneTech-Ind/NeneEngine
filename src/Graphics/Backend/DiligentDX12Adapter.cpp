@@ -2,7 +2,6 @@
 
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
-#include "DiligentDX12PipelineFactory.h"
 #include "DiligentDX12ResourceUploader.h"
 
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
@@ -24,8 +23,6 @@ namespace NeneEngine
 
 	namespace
 	{
-		using namespace DiligentDX12PipelineFactory;
-
 #ifdef NDEBUG
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
 #else
@@ -319,7 +316,7 @@ namespace NeneEngine
 		                                 m_submissionStats.height))
 			return;
 
-		DrawState state;
+		DrawExecutionState state;
 		DrawScene(state);
 		m_submissionStats.stateChanges = state.stateChanges;
 		if (!m_debugLines.empty())
@@ -338,19 +335,7 @@ namespace NeneEngine
 		m_renderTargets.PrepareUiTarget(*m_shared->immediateContext, m_swapChain, *this);
 	}
 
-	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const void* geometry,
-	                                        IShaderResourceBinding* shaderResourceBinding)
-	{
-		if (state.drawCalls != 0 && (state.pipeline != pipeline || state.geometry != geometry ||
-		                             state.shaderResourceBinding != shaderResourceBinding))
-			++state.stateChanges;
-		if (state.pipeline != pipeline) m_shared->immediateContext->SetPipelineState(pipeline);
-		state.pipeline = pipeline;
-		state.geometry = geometry;
-		state.shaderResourceBinding = shaderResourceBinding;
-	}
-
-	void DiligentDX12Adapter::DrawScene(DrawState& state)
+	void DiligentDX12Adapter::DrawScene(DrawExecutionState& state)
 	{
 		if (m_renderQueue.empty()) return;
 		m_frameGeometry.Upload(*m_shared->device, *m_shared->immediateContext,
@@ -381,7 +366,7 @@ namespace NeneEngine
 		}
 	}
 
-	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawState& state)
+	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawExecutionState& state)
 	{
 		const uint32_t previousDrawCalls = state.drawCalls;
 		if (draw.mesh != nullptr || draw.frameMesh.indexCount != 0)
@@ -407,7 +392,7 @@ namespace NeneEngine
 		m_submissionStats.drawCalls += drawCalls;
 	}
 
-	void DiligentDX12Adapter::DrawMesh(const PreparedDraw& draw, DrawState& state)
+	void DiligentDX12Adapter::DrawMesh(const PreparedDraw& draw, DrawExecutionState& state)
 	{
 		const RenderItem& item = *draw.item;
 		if (draw.pipeline == nullptr || !m_shared->meshPipeline.constantBuffer)
@@ -416,9 +401,10 @@ namespace NeneEngine
 			return;
 		}
 
-		if (!WriteDrawConstants(m_shared->meshPipeline.constantBuffer, item)) return;
-
 		IDeviceContext& context = *m_shared->immediateContext;
+		if (!DiligentDX12DrawExecutor::WriteDrawConstants(context, m_shared->meshPipeline.constantBuffer, item))
+			return;
+
 		const auto* mesh = draw.mesh;
 		IBuffer* vertexBuffers[] = {mesh ? mesh->vertexBuffer.RawPtr() : m_frameGeometry.GetVertexBuffer()};
 		IBuffer* indexBuffer = mesh ? mesh->indexBuffer.RawPtr() : m_frameGeometry.GetIndexBuffer();
@@ -426,7 +412,7 @@ namespace NeneEngine
 		const uint32_t indexCount = mesh ? mesh->indexCount : draw.frameMesh.indexCount;
 
 		const void* geometry = mesh ? static_cast<const void*>(mesh) : item.frameMesh.get();
-		BindDrawState(state, draw.pipeline, geometry, draw.shaderResourceBinding);
+		DiligentDX12DrawExecutor::BindDrawState(context, state, draw.pipeline, geometry, draw.shaderResourceBinding);
 		context.SetVertexBuffers(0, 1, vertexBuffers, offsets, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
 		                         SET_VERTEX_BUFFERS_FLAG_RESET);
 		context.SetIndexBuffer(indexBuffer, draw.frameMesh.indexOffset, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
@@ -442,7 +428,7 @@ namespace NeneEngine
 		               item.textureId.value, item.tint.r, item.tint.g, item.tint.b, item.tint.a);
 	}
 
-	void DiligentDX12Adapter::DrawPrimitive(const RenderItem& item, DrawState& state)
+	void DiligentDX12Adapter::DrawPrimitive(const RenderItem& item, DrawExecutionState& state)
 	{
 		const DrawPipeline& pipeline = m_shared->primitivePipelines[static_cast<size_t>(item.primitiveType)];
 		if (!pipeline.pipelineState || !pipeline.constantBuffer)
@@ -452,10 +438,10 @@ namespace NeneEngine
 			return;
 		}
 
-		if (!WriteDrawConstants(pipeline.constantBuffer, item)) return;
-
 		IDeviceContext& context = *m_shared->immediateContext;
-		BindDrawState(state, pipeline.pipelineState, nullptr, pipeline.shaderResourceBinding);
+		if (!DiligentDX12DrawExecutor::WriteDrawConstants(context, pipeline.constantBuffer, item)) return;
+
+		DiligentDX12DrawExecutor::BindDrawState(context, state, pipeline.pipelineState, nullptr, pipeline.shaderResourceBinding);
 		if (pipeline.shaderResourceBinding)
 			context.CommitShaderResources(pipeline.shaderResourceBinding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
@@ -469,25 +455,6 @@ namespace NeneEngine
 		               "{:.2f}, {:.2f}, {:.2f})",
 		               static_cast<int>(item.primitiveType), item.meshId.value, item.materialId.value,
 		               item.shaderId.value, item.tint.r, item.tint.g, item.tint.b, item.tint.a);
-	}
-
-	bool DiligentDX12Adapter::WriteDrawConstants(IBuffer* constantBuffer, const RenderItem& item)
-	{
-		IDeviceContext& context = *m_shared->immediateContext;
-
-		PVoid mappedData = nullptr;
-		context.MapBuffer(constantBuffer, MAP_WRITE, MAP_FLAG_DISCARD, mappedData);
-		if (mappedData == nullptr)
-		{
-			NENE_LOG_WARN("DiligentDX12Adapter: failed to map constant buffer");
-			return false;
-		}
-
-		auto* drawConstants = static_cast<DrawConstants*>(mappedData);
-		drawConstants->modelViewProjectionMatrix = item.modelViewProjectionMatrix;
-		drawConstants->tint = item.tint;
-		context.UnmapBuffer(constantBuffer, MAP_WRITE);
-		return true;
 	}
 
 	void DiligentDX12Adapter::Present(uint32_t syncInterval)

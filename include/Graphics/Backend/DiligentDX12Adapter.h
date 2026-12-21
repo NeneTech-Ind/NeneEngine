@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graphics/Backend/DiligentDX12DrawExecutor.h"
 #include "Graphics/Backend/DiligentDX12DrawPreparation.h"
 #include "Graphics/Backend/DiligentDX12FrameGeometry.h"
 #include "Graphics/Backend/DiligentDX12RenderTargets.h"
@@ -79,25 +80,14 @@ namespace NeneEngine
 
 	  private:
 		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
+		using DrawExecutionState = DiligentDX12DrawExecutor::DrawExecutionState;
 		using PreparedDraw = DiligentDX12DrawPreparation::PreparedDraw;
 
 		void SubmitDebugLine(const RenderItem& item) override;
-		struct DrawState
-		{
-			Diligent::IPipelineState* pipeline = nullptr;
-			const void* geometry = nullptr;
-			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
-			uint32_t drawCalls = 0;
-			uint32_t stateChanges = 0;
-		};
-
-		void DrawScene(DrawState& state);
-		void DrawSceneItem(const PreparedDraw& draw, DrawState& state);
-		void BindDrawState(DrawState& state, Diligent::IPipelineState* pipeline, const void* geometry,
-		                   Diligent::IShaderResourceBinding* shaderResourceBinding);
-		void DrawMesh(const PreparedDraw& draw, DrawState& state);
-		void DrawPrimitive(const RenderItem& item, DrawState& state);
-		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
+		void DrawScene(DrawExecutionState& state);
+		void DrawSceneItem(const PreparedDraw& draw, DrawExecutionState& state);
+		void DrawMesh(const PreparedDraw& draw, DrawExecutionState& state);
+		void DrawPrimitive(const RenderItem& item, DrawExecutionState& state);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
 		DiligentDX12RenderTargets m_renderTargets;
