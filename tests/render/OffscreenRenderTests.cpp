@@ -10,6 +10,7 @@
 #include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
+#include "Graphics/Backend/DiligentDX12SharedDevice.h"
 #include "Graphics/Loaders/ResourceLoaderRegistration.h"
 #include "Scene/SceneSerializer.h"
 
