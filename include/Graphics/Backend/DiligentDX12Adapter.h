@@ -123,8 +123,6 @@ namespace NeneEngine
 		void DrawMesh(const PreparedDraw& draw, DrawState& state);
 		void DrawPrimitive(const RenderItem& item, DrawState& state);
 		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
-		[[nodiscard]] Diligent::IShaderResourceBinding* GetShaderResourceBinding(UploadedShaderProgram& shaderProgram,
-		                                                                         TextureId textureId);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
 		struct OffscreenTarget

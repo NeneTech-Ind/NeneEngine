@@ -67,7 +67,7 @@ namespace NeneEngine
 	ShaderId DiligentDX12ResourceStore::RegisterShaderProgram(UploadedShaderProgram program)
 	{
 		const ShaderId id{m_nextShaderId++};
-		m_uploadedShaderPrograms.emplace(id.value, std::move(program));
+		m_uploadedShaderPrograms.emplace(id.value, StoredShaderProgram{std::move(program), {}});
 		return id;
 	}
 
@@ -81,9 +81,32 @@ namespace NeneEngine
 		return FindUploaded(m_uploadedTextures, id.value);
 	}
 
-	UploadedShaderProgram* DiligentDX12ResourceStore::FindShaderProgram(ShaderId id)
+	std::optional<DiligentDX12ResourceStore::ShaderBinding> DiligentDX12ResourceStore::GetShaderResourceBinding(
+	    ShaderId shaderId, TextureId textureId)
 	{
-		return FindUploaded(m_uploadedShaderPrograms, id.value);
+		auto* shader = FindUploaded(m_uploadedShaderPrograms, shaderId.value);
+		if (!shader) return std::nullopt;
+
+		const auto* texture = FindTexture(textureId);
+		if (!texture || !texture->shaderResourceView) return ShaderBinding{};
+
+		IPipelineState* pipeline =
+		    shader->program.pipelineStates[GetSamplerVariantIndex(texture->filterMode, texture->addressMode)];
+		if (!pipeline) return ShaderBinding{};
+
+		// Each texture needs its own mutable binding within the shader program.
+		if (const auto cached = shader->srbsByTexture.find(textureId.value); cached != shader->srbsByTexture.end())
+			return ShaderBinding{pipeline, cached->second};
+
+		RefCntAutoPtr<IShaderResourceBinding> srb;
+		pipeline->CreateShaderResourceBinding(&srb, true);
+		if (!srb) return ShaderBinding{};
+
+		if (auto* textureVariable = srb->GetVariableByName(SHADER_TYPE_PIXEL, "g_Texture"); textureVariable != nullptr)
+			textureVariable->Set(texture->shaderResourceView);
+
+		auto [inserted, _] = shader->srbsByTexture.emplace(textureId.value, std::move(srb));
+		return ShaderBinding{pipeline, inserted->second};
 	}
 
 } // namespace NeneEngine

@@ -900,18 +900,15 @@ namespace NeneEngine
 
 		draw.pipeline = m_shared->meshPipeline.pipelineState;
 		draw.shaderResourceBinding = m_shared->meshPipeline.shaderResourceBinding;
-		if (UploadedShaderProgram* shaderProgram = m_shared->resources.FindShaderProgram(item.shaderId);
-		    shaderProgram != nullptr)
+		const TextureId textureId =
+		    item.textureId.IsValid() ? item.textureId : m_shared->resources.GetWhiteTextureId();
+		if (const auto shaderBinding = m_shared->resources.GetShaderResourceBinding(item.shaderId, textureId);
+		    shaderBinding.has_value())
 		{
-			const TextureId textureId =
-			    item.textureId.IsValid() ? item.textureId : m_shared->resources.GetWhiteTextureId();
-			const auto* texture = m_shared->resources.FindTexture(textureId);
-			IShaderResourceBinding* textureBinding = GetShaderResourceBinding(*shaderProgram, textureId);
-			if (texture != nullptr && textureBinding != nullptr)
+			if (shaderBinding->binding)
 			{
-				draw.pipeline =
-				    shaderProgram->pipelineStates[GetSamplerVariantIndex(texture->filterMode, texture->addressMode)];
-				draw.shaderResourceBinding = textureBinding;
+				draw.pipeline = shaderBinding->pipeline;
+				draw.shaderResourceBinding = shaderBinding->binding;
 				draw.textureId = textureId;
 			}
 			else
@@ -1130,34 +1127,6 @@ namespace NeneEngine
 		m_clearColor = color;
 		NENE_LOG_INFO("DiligentDX12Adapter: clear color set to ({:.2f}, {:.2f}, {:.2f}, {:.2f})", m_clearColor.r,
 		              m_clearColor.g, m_clearColor.b, m_clearColor.a);
-	}
-
-	IShaderResourceBinding* DiligentDX12Adapter::GetShaderResourceBinding(UploadedShaderProgram& shaderProgram,
-	                                                                      TextureId textureId)
-	{
-		if (!textureId.IsValid()) return nullptr;
-
-		if (const auto cached = shaderProgram.srbsByTexture.find(textureId.value);
-		    cached != shaderProgram.srbsByTexture.end())
-			return cached->second;
-
-		const auto* texture = m_shared->resources.FindTexture(textureId);
-		if (texture == nullptr || !texture->shaderResourceView) return nullptr;
-
-		IPipelineState* pipelineState =
-		    shaderProgram.pipelineStates[GetSamplerVariantIndex(texture->filterMode, texture->addressMode)];
-		if (pipelineState == nullptr) return nullptr;
-
-		// SRBs are cached per texture because the mutable texture binding differs for each material.
-		RefCntAutoPtr<IShaderResourceBinding> srb;
-		pipelineState->CreateShaderResourceBinding(&srb, true);
-		if (!srb) return nullptr;
-
-		if (auto* textureVariable = srb->GetVariableByName(SHADER_TYPE_PIXEL, "g_Texture"); textureVariable != nullptr)
-			textureVariable->Set(texture->shaderResourceView);
-
-		auto [inserted, _] = shaderProgram.srbsByTexture.emplace(textureId.value, std::move(srb));
-		return inserted->second;
 	}
 
 } // namespace NeneEngine

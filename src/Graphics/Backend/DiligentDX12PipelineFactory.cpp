@@ -263,7 +263,7 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 				createInfo.PSODesc.ResourceLayout.ImmutableSamplers = immutableSamplers;
 				createInfo.PSODesc.ResourceLayout.NumImmutableSamplers = _countof(immutableSamplers);
 
-				auto& pipelineState = program.pipelineStates[GetSamplerVariantIndex(filterMode, addressMode)];
+				auto& pipelineState = program.pipelineStates[DiligentDX12Resources::GetSamplerVariantIndex(filterMode, addressMode)];
 				shared.device->CreateGraphicsPipelineState(createInfo, &pipelineState);
 				if (!pipelineState) throw std::runtime_error("Could not create shader program pipelines");
 			}

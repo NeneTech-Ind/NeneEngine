@@ -7,11 +7,9 @@
 #include "../external/DiligentEngine/DiligentCore/Common/interface/RefCntAutoPtr.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Buffer.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/PipelineState.h"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/ShaderResourceBinding.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Texture.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/TextureView.h"
 
-#include <EASTL/unordered_map.h>
 #include <array>
 
 namespace NeneEngine::DiligentDX12Resources
@@ -33,12 +31,17 @@ namespace NeneEngine::DiligentDX12Resources
 		TextureAddressMode addressMode = TextureAddressMode::Wrap;
 	};
 
+	constexpr size_t GetSamplerVariantIndex(TextureFilterMode filterMode, TextureAddressMode addressMode)
+	{
+		return (addressMode == TextureAddressMode::Clamp ? 2 : 0) +
+		       (filterMode == TextureFilterMode::Nearest ? 1 : 0);
+	}
+
 	struct UploadedShaderProgram
 	{
 		static constexpr size_t SamplerVariantCount = 4;
 
 		std::array<Diligent::RefCntAutoPtr<Diligent::IPipelineState>, SamplerVariantCount> pipelineStates;
-		eastl::unordered_map<uint32_t, Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding>> srbsByTexture;
 	};
 
 } // namespace NeneEngine::DiligentDX12Resources
