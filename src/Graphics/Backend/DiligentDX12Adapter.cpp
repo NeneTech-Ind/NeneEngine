@@ -36,14 +36,10 @@ namespace NeneEngine
 	namespace
 	{
 #ifdef NDEBUG
-		constexpr bool kEnableGpuValidation = false;
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
 #else
-		constexpr bool kEnableGpuValidation = true;
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_VERIFY_ALL;
 #endif
-		constexpr Uint8 kGraphicsQueueId = 0;
-		constexpr Uint8 kTransferQueueId = 2;
 		constexpr Uint64 kGraphicsAndTransferContexts = 0b11;
 
 		struct DrawConstants
@@ -446,84 +442,6 @@ namespace NeneEngine
 			return it != resources.end() ? std::addressof(it->second) : nullptr;
 		}
 	} // namespace
-
-	DiligentDX12SharedDevice::~DiligentDX12SharedDevice()
-	{
-		if (transferContext) transferContext->Flush();
-		if (immediateContext) immediateContext->Flush();
-		if (device) device->IdleGPU();
-	}
-
-	bool DiligentDX12SharedDevice::InitializeDevice(IEngineFactoryD3D12& factory, ADAPTER_TYPE adapterType)
-	{
-		if (device && immediateContext)
-			return adapterType == ADAPTER_TYPE_UNKNOWN || device->GetAdapterInfo().Type == adapterType;
-
-		EngineD3D12CreateInfo engineCreateInfo{};
-		engineCreateInfo.EnableValidation = kEnableGpuValidation;
-		if (adapterType != ADAPTER_TYPE_UNKNOWN)
-		{
-			if (!factory.LoadD3D12()) return false;
-			Uint32 count = 0;
-			factory.EnumerateAdapters(Version{11, 0}, count, nullptr);
-			eastl::vector<GraphicsAdapterInfo> adapters(count);
-			factory.EnumerateAdapters(Version{11, 0}, count, adapters.data());
-			const auto adapter = eastl::find_if(adapters.begin(), adapters.end(),
-			                                  [adapterType](const auto& info) { return info.Type == adapterType; });
-			if (adapter == adapters.end())
-			{
-				NENE_LOG_ERROR("No D3D12 adapter of the requested type is available");
-				return false;
-			}
-			engineCreateInfo.AdapterId = static_cast<Uint32>(adapter - adapters.begin());
-		}
-
-		const ImmediateContextCreateInfo contextInfos[] = {{"Graphics", kGraphicsQueueId},
-		                                                   {"Transfer", kTransferQueueId}};
-		engineCreateInfo.NumImmediateContexts = adapterType == ADAPTER_TYPE_SOFTWARE ? 1 : _countof(contextInfos);
-		engineCreateInfo.pImmediateContextInfo = contextInfos;
-		IDeviceContext* contexts[_countof(contextInfos)] = {};
-		factory.CreateDeviceAndContextsD3D12(engineCreateInfo, &device, contexts);
-		immediateContext.Attach(contexts[0]);
-		transferContext.Attach(contexts[1]);
-
-		if (!device || !immediateContext)
-		{
-			NENE_LOG_WARN("DiligentDX12Adapter: could not create a transfer queue, using the graphics queue only");
-			transferContext.Release();
-			immediateContext.Release();
-			device.Release();
-			engineCreateInfo.NumImmediateContexts = 0;
-			engineCreateInfo.pImmediateContextInfo = nullptr;
-			factory.CreateDeviceAndContextsD3D12(engineCreateInfo, &device, &immediateContext);
-		}
-
-		if (!device || !immediateContext)
-		{
-			NENE_LOG_ERROR("Failed to create D3D12 device and immediate context");
-			immediateContext.Release();
-			device.Release();
-			return false;
-		}
-
-		if (transferContext)
-		{
-			FenceDesc fenceDesc{};
-			fenceDesc.Name = "Transfer Upload Fence";
-			fenceDesc.Type = FENCE_TYPE_CPU_WAIT_ONLY;
-			device->CreateFence(fenceDesc, &transferFence);
-			if (!transferFence)
-			{
-				NENE_LOG_WARN(
-				    "DiligentDX12Adapter: could not create the transfer fence, using the graphics queue only");
-				transferContext.Release();
-			}
-		}
-
-		NENE_LOG_INFO("DiligentDX12Adapter: created shared D3D12 device (validation={}, transfer queue={})",
-		              kEnableGpuValidation, static_cast<bool>(transferContext));
-		return true;
-	}
 
 	bool DiligentDX12SharedDevice::UsesTransferQueue() const
 	{
