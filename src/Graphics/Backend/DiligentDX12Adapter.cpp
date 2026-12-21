@@ -2,6 +2,8 @@
 
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
+#include "DiligentDX12BuiltinShaders.h"
+
 #include "../external/DiligentEngine/DiligentCore/Common/interface/DataBlobImpl.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Shader.h"
@@ -35,6 +37,8 @@ namespace NeneEngine
 
 	namespace
 	{
+		using namespace DiligentDX12BuiltinShaders;
+
 #ifdef NDEBUG
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
 #else
@@ -88,142 +92,6 @@ namespace NeneEngine
 			// Sample encoded bytes here so the same conversion is not also done by the SRV.
 			return IsSRGBFormat(framebufferFormat) ? SRGBFormatToUnorm(textureFormat) : textureFormat;
 		}
-
-		constexpr eastl::string_view kDrawConstantsHlsl = R"raw(
-            cbuffer Constants
-            {
-                float4x4 ModelViewProjection;
-                float4 Tint;
-            };
-        )raw";
-
-		constexpr eastl::string_view kColorVertexOutputHlsl = R"raw(
-            struct PSInput
-            {
-                float4 Pos   : SV_POSITION;
-                float4 Color : COLOR;
-            };
-        )raw";
-
-		constexpr eastl::string_view kMeshVertexOutputHlsl = R"raw(
-            struct PSInput
-            {
-                float4 Pos    : SV_POSITION;
-                float3 Normal : NORMAL;
-                float2 UV     : TEXCOORD0;
-                float4 Color  : COLOR;
-            };
-        )raw";
-
-		constexpr eastl::string_view kPassThroughPixelShaderHlsl = R"raw(
-            struct PSOutput
-            {
-                float4 Color : SV_TARGET;
-            };
-
-            void main(in PSInput PSIn, out PSOutput PSOut)
-            {
-                PSOut.Color = PSIn.Color;
-            }
-        )raw";
-
-		// Built-in primitives are generated in the shader from SV_VertexID and need no vertex buffer.
-		constexpr const char* kLineVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[2] = {
-                    float4(-0.5f, 0.0f, 0.0f, 1.0f),
-                    float4( 0.5f, 0.0f, 0.0f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(1.0f, 1.0f, 1.0f, 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr const char* kTriangleVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[3] = {
-                    float4(-0.5f, -0.5f, 0.0f, 1.0f),
-                    float4( 0.0f,  0.5f, 0.0f, 1.0f),
-                    float4( 0.5f, -0.5f, 0.0f, 1.0f)
-                };
-                float3 Col[3] = {
-                    float3(1.0f, 0.0f, 0.0f),
-                    float3(0.0f, 1.0f, 0.0f),
-                    float3(0.0f, 0.0f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(Col[VertId], 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr const char* kQuadVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[6] = {
-                    float4(-0.5f, -0.5f, 0.0f, 1.0f),
-                    float4(-0.5f,  0.5f, 0.0f, 1.0f),
-                    float4( 0.5f,  0.5f, 0.0f, 1.0f),
-                    float4(-0.5f, -0.5f, 0.0f, 1.0f),
-                    float4( 0.5f,  0.5f, 0.0f, 1.0f),
-                    float4( 0.5f, -0.5f, 0.0f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(0.9f, 0.8f, 0.2f, 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr const char* kCubeVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[36] = {
-                    float4(-0.4f, -0.4f,  0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f),
-                    float4(-0.4f, -0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f),
-
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f), float4(-0.4f,  0.4f, -0.4f, 1.0f),
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f),
-
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f), float4(-0.4f,  0.4f, -0.4f, 1.0f),
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4(-0.4f, -0.4f,  0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f),
-
-                    float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f),
-                    float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f),
-
-                    float4(-0.4f,  0.4f, -0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f),
-                    float4(-0.4f,  0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f),
-
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f), float4(-0.4f, -0.4f,  0.4f, 1.0f),
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(0.6f, 0.8f, 1.0f, 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr eastl::string_view kMeshVertexShaderBody = R"raw(
-            struct VSInput
-            {
-                float3 Pos    : ATTRIB0;
-                float3 Normal : ATTRIB1;
-                float2 UV     : ATTRIB2;
-            };
-
-            void main(in VSInput VSIn, out PSInput PSIn)
-            {
-                PSIn.Pos = mul(ModelViewProjection, float4(VSIn.Pos, 1.0f));
-                PSIn.Normal = VSIn.Normal;
-                PSIn.UV = VSIn.UV;
-                float3 vertexColor = float3(VSIn.UV.y < 0.5f ? 1.0f - VSIn.UV.x : 0.0f,
-                                            VSIn.UV.y,
-                                            VSIn.UV.y < 0.5f ? VSIn.UV.x : 0.0f);
-                PSIn.Color = float4(vertexColor, 1.0f) * Tint;
-            }
-        )raw";
 
 		const LayoutElement kMeshLayoutElements[] = {LayoutElement{0, 0, 3, VT_FLOAT32, false},
 		                                             LayoutElement{1, 0, 3, VT_FLOAT32, false},
