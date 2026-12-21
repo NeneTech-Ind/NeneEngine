@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graphics/Backend/DiligentDX12RenderTargets.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 
@@ -16,7 +17,6 @@
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/TextureView.h"
 
 #include <EASTL/shared_ptr.h>
-#include <EASTL/unordered_map.h>
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
 
@@ -52,7 +52,7 @@ namespace NeneEngine
 		RenderTarget CreateRenderTarget(uint32_t width, uint32_t height) override;
 		void DestroyRenderTarget(RenderTargetId target) override;
 		void SetRenderTarget(RenderTargetId target) override;
-		[[nodiscard]] RenderTargetId GetRenderTarget() const override { return m_activeTarget; }
+		[[nodiscard]] RenderTargetId GetRenderTarget() const override { return m_renderTargets.GetActiveId(); }
 		[[nodiscard]] uintptr_t GetRenderTargetTextureHandle(RenderTargetId target) const override;
 		[[nodiscard]] uintptr_t GetTextureHandle(TextureId texture) const override;
 		[[nodiscard]] uintptr_t GetResourceDomainKey() const override;
@@ -121,16 +121,7 @@ namespace NeneEngine
 		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
-		struct OffscreenTarget
-		{
-			Diligent::RefCntAutoPtr<Diligent::ITexture> color;
-			Diligent::RefCntAutoPtr<Diligent::ITexture> depth;
-			Diligent::RefCntAutoPtr<Diligent::ITextureView> renderTargetView;
-			Diligent::RefCntAutoPtr<Diligent::ITextureView> imguiView;
-		};
-		eastl::unordered_map<uint32_t, OffscreenTarget> m_renderTargets;
-		RenderTargetId m_activeTarget{};
-		uint32_t m_nextTargetId = 1;
+		DiligentDX12RenderTargets m_renderTargets;
 		Diligent::RefCntAutoPtr<Diligent::ISwapChain> m_swapChain;
 		eastl::vector<RenderItem> m_renderQueue;
 		Diligent::RefCntAutoPtr<Diligent::IBuffer> m_frameVertices;

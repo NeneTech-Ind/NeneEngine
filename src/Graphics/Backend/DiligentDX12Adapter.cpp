@@ -4,7 +4,6 @@
 
 #include "DiligentDX12PipelineFactory.h"
 #include "DiligentDX12ResourceUploader.h"
-#include "DiligentDX12TextureViews.h"
 
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsTools/interface/MapHelper.hpp"
@@ -32,7 +31,6 @@ namespace NeneEngine
 	namespace
 	{
 		using namespace DiligentDX12PipelineFactory;
-		using namespace DiligentDX12TextureViews;
 
 #ifdef NDEBUG
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
@@ -125,7 +123,7 @@ namespace NeneEngine
 
 	bool DiligentDX12Adapter::InitOffscreen(uint32_t width, uint32_t height, ADAPTER_TYPE adapterType)
 	{
-		if (!m_shared || m_swapChain || m_activeTarget.IsValid() || width == 0 || height == 0) return false;
+		if (!m_shared || m_swapChain || m_renderTargets.GetActiveId().IsValid() || width == 0 || height == 0) return false;
 		auto* factory = LoadAndGetEngineFactoryD3D12();
 		if (!factory || !m_shared->InitializeDevice(*factory, adapterType) ||
 		    !m_shared->InitializePipelines(TEX_FORMAT_RGBA8_UNORM, TEX_FORMAT_D32_FLOAT))
@@ -138,44 +136,9 @@ namespace NeneEngine
 
 	RenderTargetImage DiligentDX12Adapter::ReadRenderTarget(RenderTargetId target)
 	{
-		const auto found = m_renderTargets.find(target.value);
-		if (m_frameActive || !m_submissionStats.completed || found == m_renderTargets.end() ||
-		    !m_shared->immediateContext)
+		if (m_frameActive || !m_submissionStats.completed)
 			throw std::runtime_error("ReadRenderTarget requires a completed frame and a valid target");
-		const auto& source = found->second.color;
-		auto desc = source->GetDesc();
-		if (m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM &&
-		    m_shared->colorBufferFormat != TEX_FORMAT_RGBA8_UNORM_SRGB)
-			throw std::runtime_error("ReadRenderTarget supports RGBA8 targets only");
-		desc.Name = "Render target readback";
-		desc.Format = m_shared->colorBufferFormat;
-		desc.BindFlags = BIND_NONE;
-		desc.Usage = USAGE_STAGING;
-		desc.CPUAccessFlags = CPU_ACCESS_READ;
-		RefCntAutoPtr<ITexture> staging;
-		m_shared->device->CreateTexture(desc, nullptr, &staging);
-		if (!staging) throw std::runtime_error("Could not create render target readback texture");
-		RenderTargetImage image{desc.Width, desc.Height};
-		const size_t rowBytes = static_cast<size_t>(image.width) * 4;
-		image.pixels.resize(rowBytes * image.height);
-		auto& context = *m_shared->immediateContext;
-		context.SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
-		context.CopyTexture(CopyTextureAttribs{source, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, staging,
-		                                       RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
-		context.WaitForIdle();
-		MappedTextureSubresource mapped;
-		context.MapTextureSubresource(staging, 0, 0, MAP_READ, MAP_FLAG_DO_NOT_WAIT, nullptr, mapped);
-		if (!mapped.pData) throw std::runtime_error("Could not map render target readback texture");
-		if (mapped.Stride < rowBytes)
-		{
-			context.UnmapTextureSubresource(staging, 0, 0);
-			throw std::runtime_error("Invalid render target readback row pitch");
-		}
-		for (uint32_t row = 0; row < image.height; ++row)
-			std::memcpy(image.pixels.data() + row * rowBytes,
-			            static_cast<const uint8_t*>(mapped.pData) + row * mapped.Stride, rowBytes);
-		context.UnmapTextureSubresource(staging, 0, 0);
-		return image;
+		return m_renderTargets.ReadPixels(*m_shared, target);
 	}
 
 	void DiligentDX12Adapter::Shutdown()
@@ -190,8 +153,7 @@ namespace NeneEngine
 		m_preparedDraws.clear();
 		m_submissionStats = {};
 		m_frameActive = false;
-		m_activeTarget = {};
-		m_renderTargets.clear();
+		m_renderTargets.Clear();
 		m_swapChain.Release();
 	}
 
@@ -280,49 +242,22 @@ namespace NeneEngine
 
 	RenderTarget DiligentDX12Adapter::CreateRenderTarget(uint32_t width, uint32_t height)
 	{
-		if (!m_shared->IsDeviceReady("CreateRenderTarget") || width == 0 || height == 0) return {};
-		TextureDesc desc{};
-		desc.Name = "Editor render target";
-		desc.Type = RESOURCE_DIM_TEX_2D;
-		desc.Width = width;
-		desc.Height = height;
-		desc.Format = ColorStorageFormat(m_shared->colorBufferFormat);
-		desc.ClearValue.Format = m_shared->colorBufferFormat;
-		desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
-		OffscreenTarget target;
-		m_shared->device->CreateTexture(desc, nullptr, &target.color);
-		if (!target.color) return {};
-		target.renderTargetView =
-		    CreateColorView(*target.color, TEXTURE_VIEW_RENDER_TARGET, m_shared->colorBufferFormat);
-		target.imguiView =
-		    CreateColorView(*target.color, TEXTURE_VIEW_SHADER_RESOURCE,
-		                    ImGuiSamplingFormat(m_shared->colorBufferFormat, m_shared->colorBufferFormat));
-		desc.Name = "Editor render target depth";
-		desc.Format = m_shared->depthBufferFormat;
-		desc.ClearValue.Format = m_shared->depthBufferFormat;
-		desc.BindFlags = BIND_DEPTH_STENCIL;
-		m_shared->device->CreateTexture(desc, nullptr, &target.depth);
-		if (!target.renderTargetView || !target.imguiView || !target.depth) return {};
-		const RenderTargetId id{m_nextTargetId++};
-		m_renderTargets.emplace(id.value, std::move(target));
-		return {id, width, height};
+		return m_renderTargets.Create(*m_shared, width, height);
 	}
 
 	void DiligentDX12Adapter::DestroyRenderTarget(RenderTargetId target)
 	{
-		if (m_activeTarget == target) m_activeTarget = {};
-		m_renderTargets.erase(target.value);
+		m_renderTargets.Destroy(target);
 	}
 
 	void DiligentDX12Adapter::SetRenderTarget(RenderTargetId target)
 	{
-		m_activeTarget = m_renderTargets.find(target.value) != m_renderTargets.end() ? target : RenderTargetId{};
+		m_renderTargets.SetActive(target);
 	}
 
 	uintptr_t DiligentDX12Adapter::GetRenderTargetTextureHandle(RenderTargetId target) const
 	{
-		const auto it = m_renderTargets.find(target.value);
-		return it == m_renderTargets.end() ? 0 : reinterpret_cast<uintptr_t>(it->second.imguiView.RawPtr());
+		return m_renderTargets.GetTextureHandle(target);
 	}
 
 	uintptr_t DiligentDX12Adapter::GetTextureHandle(TextureId texture) const
@@ -369,37 +304,8 @@ namespace NeneEngine
 		m_submissionStats = {};
 		if (!m_shared->immediateContext) return;
 
-		ITextureView* renderTargetView = nullptr;
-		ITextureView* depthStencilView = nullptr;
-		if (const auto it = m_renderTargets.find(m_activeTarget.value); it != m_renderTargets.end())
-		{
-			renderTargetView = it->second.renderTargetView;
-			depthStencilView = it->second.depth->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
-		}
-		else if (m_swapChain)
-		{
-			renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
-			depthStencilView = m_swapChain->GetDepthBufferDSV();
-		}
-		if (renderTargetView == nullptr)
-		{
-			NENE_LOG_WARN("DiligentDX12Adapter: current back buffer RTV is missing");
-			return;
-		}
-
-		IDeviceContext& context = *m_shared->immediateContext;
-		context.SetRenderTargets(1, &renderTargetView, depthStencilView, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-
-		NENE_PROFILE_SCOPE("Clear Targets");
-		ScopedRenderDebugGroup clearGroup(*this, "Clear Targets");
-		const float clearColor[] = {m_clearColor.r, m_clearColor.g, m_clearColor.b, m_clearColor.a};
-		context.ClearRenderTarget(renderTargetView, clearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		if (depthStencilView != nullptr)
-			context.ClearDepthStencil(depthStencilView, CLEAR_DEPTH_FLAG, 1.0f, 0,
-			                          RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		else
-			NENE_LOG_WARN("DiligentDX12Adapter: depth buffer DSV is missing");
-		m_frameActive = true;
+		m_frameActive =
+		    m_renderTargets.BindAndClear(*m_shared->immediateContext, m_swapChain, m_clearColor, *this);
 	}
 
 	void DiligentDX12Adapter::SubmitRenderItem(const RenderItem& item)
@@ -425,20 +331,9 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("DX12 Submission");
 		m_frameActive = false;
 
-		const auto targetIt = m_renderTargets.find(m_activeTarget.value);
-		if (targetIt == m_renderTargets.end() && !m_swapChain) return;
-		const uint32_t width =
-		    targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Width : m_swapChain->GetDesc().Width;
-		const uint32_t height = targetIt != m_renderTargets.end() ? targetIt->second.color->GetDesc().Height
-		                                                          : m_swapChain->GetDesc().Height;
-		m_submissionStats.width = width;
-		m_submissionStats.height = height;
-		Viewport viewport{};
-		viewport.Width = static_cast<float>(width);
-		viewport.Height = static_cast<float>(height);
-		viewport.MinDepth = 0.0f;
-		viewport.MaxDepth = 1.0f;
-		m_shared->immediateContext->SetViewports(1, &viewport, width, height);
+		if (!m_renderTargets.SetViewport(*m_shared->immediateContext, m_swapChain, m_submissionStats.width,
+		                                 m_submissionStats.height))
+			return;
 
 		DrawState state;
 		DrawScene(state);
@@ -456,21 +351,7 @@ namespace NeneEngine
 		}
 		m_submissionStats.completed = true;
 
-		if (targetIt != m_renderTargets.end() && m_swapChain)
-		{
-			NENE_PROFILE_SCOPE("Prepare UI Target");
-			ScopedRenderDebugGroup uiTargetGroup(*this, "Prepare UI Target");
-			// Unbind before sampling the scene in ImGui, then restore the full-window UI target.
-			ITextureView* backBuffer = m_swapChain->GetCurrentBackBufferRTV();
-			m_shared->immediateContext->SetRenderTargets(1, &backBuffer, m_swapChain->GetDepthBufferDSV(),
-			                                             RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-			StateTransitionDesc barrier(targetIt->second.color, RESOURCE_STATE_UNKNOWN, RESOURCE_STATE_SHADER_RESOURCE,
-			                            STATE_TRANSITION_FLAG_UPDATE_STATE);
-			m_shared->immediateContext->TransitionResourceState(barrier);
-			const float background[] = {0.08f, 0.08f, 0.08f, 1.0f};
-			m_shared->immediateContext->ClearRenderTarget(backBuffer, background,
-			                                              RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		}
+		m_renderTargets.PrepareUiTarget(*m_shared->immediateContext, m_swapChain, *this);
 	}
 
 	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const void* geometry,
