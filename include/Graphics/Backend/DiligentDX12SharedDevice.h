@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graphics/Backend/DiligentDX12ResourceStore.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
 #include "../external/DiligentEngine/DiligentCore/Common/interface/RefCntAutoPtr.hpp"
@@ -11,13 +12,9 @@
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/PipelineState.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/ShaderResourceBinding.h"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Texture.h"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/TextureView.h"
 
 #include <EASTL/array.h>
 #include <EASTL/functional.h>
-#include <EASTL/unordered_map.h>
-#include <array>
 #include <atomic>
 #include <mutex>
 
@@ -32,35 +29,12 @@ namespace NeneEngine
 	struct DiligentDX12SharedDevice
 	{
 		static constexpr size_t PrimitiveTypeCount = static_cast<size_t>(PrimitiveType::DebugLine) + 1;
-		static constexpr size_t SamplerVariantCount = 4;
 
 		struct DrawPipeline
 		{
 			Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipelineState;
 			Diligent::RefCntAutoPtr<Diligent::IBuffer> constantBuffer;
 			Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> shaderResourceBinding;
-		};
-
-		struct UploadedMesh
-		{
-			Diligent::RefCntAutoPtr<Diligent::IBuffer> vertexBuffer;
-			Diligent::RefCntAutoPtr<Diligent::IBuffer> indexBuffer;
-			uint32_t indexCount = 0;
-		};
-
-		struct UploadedTexture
-		{
-			Diligent::RefCntAutoPtr<Diligent::ITexture> texture;
-			Diligent::RefCntAutoPtr<Diligent::ITextureView> shaderResourceView;
-			Diligent::RefCntAutoPtr<Diligent::ITextureView> imguiView;
-			TextureFilterMode filterMode = TextureFilterMode::Linear;
-			TextureAddressMode addressMode = TextureAddressMode::Wrap;
-		};
-
-		struct UploadedShaderProgram
-		{
-			std::array<Diligent::RefCntAutoPtr<Diligent::IPipelineState>, SamplerVariantCount> pipelineStates;
-			eastl::unordered_map<uint32_t, Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding>> srbsByTexture;
 		};
 
 		~DiligentDX12SharedDevice();
@@ -92,15 +66,7 @@ namespace NeneEngine
 		eastl::array<DrawPipeline, PrimitiveTypeCount> primitivePipelines;
 		DrawPipeline meshPipeline;
 
-		eastl::unordered_map<uint32_t, Diligent::RefCntAutoPtr<Diligent::IBuffer>> uploadedBuffers;
-		eastl::unordered_map<uint32_t, UploadedMesh> uploadedMeshes;
-		eastl::unordered_map<uint32_t, UploadedTexture> uploadedTextures;
-		eastl::unordered_map<uint32_t, UploadedShaderProgram> uploadedShaderPrograms;
-		uint32_t nextBufferId = 1;
-		uint32_t nextMeshId = 1;
-		uint32_t nextTextureId = 1;
-		uint32_t nextShaderId = 1;
-		TextureId whiteTextureId{};
+		DiligentDX12ResourceStore resources;
 	};
 
 } // namespace NeneEngine

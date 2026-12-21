@@ -236,7 +236,7 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 	}
 
 	void CreateShaderProgramPipelines(const DiligentDX12SharedDevice& shared, const ShaderProgramResource& shaderProgram,
-	                                  DiligentDX12SharedDevice::UploadedShaderProgram& program)
+	                                  DiligentDX12Resources::UploadedShaderProgram& program)
 	{
 		const ShaderPair shaders =
 		    CreateShaderPair(*shared.device, shaderProgram.vertexPath.c_str(), shaderProgram.vertexSource.c_str(),
@@ -263,7 +263,7 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 				createInfo.PSODesc.ResourceLayout.ImmutableSamplers = immutableSamplers;
 				createInfo.PSODesc.ResourceLayout.NumImmutableSamplers = _countof(immutableSamplers);
 
-				auto& pipelineState = program.pipelineStates[GetSamplerVariantIndex(filterMode, addressMode)];
+				auto& pipelineState = program.pipelineStates[DiligentDX12Resources::GetSamplerVariantIndex(filterMode, addressMode)];
 				shared.device->CreateGraphicsPipelineState(createInfo, &pipelineState);
 				if (!pipelineState) throw std::runtime_error("Could not create shader program pipelines");
 			}

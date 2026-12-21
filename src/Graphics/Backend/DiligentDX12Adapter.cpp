@@ -141,12 +141,6 @@ namespace NeneEngine
 			uint32_t vertexCount = 0;
 			uint32_t indexCount = 0;
 		};
-
-		template <typename Map> auto* FindUploaded(Map& resources, uint32_t id)
-		{
-			const auto it = id != 0 ? resources.find(id) : resources.end();
-			return it != resources.end() ? std::addressof(it->second) : nullptr;
-		}
 	} // namespace
 
 	DiligentDX12Adapter::DiligentDX12Adapter(eastl::shared_ptr<DiligentDX12SharedDevice> sharedDevice)
@@ -309,16 +303,8 @@ namespace NeneEngine
 	GPUBufferId DiligentDX12Adapter::CreateImmutableBuffer(const char* name, Diligent::BIND_FLAGS bindFlags,
 	                                                       const void* data, uint64_t sizeBytes)
 	{
-		return RegisterBuffer(CreateBufferWithData(*m_shared->device, name, bindFlags, data, sizeBytes));
-	}
-
-	GPUBufferId DiligentDX12Adapter::RegisterBuffer(RefCntAutoPtr<IBuffer> buffer)
-	{
-		if (!buffer) return {};
-
-		const GPUBufferId bufferId{m_shared->nextBufferId++};
-		m_shared->uploadedBuffers.emplace(bufferId.value, std::move(buffer));
-		return bufferId;
+		return m_shared->resources.RegisterBuffer(
+		    CreateBufferWithData(*m_shared->device, name, bindFlags, data, sizeBytes));
 	}
 
 	GPUBuffer DiligentDX12Adapter::CreateVertexBuffer(const void* vertexData, uint64_t sizeBytes, uint32_t vertexCount)
@@ -381,7 +367,7 @@ namespace NeneEngine
 		const GPUBuffer indexBuffer = CreateIndexBuffer(meshData.indices.data(), indexCount);
 		if (!vertexBuffer.IsValid() || !indexBuffer.IsValid()) return {};
 
-		return RegisterMesh(vertexBuffer.bufferId, indexBuffer.bufferId, vertexCount, indexCount);
+		return m_shared->resources.RegisterMesh(vertexBuffer.bufferId, indexBuffer.bufferId, vertexCount, indexCount);
 	}
 
 	eastl::shared_ptr<IMeshUploadData> DiligentDX12Adapter::PrepareMesh(const MeshData& meshData) const
@@ -428,26 +414,9 @@ namespace NeneEngine
 		if (!prepared) return {};
 		if (!prepared->vertexBuffer) return UploadMesh(prepared->meshData);
 
-		const GPUBufferId vertexBufferId = RegisterBuffer(prepared->vertexBuffer);
-		const GPUBufferId indexBufferId = RegisterBuffer(prepared->indexBuffer);
-		return RegisterMesh(vertexBufferId, indexBufferId, prepared->vertexCount, prepared->indexCount);
-	}
-
-	GPUMesh DiligentDX12Adapter::RegisterMesh(GPUBufferId vertexBufferId, GPUBufferId indexBufferId,
-	                                          uint32_t vertexCount, uint32_t indexCount)
-	{
-		UploadedMesh uploadedMesh{};
-		uploadedMesh.vertexBuffer = *FindUploaded(m_shared->uploadedBuffers, vertexBufferId.value);
-		uploadedMesh.indexBuffer = *FindUploaded(m_shared->uploadedBuffers, indexBufferId.value);
-		uploadedMesh.indexCount = indexCount;
-
-		const MeshId meshId{m_shared->nextMeshId++};
-		m_shared->uploadedMeshes.emplace(meshId.value, std::move(uploadedMesh));
-
-		NENE_LOG_INFO("DiligentDX12Adapter: uploaded mesh {} (vertices={}, indices={})", meshId.value, vertexCount,
-		              indexCount);
-
-		return GPUMesh{meshId, vertexBufferId, indexBufferId, vertexCount, indexCount};
+		const GPUBufferId vertexBufferId = m_shared->resources.RegisterBuffer(prepared->vertexBuffer);
+		const GPUBufferId indexBufferId = m_shared->resources.RegisterBuffer(prepared->indexBuffer);
+		return m_shared->resources.RegisterMesh(vertexBufferId, indexBufferId, prepared->vertexCount, prepared->indexCount);
 	}
 
 	namespace
@@ -462,7 +431,7 @@ namespace NeneEngine
 		class DiligentShaderProgramUploadData final : public IShaderProgramUploadData
 		{
 		  public:
-			DiligentDX12SharedDevice::UploadedShaderProgram program;
+			DiligentDX12Resources::UploadedShaderProgram program;
 		};
 	} // namespace
 
@@ -515,7 +484,7 @@ namespace NeneEngine
 		if (!prepared || !prepared->loader) return {};
 		const auto& textureLoader = prepared->loader;
 
-		DiligentDX12SharedDevice::UploadedTexture uploadedTexture{};
+		DiligentDX12Resources::UploadedTexture uploadedTexture{};
 		const auto sourceFormat = textureLoader->GetTextureDesc().Format;
 		uploadedTexture.texture = prepared->texture;
 		if (!uploadedTexture.texture)
@@ -552,8 +521,7 @@ namespace NeneEngine
 		}
 
 		const auto& textureDesc = uploadedTexture.texture->GetDesc();
-		const TextureId textureId{m_shared->nextTextureId++};
-		m_shared->uploadedTextures.emplace(textureId.value, std::move(uploadedTexture));
+		const TextureId textureId = m_shared->resources.RegisterTexture(std::move(uploadedTexture));
 		NENE_LOG_INFO("DiligentDX12Adapter: uploaded texture {} '{}' ({}x{})", textureId.value, texture.path,
 		              textureDesc.Width, textureDesc.Height);
 		return GPUTexture{textureId, textureDesc.Width, textureDesc.Height};
@@ -574,13 +542,12 @@ namespace NeneEngine
 		subresource.pData = kPixels;
 		subresource.Stride = 2 * sizeof(uint32_t);
 		TextureData initialData{&subresource, 1};
-		DiligentDX12SharedDevice::UploadedTexture uploaded{};
+		DiligentDX12Resources::UploadedTexture uploaded{};
 		m_shared->device->CreateTexture(desc, &initialData, &uploaded.texture);
 		if (!uploaded.texture) return {};
 		uploaded.shaderResourceView = uploaded.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
 		uploaded.imguiView = uploaded.shaderResourceView;
-		const TextureId id{m_shared->nextTextureId++};
-		m_shared->uploadedTextures.emplace(id.value, std::move(uploaded));
+		const TextureId id = m_shared->resources.RegisterTexture(std::move(uploaded));
 		return {id, 2, 2};
 	}
 
@@ -627,7 +594,7 @@ namespace NeneEngine
 		const auto* prepared = dynamic_cast<const DiligentShaderProgramUploadData*>(&data);
 		if (!prepared) return {};
 
-		if (!m_shared->whiteTextureId.IsValid())
+		if (!m_shared->resources.GetWhiteTextureId().IsValid())
 		{
 			TextureDesc desc{};
 			desc.Name = "Material white texture";
@@ -643,13 +610,12 @@ namespace NeneEngine
 			TextureData data{};
 			data.pSubResources = &subresource;
 			data.NumSubresources = 1;
-			DiligentDX12SharedDevice::UploadedTexture texture;
+			DiligentDX12Resources::UploadedTexture texture;
 			m_shared->device->CreateTexture(desc, &data, &texture.texture);
 			if (!texture.texture) return {};
 			texture.shaderResourceView = texture.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
 			texture.imguiView = texture.shaderResourceView;
-			m_shared->whiteTextureId = TextureId{m_shared->nextTextureId++};
-			m_shared->uploadedTextures.emplace(m_shared->whiteTextureId.value, std::move(texture));
+			m_shared->resources.RegisterWhiteTexture(std::move(texture));
 		}
 
 		UploadedShaderProgram uploadedShader{};
@@ -661,8 +627,7 @@ namespace NeneEngine
 				constantsVariable->Set(m_shared->meshPipeline.constantBuffer);
 		}
 
-		const ShaderId shaderId{m_shared->nextShaderId++};
-		m_shared->uploadedShaderPrograms.emplace(shaderId.value, std::move(uploadedShader));
+		const ShaderId shaderId = m_shared->resources.RegisterShaderProgram(std::move(uploadedShader));
 		NENE_LOG_INFO("DiligentDX12Adapter: created shader program {}", shaderId.value);
 		return GPUShaderProgram{shaderId};
 	}
@@ -716,8 +681,8 @@ namespace NeneEngine
 
 	uintptr_t DiligentDX12Adapter::GetTextureHandle(TextureId texture) const
 	{
-		const auto it = m_shared->uploadedTextures.find(texture.value);
-		return it == m_shared->uploadedTextures.end() ? 0 : reinterpret_cast<uintptr_t>(it->second.imguiView.RawPtr());
+		const auto* uploaded = m_shared->resources.FindTexture(texture);
+		return uploaded ? reinterpret_cast<uintptr_t>(uploaded->imguiView.RawPtr()) : 0;
 	}
 
 	bool DiligentDX12Adapter::BeginDebugGroup(const char* name)
@@ -925,7 +890,7 @@ namespace NeneEngine
 		}
 		else
 		{
-			draw.mesh = FindUploaded(m_shared->uploadedMeshes, item.meshId.value);
+			draw.mesh = m_shared->resources.FindMesh(item.meshId);
 		}
 		if (draw.mesh == nullptr && !item.frameMesh)
 		{
@@ -935,17 +900,15 @@ namespace NeneEngine
 
 		draw.pipeline = m_shared->meshPipeline.pipelineState;
 		draw.shaderResourceBinding = m_shared->meshPipeline.shaderResourceBinding;
-		if (UploadedShaderProgram* shaderProgram = FindUploaded(m_shared->uploadedShaderPrograms, item.shaderId.value);
-		    shaderProgram != nullptr)
+		const TextureId textureId =
+		    item.textureId.IsValid() ? item.textureId : m_shared->resources.GetWhiteTextureId();
+		if (const auto shaderBinding = m_shared->resources.GetShaderResourceBinding(item.shaderId, textureId);
+		    shaderBinding.has_value())
 		{
-			const TextureId textureId = item.textureId.IsValid() ? item.textureId : m_shared->whiteTextureId;
-			const auto* texture = FindUploaded(m_shared->uploadedTextures, textureId.value);
-			IShaderResourceBinding* textureBinding = GetShaderResourceBinding(*shaderProgram, textureId);
-			if (texture != nullptr && textureBinding != nullptr)
+			if (shaderBinding->binding)
 			{
-				draw.pipeline =
-				    shaderProgram->pipelineStates[GetSamplerVariantIndex(texture->filterMode, texture->addressMode)];
-				draw.shaderResourceBinding = textureBinding;
+				draw.pipeline = shaderBinding->pipeline;
+				draw.shaderResourceBinding = shaderBinding->binding;
 				draw.textureId = textureId;
 			}
 			else
@@ -1164,34 +1127,6 @@ namespace NeneEngine
 		m_clearColor = color;
 		NENE_LOG_INFO("DiligentDX12Adapter: clear color set to ({:.2f}, {:.2f}, {:.2f}, {:.2f})", m_clearColor.r,
 		              m_clearColor.g, m_clearColor.b, m_clearColor.a);
-	}
-
-	IShaderResourceBinding* DiligentDX12Adapter::GetShaderResourceBinding(UploadedShaderProgram& shaderProgram,
-	                                                                      TextureId textureId)
-	{
-		if (!textureId.IsValid()) return nullptr;
-
-		if (const auto cached = shaderProgram.srbsByTexture.find(textureId.value);
-		    cached != shaderProgram.srbsByTexture.end())
-			return cached->second;
-
-		const auto* texture = FindUploaded(m_shared->uploadedTextures, textureId.value);
-		if (texture == nullptr || !texture->shaderResourceView) return nullptr;
-
-		IPipelineState* pipelineState =
-		    shaderProgram.pipelineStates[GetSamplerVariantIndex(texture->filterMode, texture->addressMode)];
-		if (pipelineState == nullptr) return nullptr;
-
-		// SRBs are cached per texture because the mutable texture binding differs for each material.
-		RefCntAutoPtr<IShaderResourceBinding> srb;
-		pipelineState->CreateShaderResourceBinding(&srb, true);
-		if (!srb) return nullptr;
-
-		if (auto* textureVariable = srb->GetVariableByName(SHADER_TYPE_PIXEL, "g_Texture"); textureVariable != nullptr)
-			textureVariable->Set(texture->shaderResourceView);
-
-		auto [inserted, _] = shaderProgram.srbsByTexture.emplace(textureId.value, std::move(srb));
-		return inserted->second;
 	}
 
 } // namespace NeneEngine

@@ -78,15 +78,12 @@ namespace NeneEngine
 
 	  private:
 		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
-		using UploadedMesh = DiligentDX12SharedDevice::UploadedMesh;
-		using UploadedShaderProgram = DiligentDX12SharedDevice::UploadedShaderProgram;
+		using UploadedMesh = DiligentDX12Resources::UploadedMesh;
+		using UploadedShaderProgram = DiligentDX12Resources::UploadedShaderProgram;
 
 		[[nodiscard]] bool IsDeviceReady(const char* operation) const;
 		[[nodiscard]] GPUBufferId CreateImmutableBuffer(const char* name, Diligent::BIND_FLAGS bindFlags,
 		                                                const void* data, uint64_t sizeBytes);
-		[[nodiscard]] GPUBufferId RegisterBuffer(Diligent::RefCntAutoPtr<Diligent::IBuffer> buffer);
-		[[nodiscard]] GPUMesh RegisterMesh(GPUBufferId vertexBufferId, GPUBufferId indexBufferId, uint32_t vertexCount,
-		                                   uint32_t indexCount);
 		void SubmitDebugLine(const RenderItem& item) override;
 		struct DrawState
 		{
@@ -126,8 +123,6 @@ namespace NeneEngine
 		void DrawMesh(const PreparedDraw& draw, DrawState& state);
 		void DrawPrimitive(const RenderItem& item, DrawState& state);
 		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
-		[[nodiscard]] Diligent::IShaderResourceBinding* GetShaderResourceBinding(UploadedShaderProgram& shaderProgram,
-		                                                                         TextureId textureId);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
 		struct OffscreenTarget
