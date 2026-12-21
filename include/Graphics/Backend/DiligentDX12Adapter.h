@@ -84,9 +84,6 @@ namespace NeneEngine
 		[[nodiscard]] bool IsDeviceReady(const char* operation) const;
 		[[nodiscard]] GPUBufferId CreateImmutableBuffer(const char* name, Diligent::BIND_FLAGS bindFlags,
 		                                                const void* data, uint64_t sizeBytes);
-		[[nodiscard]] GPUBufferId RegisterBuffer(Diligent::RefCntAutoPtr<Diligent::IBuffer> buffer);
-		[[nodiscard]] GPUMesh RegisterMesh(GPUBufferId vertexBufferId, GPUBufferId indexBufferId, uint32_t vertexCount,
-		                                   uint32_t indexCount);
 		void SubmitDebugLine(const RenderItem& item) override;
 		struct DrawState
 		{

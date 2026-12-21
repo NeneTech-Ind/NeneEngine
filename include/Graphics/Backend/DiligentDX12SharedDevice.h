@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Graphics/Backend/DiligentDX12Resources.h"
+#include "Graphics/Backend/DiligentDX12ResourceStore.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
 #include "../external/DiligentEngine/DiligentCore/Common/interface/RefCntAutoPtr.hpp"
@@ -15,7 +15,6 @@
 
 #include <EASTL/array.h>
 #include <EASTL/functional.h>
-#include <EASTL/unordered_map.h>
 #include <atomic>
 #include <mutex>
 
@@ -67,15 +66,7 @@ namespace NeneEngine
 		eastl::array<DrawPipeline, PrimitiveTypeCount> primitivePipelines;
 		DrawPipeline meshPipeline;
 
-		eastl::unordered_map<uint32_t, Diligent::RefCntAutoPtr<Diligent::IBuffer>> uploadedBuffers;
-		eastl::unordered_map<uint32_t, DiligentDX12Resources::UploadedMesh> uploadedMeshes;
-		eastl::unordered_map<uint32_t, DiligentDX12Resources::UploadedTexture> uploadedTextures;
-		eastl::unordered_map<uint32_t, DiligentDX12Resources::UploadedShaderProgram> uploadedShaderPrograms;
-		uint32_t nextBufferId = 1;
-		uint32_t nextMeshId = 1;
-		uint32_t nextTextureId = 1;
-		uint32_t nextShaderId = 1;
-		TextureId whiteTextureId{};
+		DiligentDX12ResourceStore resources;
 	};
 
 } // namespace NeneEngine
