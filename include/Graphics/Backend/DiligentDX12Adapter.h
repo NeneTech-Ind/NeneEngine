@@ -79,7 +79,6 @@ namespace NeneEngine
 	  private:
 		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
 		using UploadedMesh = DiligentDX12Resources::UploadedMesh;
-		using UploadedShaderProgram = DiligentDX12Resources::UploadedShaderProgram;
 
 		void SubmitDebugLine(const RenderItem& item) override;
 		struct DrawState

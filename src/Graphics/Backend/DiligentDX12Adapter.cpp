@@ -241,15 +241,6 @@ namespace NeneEngine
 		return DiligentDX12ResourceUploader::UploadMesh(*m_shared, data);
 	}
 
-	namespace
-	{
-		class DiligentShaderProgramUploadData final : public IShaderProgramUploadData
-		{
-		  public:
-			DiligentDX12Resources::UploadedShaderProgram program;
-		};
-	} // namespace
-
 	eastl::shared_ptr<ITextureUploadData> DiligentDX12Adapter::PrepareTexture2D(const TextureResource& texture) const
 	{
 		return DiligentDX12ResourceUploader::PrepareTexture2D(*m_shared, texture);
@@ -273,82 +264,18 @@ namespace NeneEngine
 	eastl::shared_ptr<IShaderProgramUploadData> DiligentDX12Adapter::PrepareShaderProgram(
 	    const ShaderProgramResource& shaderProgram) const
 	{
-		NENE_PROFILE_SCOPE("Shader Program Compile");
-		NENE_PROFILE_ZONE_TEXT(shaderProgram.vertexPath.data(), shaderProgram.vertexPath.size());
-		NENE_PROFILE_ZONE_TEXT(shaderProgram.pixelPath.data(), shaderProgram.pixelPath.size());
-
-		if (!m_shared->device || !m_shared->pipelinesCreated)
-			throw std::runtime_error("Shader program requested before renderer initialization");
-
-		auto prepared = eastl::make_shared<DiligentShaderProgramUploadData>();
-		CreateShaderProgramPipelines(*m_shared, shaderProgram, prepared->program);
-		return prepared;
+		return DiligentDX12ResourceUploader::PrepareShaderProgram(*m_shared, shaderProgram);
 	}
 
 	GPUShaderProgram DiligentDX12Adapter::CreateShaderProgram(const ShaderProgramResource& shaderProgram)
 	{
-		try
-		{
-			const auto prepared = PrepareShaderProgram(shaderProgram);
-			return CreateShaderProgram(shaderProgram, *prepared);
-		}
-		catch (const std::exception& exception)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: {}", exception.what());
-			return {};
-		}
+		return DiligentDX12ResourceUploader::CreateShaderProgram(*m_shared, shaderProgram);
 	}
 
 	GPUShaderProgram DiligentDX12Adapter::CreateShaderProgram(const ShaderProgramResource& shaderProgram,
 	                                                          const IShaderProgramUploadData& data)
 	{
-		NENE_PROFILE_SCOPE("Shader Program Create");
-		NENE_PROFILE_ZONE_TEXT(shaderProgram.vertexPath.data(), shaderProgram.vertexPath.size());
-
-		if (!m_shared->device || !m_shared->pipelinesCreated)
-		{
-			NENE_LOG_ERROR("DiligentDX12Adapter: CreateShaderProgram called before renderer initialization");
-			return {};
-		}
-		const auto* prepared = dynamic_cast<const DiligentShaderProgramUploadData*>(&data);
-		if (!prepared) return {};
-
-		if (!m_shared->resources.GetWhiteTextureId().IsValid())
-		{
-			TextureDesc desc{};
-			desc.Name = "Material white texture";
-			desc.Type = RESOURCE_DIM_TEX_2D;
-			desc.Width = desc.Height = 1;
-			desc.Format = TEX_FORMAT_RGBA8_UNORM;
-			desc.BindFlags = BIND_SHADER_RESOURCE;
-			desc.Usage = USAGE_IMMUTABLE;
-			const uint32_t white = 0xffffffffu;
-			TextureSubResData subresource{};
-			subresource.pData = &white;
-			subresource.Stride = sizeof(white);
-			TextureData data{};
-			data.pSubResources = &subresource;
-			data.NumSubresources = 1;
-			DiligentDX12Resources::UploadedTexture texture;
-			m_shared->device->CreateTexture(desc, &data, &texture.texture);
-			if (!texture.texture) return {};
-			texture.shaderResourceView = texture.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-			texture.imguiView = texture.shaderResourceView;
-			m_shared->resources.RegisterWhiteTexture(std::move(texture));
-		}
-
-		UploadedShaderProgram uploadedShader{};
-		uploadedShader.pipelineStates = prepared->program.pipelineStates;
-		for (auto& pipelineState : uploadedShader.pipelineStates)
-		{
-			if (!pipelineState) return {};
-			if (auto* constantsVariable = pipelineState->GetStaticVariableByName(SHADER_TYPE_VERTEX, "Constants"))
-				constantsVariable->Set(m_shared->meshPipeline.constantBuffer);
-		}
-
-		const ShaderId shaderId = m_shared->resources.RegisterShaderProgram(std::move(uploadedShader));
-		NENE_LOG_INFO("DiligentDX12Adapter: created shader program {}", shaderId.value);
-		return GPUShaderProgram{shaderId};
+		return DiligentDX12ResourceUploader::CreateShaderProgram(*m_shared, shaderProgram, data);
 	}
 
 	RenderTarget DiligentDX12Adapter::CreateRenderTarget(uint32_t width, uint32_t height)

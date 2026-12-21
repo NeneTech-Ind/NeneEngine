@@ -28,6 +28,14 @@ namespace NeneEngine
 		                                         const ITextureUploadData& data);
 		[[nodiscard]] GPUTexture CreatePlaceholderTexture(DiligentDX12SharedDevice& shared);
 
+		[[nodiscard]] eastl::shared_ptr<IShaderProgramUploadData> PrepareShaderProgram(
+		    const DiligentDX12SharedDevice& shared, const ShaderProgramResource& shaderProgram);
+		[[nodiscard]] GPUShaderProgram CreateShaderProgram(DiligentDX12SharedDevice& shared,
+		                                                   const ShaderProgramResource& shaderProgram);
+		[[nodiscard]] GPUShaderProgram CreateShaderProgram(DiligentDX12SharedDevice& shared,
+		                                                   const ShaderProgramResource& shaderProgram,
+		                                                   const IShaderProgramUploadData& data);
+
 	} // namespace DiligentDX12ResourceUploader
 
 } // namespace NeneEngine
