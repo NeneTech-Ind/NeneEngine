@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Graphics/Backend/DiligentDX12DrawExecutor.h"
 #include "Graphics/Backend/DiligentDX12DrawPreparation.h"
 #include "Graphics/Backend/DiligentDX12FrameGeometry.h"
 #include "Graphics/Backend/DiligentDX12RenderTargets.h"
@@ -79,12 +78,8 @@ namespace NeneEngine
 		[[nodiscard]] Diligent::ISwapChain* GetSwapChain() const { return m_swapChain; }
 
 	  private:
-		using DrawExecutionState = DiligentDX12DrawExecutor::DrawExecutionState;
-		using PreparedDraw = DiligentDX12DrawPreparation::PreparedDraw;
 
 		void SubmitDebugLine(const RenderItem& item) override;
-		void DrawScene(DrawExecutionState& state);
-		void DrawSceneItem(const PreparedDraw& draw, DrawExecutionState& state);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
 		DiligentDX12RenderTargets m_renderTargets;

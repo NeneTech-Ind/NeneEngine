@@ -4,36 +4,20 @@
 
 #include "Graphics/Backend/DiligentDX12DrawPreparation.h"
 
-#include <cstdint>
-
-namespace Diligent
-{
-	struct IBuffer;
-	struct IDeviceContext;
-	struct IPipelineState;
-	struct IShaderResourceBinding;
-}
+#include <EASTL/span.h>
 
 namespace NeneEngine
 {
 
-	struct RenderItem;
+	class IRenderAdapter;
 
 	namespace DiligentDX12DrawExecutor
 	{
 
-		struct DrawExecutionState
-		{
-			Diligent::IPipelineState* pipeline = nullptr;
-			const void* geometry = nullptr;
-			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
-			uint32_t drawCalls = 0;
-			uint32_t stateChanges = 0;
-		};
-
-		void DrawMesh(const DiligentDX12SharedDevice& shared, const DiligentDX12FrameGeometry& frameGeometry,
-		              const DiligentDX12DrawPreparation::PreparedDraw& draw, DrawExecutionState& state);
-		void DrawPrimitive(const DiligentDX12SharedDevice& shared, const RenderItem& item, DrawExecutionState& state);
+		void Execute(DiligentDX12SharedDevice& shared, DiligentDX12FrameGeometry& frameGeometry,
+		             DiligentDX12DrawPreparation& drawPreparation, eastl::span<const RenderItem> items,
+		             eastl::span<const RenderItem> debugLines, bool sortRenderItems, RenderSubmissionStats& stats,
+		             IRenderAdapter& debugRenderer);
 
 	} // namespace DiligentDX12DrawExecutor
 

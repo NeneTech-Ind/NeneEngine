@@ -2,17 +2,16 @@
 
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
+#include "Graphics/Backend/DiligentDX12DrawExecutor.h"
+
 #include "DiligentDX12ResourceUploader.h"
 
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
-#include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <EASTL/algorithm.h>
-#include <cmath>
-#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -289,80 +288,12 @@ namespace NeneEngine
 		                                 m_submissionStats.height))
 			return;
 
-		DrawExecutionState state;
-		DrawScene(state);
-		m_submissionStats.stateChanges = state.stateChanges;
-		if (!m_debugLines.empty())
-		{
-			NENE_PROFILE_SCOPE("Debug Geometry");
-			ScopedRenderDebugGroup debugGroup(*this, "Debug Geometry");
-			for (const auto& line : m_debugLines)
-			{
-				const uint32_t previousDrawCalls = state.drawCalls;
-				DiligentDX12DrawExecutor::DrawPrimitive(*m_shared, line, state);
-				m_submissionStats.debugDrawCalls += state.drawCalls - previousDrawCalls;
-			}
-		}
-		m_submissionStats.completed = true;
+		DiligentDX12DrawExecutor::Execute(*m_shared, m_frameGeometry, m_drawPreparation,
+		                                 {m_renderQueue.data(), m_renderQueue.size()},
+		                                 {m_debugLines.data(), m_debugLines.size()}, m_sortRenderItems,
+		                                 m_submissionStats, *this);
 
 		m_renderTargets.PrepareUiTarget(*m_shared->immediateContext, m_swapChain, *this);
-	}
-
-	void DiligentDX12Adapter::DrawScene(DrawExecutionState& state)
-	{
-		if (m_renderQueue.empty()) return;
-		m_frameGeometry.Upload(*m_shared->device, *m_shared->immediateContext,
-		                       {m_renderQueue.data(), m_renderQueue.size()});
-		const bool sorted = m_sortRenderItems && m_renderQueue.size() >= 2;
-		if (sorted)
-		{
-			NENE_PROFILE_SCOPE("Sort Render Packet");
-			InsertDebugLabel("Sort Render Packet (CPU)");
-			m_submissionStats.sortingMs = m_drawPreparation.PrepareSortedDraws(
-			    *m_shared, {m_renderQueue.data(), m_renderQueue.size()}, m_frameGeometry);
-		}
-
-		NENE_PROFILE_SCOPE("Scene Draws");
-		ScopedRenderDebugGroup sceneGroup(*this, "Scene Draws");
-		if (sorted)
-		{
-			for (const auto& draw : m_drawPreparation.GetSortedDraws()) DrawSceneItem(draw, state);
-		}
-		else
-		{
-			for (size_t index = 0; index < m_renderQueue.size(); ++index)
-			{
-				const auto draw =
-				    m_drawPreparation.PrepareDraw(*m_shared, m_renderQueue[index], m_frameGeometry, index);
-				DrawSceneItem(draw, state);
-			}
-		}
-	}
-
-	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawExecutionState& state)
-	{
-		const uint32_t previousDrawCalls = state.drawCalls;
-		if (draw.mesh != nullptr || draw.frameMesh.indexCount != 0)
-			DiligentDX12DrawExecutor::DrawMesh(*m_shared, m_frameGeometry, draw, state);
-		else if (!draw.item->frameMesh)
-			DiligentDX12DrawExecutor::DrawPrimitive(*m_shared, *draw.item, state);
-		const uint32_t drawCalls = state.drawCalls - previousDrawCalls;
-		if (draw.item->primitiveType == PrimitiveType::DebugLine)
-		{
-			m_submissionStats.debugDrawCalls += drawCalls;
-			return;
-		}
-		if (drawCalls == 0)
-		{
-			m_submissionStats.skippedObjects += draw.item->objectCount;
-			return;
-		}
-		const float originDepth = -(draw.item->viewMatrix * draw.item->modelMatrix[3]).z;
-		const float depth = std::isfinite(originDepth) ? originDepth : (std::numeric_limits<float>::max)();
-		if (m_submissionStats.drawCalls == 0) m_submissionStats.firstDepth = depth;
-		m_submissionStats.lastDepth = depth;
-		m_submissionStats.submittedObjects += draw.item->objectCount;
-		m_submissionStats.drawCalls += drawCalls;
 	}
 
 	void DiligentDX12Adapter::Present(uint32_t syncInterval)
