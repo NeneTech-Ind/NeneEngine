@@ -6,7 +6,6 @@
 #include "DiligentDX12ResourceUploader.h"
 
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsTools/interface/MapHelper.hpp"
 
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
@@ -16,7 +15,6 @@
 #include <EASTL/sort.h>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -37,14 +35,6 @@ namespace NeneEngine
 #else
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_VERIFY_ALL;
 #endif
-
-		void EnsureFrameBuffer(IRenderDevice& device, RefCntAutoPtr<IBuffer>& buffer, const char* name,
-		                       Diligent::BIND_FLAGS bindFlags, uint64_t requiredSize)
-		{
-			const uint64_t size = buffer ? buffer->GetDesc().Size : 0;
-			if (size < requiredSize)
-				buffer = CreateDynamicBuffer(device, name, bindFlags, (eastl::max)(requiredSize, size + size / 2));
-		}
 
 		constexpr uint32_t GetPrimitiveVertexCount(PrimitiveType primitiveType)
 		{
@@ -146,9 +136,7 @@ namespace NeneEngine
 		if (m_shared && m_shared->immediateContext) m_shared->immediateContext->Flush();
 
 		m_renderQueue.clear();
-		m_frameMeshRanges.clear();
-		m_frameVertices.Release();
-		m_frameIndices.Release();
+		m_frameGeometry.Clear();
 		m_debugLines.clear();
 		m_preparedDraws.clear();
 		m_submissionStats = {};
@@ -366,53 +354,13 @@ namespace NeneEngine
 		state.shaderResourceBinding = shaderResourceBinding;
 	}
 
-	void DiligentDX12Adapter::UploadFrameMeshes()
-	{
-		m_frameMeshRanges.clear();
-		uint64_t vertexBytes = 0;
-		uint64_t indexBytes = 0;
-		for (const auto& item : m_renderQueue)
-		{
-			const auto& mesh = item.frameMesh;
-			if (!mesh || mesh->vertices.empty() || mesh->indices.empty()) continue;
-			vertexBytes += mesh->vertices.size() * sizeof(Vertex);
-			indexBytes += mesh->indices.size() * sizeof(uint32_t);
-		}
-		if (indexBytes == 0) return;
-
-		NENE_PROFILE_SCOPE("Upload Frame Meshes");
-		EnsureFrameBuffer(*m_shared->device, m_frameVertices, "Frame Mesh Vertices", BIND_VERTEX_BUFFER, vertexBytes);
-		EnsureFrameBuffer(*m_shared->device, m_frameIndices, "Frame Mesh Indices", BIND_INDEX_BUFFER, indexBytes);
-		if (!m_frameVertices || !m_frameIndices) return;
-
-		MapHelper<uint8_t> vertices(m_shared->immediateContext, m_frameVertices, MAP_WRITE, MAP_FLAG_DISCARD);
-		MapHelper<uint8_t> indices(m_shared->immediateContext, m_frameIndices, MAP_WRITE, MAP_FLAG_DISCARD);
-		if (vertices == nullptr || indices == nullptr) return;
-
-		m_frameMeshRanges.resize(m_renderQueue.size());
-		uint64_t vertexOffset = 0;
-		uint64_t indexOffset = 0;
-		for (size_t index = 0; index < m_renderQueue.size(); ++index)
-		{
-			const auto& mesh = m_renderQueue[index].frameMesh;
-			if (!mesh || mesh->vertices.empty() || mesh->indices.empty()) continue;
-			m_frameMeshRanges[index] = {vertexOffset, indexOffset, static_cast<uint32_t>(mesh->indices.size())};
-			const size_t vertexSize = mesh->vertices.size() * sizeof(Vertex);
-			const size_t indexSize = mesh->indices.size() * sizeof(uint32_t);
-			std::memcpy(vertices + vertexOffset, mesh->vertices.data(), vertexSize);
-			std::memcpy(indices + indexOffset, mesh->indices.data(), indexSize);
-			vertexOffset += vertexSize;
-			indexOffset += indexSize;
-		}
-	}
-
 	DiligentDX12Adapter::PreparedDraw DiligentDX12Adapter::PrepareDraw(size_t index)
 	{
 		const RenderItem& item = m_renderQueue[index];
 		PreparedDraw draw{.item = &item};
 		if (item.frameMesh)
 		{
-			if (!m_frameMeshRanges.empty()) draw.frameMesh = m_frameMeshRanges[index];
+			draw.frameMesh = m_frameGeometry.GetRange(index);
 			if (draw.frameMesh.indexCount == 0) return draw;
 		}
 		else
@@ -453,7 +401,8 @@ namespace NeneEngine
 	void DiligentDX12Adapter::DrawScene(DrawState& state)
 	{
 		if (m_renderQueue.empty()) return;
-		UploadFrameMeshes();
+		m_frameGeometry.Upload(*m_shared->device, *m_shared->immediateContext,
+		                       {m_renderQueue.data(), m_renderQueue.size()});
 		const bool sorted = m_sortRenderItems && m_renderQueue.size() >= 2;
 		if (sorted) PrepareSortedDraws();
 
@@ -554,8 +503,8 @@ namespace NeneEngine
 
 		IDeviceContext& context = *m_shared->immediateContext;
 		const auto* mesh = draw.mesh;
-		IBuffer* vertexBuffers[] = {mesh ? mesh->vertexBuffer.RawPtr() : m_frameVertices.RawPtr()};
-		IBuffer* indexBuffer = mesh ? mesh->indexBuffer.RawPtr() : m_frameIndices.RawPtr();
+		IBuffer* vertexBuffers[] = {mesh ? mesh->vertexBuffer.RawPtr() : m_frameGeometry.GetVertexBuffer()};
+		IBuffer* indexBuffer = mesh ? mesh->indexBuffer.RawPtr() : m_frameGeometry.GetIndexBuffer();
 		const Uint64 offsets[] = {draw.frameMesh.vertexOffset};
 		const uint32_t indexCount = mesh ? mesh->indexCount : draw.frameMesh.indexCount;
 
