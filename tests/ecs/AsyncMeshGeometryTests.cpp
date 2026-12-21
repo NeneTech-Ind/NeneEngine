@@ -134,11 +134,18 @@ void TestAsyncMeshGeometry()
 	using namespace NeneEngine;
 	ResourceManager::GetInstance().RegisterLoader<ImportedModel>(LoadMeshPartsFromFile);
 	const std::string path = NENE_TEST_FIXTURE_DIR "/translated-mesh-parts.gltf";
+	const std::string relativePath = "tests/fixtures/translated-mesh-parts.gltf";
 	TestRenderer renderer;
+	TestRenderer otherRenderer;
 	JobSystem jobs;
 	jobs.Initialize(1);
 	ResourceLoadQueue queue(jobs);
 	SceneAssetResolver resolver(&queue);
+
+	const auto model = resolver.Model(relativePath);
+	Check(model == resolver.Model(path), "Relative and absolute paths must share one model entry");
+	Check(resolver.Mesh(relativePath, 0, renderer).IsValid() && queue.GetPendingCount() == 1,
+	      "Mesh lookup during import must reuse the pending model job");
 
 	const auto geometry = [&](int part) { return resolver.ResolveGeometry(path, part, PrimitiveType::Cube, renderer); };
 	const auto placeholder = geometry(0);
@@ -146,6 +153,8 @@ void TestAsyncMeshGeometry()
 	          !placeholder.mesh.localBounds,
 	      "CPU loading must use a placeholder with unknown bounds");
 	FinishLoads(queue);
+	Check(model->state == ResourceLoadState::Ready && model->resource,
+	      "The shared model job must publish the imported resource");
 
 	const auto pendingFirst = geometry(0);
 	const auto pendingSecond = geometry(1);
@@ -161,6 +170,16 @@ void TestAsyncMeshGeometry()
 	          second.meshState == ResourceLoadState::Ready && second.localBounds && second.meshId != first.mesh.meshId &&
 	          first.mesh.localBounds->min.x != second.localBounds->min.x,
 	      "Completing both uploads must publish each part's own mesh and bounds");
+
+	Check(resolver.Mesh(relativePath, 0, renderer).meshId == first.mesh.meshId && queue.GetPendingCount() == 0,
+	      "Relative and absolute mesh paths must reuse the same upload in one GPU domain");
+	resolver.Mesh(relativePath, 0, otherRenderer);
+	Check(queue.GetPendingCount() == 1, "The same mesh part must upload separately in another GPU domain");
+	FinishLoads(queue);
+	const auto other = resolver.ResolveGeometry(path, 0, PrimitiveType::Cube, otherRenderer);
+	Check(other.state == ResourceLoadState::Ready && other.mesh.localBounds && otherRenderer.uploadAttempts == 1 &&
+	          renderer.uploadAttempts == 2 && queue.GetPendingCount() == 0,
+	      "Each GPU domain must reuse its own uploads for both spellings of the path");
 
 	renderer.rejectUpload = true;
 	Check(geometry(-1).state == ResourceLoadState::Loading && geometry(99).state == ResourceLoadState::Loading,

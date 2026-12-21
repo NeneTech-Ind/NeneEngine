@@ -102,6 +102,7 @@ namespace NeneEngine
 	struct SceneAssetResolver::Impl
 	{
 		std::string ResolvePath(const std::string& path) const { return ResolvePathUncached(path); }
+		eastl::shared_ptr<const ModelAsset> ModelFromResolvedPath(const std::string& resolved);
 
 		ResourceLoadQueue* loads = nullptr;
 		uint64_t retryRevision = 0;
@@ -119,18 +120,22 @@ namespace NeneEngine
 
 	eastl::shared_ptr<const ModelAsset> SceneAssetResolver::Model(const std::string& path)
 	{
-		const auto resolved = m_impl->ResolvePath(path);
-		if (const auto it = m_impl->models.find(resolved); it != m_impl->models.end()) return it->second;
-		if (!m_impl->loads) throw std::logic_error("Asset resolver has no resource loading queue");
+		return m_impl->ModelFromResolvedPath(m_impl->ResolvePath(path));
+	}
+
+	eastl::shared_ptr<const ModelAsset> SceneAssetResolver::Impl::ModelFromResolvedPath(const std::string& resolved)
+	{
+		if (const auto it = models.find(resolved); it != models.end()) return it->second;
+		if (!loads) throw std::logic_error("Asset resolver has no resource loading queue");
 		auto asset = eastl::make_shared<ModelAsset>();
-		m_impl->models.emplace(resolved, asset);
+		models.emplace(resolved, asset);
 		const auto fail = [asset](const std::string& error)
 		{
 			asset->state = ResourceLoadState::Failed;
 			asset->error = error;
 			NENE_LOG_ERROR("Model loading failed: {}", error);
 		};
-		if (!m_impl->loads->Request(
+		if (!loads->Request(
 		        resolved,
 		        [asset, resolved]() -> ResourceLoadQueue::Completion
 		        {
@@ -174,7 +179,7 @@ namespace NeneEngine
 			m_impl->meshes.emplace(key, entry);
 			return {entry->data, entry->state};
 		}
-		const auto model = Model(resolved);
+		const auto model = m_impl->ModelFromResolvedPath(resolved);
 		if (model->state == ResourceLoadState::Failed) return failed;
 		if (model->state != ResourceLoadState::Ready) return loading();
 		auto entry = eastl::make_shared<AssetEntry<GPUMesh>>();
