@@ -12,14 +12,10 @@
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <EASTL/algorithm.h>
-#include <EASTL/sort.h>
-#include <chrono>
 #include <cmath>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
-#include <tuple>
 
 namespace NeneEngine
 {
@@ -138,7 +134,7 @@ namespace NeneEngine
 		m_renderQueue.clear();
 		m_frameGeometry.Clear();
 		m_debugLines.clear();
-		m_preparedDraws.clear();
+		m_drawPreparation.ClearSortedDraws();
 		m_submissionStats = {};
 		m_frameActive = false;
 		m_renderTargets.Clear();
@@ -288,7 +284,7 @@ namespace NeneEngine
 		m_frameActive = false;
 		m_renderQueue.clear();
 		m_debugLines.clear();
-		m_preparedDraws.clear();
+		m_drawPreparation.ClearSortedDraws();
 		m_submissionStats = {};
 		if (!m_shared->immediateContext) return;
 
@@ -360,13 +356,19 @@ namespace NeneEngine
 		m_frameGeometry.Upload(*m_shared->device, *m_shared->immediateContext,
 		                       {m_renderQueue.data(), m_renderQueue.size()});
 		const bool sorted = m_sortRenderItems && m_renderQueue.size() >= 2;
-		if (sorted) PrepareSortedDraws();
+		if (sorted)
+		{
+			NENE_PROFILE_SCOPE("Sort Render Packet");
+			InsertDebugLabel("Sort Render Packet (CPU)");
+			m_submissionStats.sortingMs = m_drawPreparation.PrepareSortedDraws(
+			    *m_shared, {m_renderQueue.data(), m_renderQueue.size()}, m_frameGeometry);
+		}
 
 		NENE_PROFILE_SCOPE("Scene Draws");
 		ScopedRenderDebugGroup sceneGroup(*this, "Scene Draws");
 		if (sorted)
 		{
-			for (const auto& draw : m_preparedDraws) DrawSceneItem(draw, state);
+			for (const auto& draw : m_drawPreparation.GetSortedDraws()) DrawSceneItem(draw, state);
 		}
 		else
 		{
@@ -377,52 +379,6 @@ namespace NeneEngine
 				DrawSceneItem(draw, state);
 			}
 		}
-	}
-
-	void DiligentDX12Adapter::PrepareSortedDraws()
-	{
-		NENE_PROFILE_SCOPE("Sort Render Packet");
-		InsertDebugLabel("Sort Render Packet (CPU)");
-		const auto started = std::chrono::steady_clock::now();
-		m_preparedDraws.clear();
-		m_preparedDraws.reserve(m_renderQueue.size());
-		for (size_t index = 0; index < m_renderQueue.size(); ++index)
-		{
-			const auto& item = m_renderQueue[index];
-			auto draw = m_drawPreparation.PrepareDraw(*m_shared, item, m_frameGeometry, index);
-			const float depth = -(item.viewMatrix * item.modelMatrix[3]).z;
-			draw.depth = std::isfinite(depth) ? depth : (std::numeric_limits<float>::max)();
-			draw.submissionIndex = m_preparedDraws.size();
-			m_preparedDraws.push_back(draw);
-		}
-
-		const auto less = [](const PreparedDraw& left, const PreparedDraw& right)
-		{
-			if (left.pipeline != right.pipeline) return std::less<IPipelineState*>{}(left.pipeline, right.pipeline);
-			const MeshId leftMesh = left.mesh != nullptr ? left.item->meshId : MeshId{};
-			const MeshId rightMesh = right.mesh != nullptr ? right.item->meshId : MeshId{};
-			return std::tie(leftMesh, left.textureId, left.depth, left.submissionIndex) <
-			       std::tie(rightMesh, right.textureId, right.depth, right.submissionIndex);
-		};
-
-		// Preserve draws that depend on the current contents of the target as ordering boundaries.
-		auto first = m_preparedDraws.begin();
-		for (auto current = first; current != m_preparedDraws.end(); ++current)
-		{
-			if (current->pipeline != nullptr)
-			{
-				const auto& desc = current->pipeline->GetGraphicsPipelineDesc();
-				const auto& target = desc.BlendDesc.RenderTargets[0];
-				if (desc.DepthStencilDesc.DepthEnable && desc.DepthStencilDesc.DepthWriteEnable &&
-				    !desc.BlendDesc.AlphaToCoverageEnable && !target.BlendEnable && !target.LogicOperationEnable)
-					continue;
-			}
-			eastl::sort(first, current, less);
-			first = current + 1;
-		}
-		eastl::sort(first, m_preparedDraws.end(), less);
-		m_submissionStats.sortingMs =
-		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 	}
 
 	void DiligentDX12Adapter::DrawSceneItem(const PreparedDraw& draw, DrawState& state)

@@ -91,7 +91,6 @@ namespace NeneEngine
 			uint32_t stateChanges = 0;
 		};
 
-		void PrepareSortedDraws();
 		void DrawScene(DrawState& state);
 		void DrawSceneItem(const PreparedDraw& draw, DrawState& state);
 		void BindDrawState(DrawState& state, Diligent::IPipelineState* pipeline, const void* geometry,
@@ -106,7 +105,6 @@ namespace NeneEngine
 		eastl::vector<RenderItem> m_renderQueue;
 		DiligentDX12FrameGeometry m_frameGeometry;
 		eastl::vector<RenderItem> m_debugLines;
-		eastl::vector<PreparedDraw> m_preparedDraws;
 		RenderSubmissionStats m_submissionStats;
 		bool m_frameActive = false;
 		bool m_sortRenderItems = true;

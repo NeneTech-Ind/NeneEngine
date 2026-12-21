@@ -7,7 +7,9 @@
 
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/ShaderResourceBinding.h"
 
+#include <EASTL/span.h>
 #include <EASTL/unordered_set.h>
+#include <EASTL/vector.h>
 
 namespace NeneEngine
 {
@@ -32,7 +34,16 @@ namespace NeneEngine
 		[[nodiscard]] PreparedDraw PrepareDraw(DiligentDX12SharedDevice& shared, const RenderItem& item,
 		                                       const DiligentDX12FrameGeometry& frameGeometry, size_t index);
 
+		[[nodiscard]] float PrepareSortedDraws(DiligentDX12SharedDevice& shared, eastl::span<const RenderItem> items,
+		                                       const DiligentDX12FrameGeometry& frameGeometry);
+		[[nodiscard]] eastl::span<const PreparedDraw> GetSortedDraws() const
+		{
+			return {m_preparedDraws.data(), m_preparedDraws.size()};
+		}
+		void ClearSortedDraws() { m_preparedDraws.clear(); }
+
 	  private:
+		eastl::vector<PreparedDraw> m_preparedDraws;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 	};
 
