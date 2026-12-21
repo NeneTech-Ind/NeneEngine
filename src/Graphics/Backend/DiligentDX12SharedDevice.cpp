@@ -2,6 +2,8 @@
 
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 
+#include "DiligentDX12PipelineFactory.h"
+
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 
 #include "Core/NeneLogger.h"
@@ -101,6 +103,29 @@ namespace NeneEngine
 
 		NENE_LOG_INFO("DiligentDX12Adapter: created shared D3D12 device (validation={}, transfer queue={})",
 		              kEnableGpuValidation, static_cast<bool>(transferContext));
+		return true;
+	}
+
+	bool DiligentDX12SharedDevice::InitializePipelines(TEXTURE_FORMAT colorFormat, TEXTURE_FORMAT depthFormat)
+	{
+		if (pipelinesCreated)
+		{
+			if (colorFormat == colorBufferFormat && depthFormat == depthBufferFormat) return true;
+
+			NENE_LOG_ERROR("DiligentDX12Adapter: swap chain formats do not match the shared pipelines");
+			return false;
+		}
+
+		colorBufferFormat = colorFormat;
+		depthBufferFormat = depthFormat;
+
+		if (!DiligentDX12PipelineFactory::CreateBuiltinPipelines(*this))
+		{
+			NENE_LOG_ERROR("Failed to create D3D12 render resources");
+			return false;
+		}
+
+		pipelinesCreated = true;
 		return true;
 	}
 

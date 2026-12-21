@@ -2,9 +2,10 @@
 
 #include "Graphics/Backend/DiligentDX12Adapter.h"
 
+#include "DiligentDX12PipelineFactory.h"
+
 #include "../external/DiligentEngine/DiligentCore/Common/interface/DataBlobImpl.hpp"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
-#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/Shader.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h"
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsTools/interface/MapHelper.hpp"
 #include "../external/DiligentEngine/DiligentTools/TextureLoader/interface/TextureLoader.h"
@@ -16,8 +17,6 @@
 
 #include <EASTL/algorithm.h>
 #include <EASTL/sort.h>
-#include <EASTL/string.h>
-#include <EASTL/string_view.h>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -35,18 +34,14 @@ namespace NeneEngine
 
 	namespace
 	{
+		using namespace DiligentDX12PipelineFactory;
+
 #ifdef NDEBUG
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_NONE;
 #else
 		constexpr DRAW_FLAGS kDrawVerifyFlags = DRAW_FLAG_VERIFY_ALL;
 #endif
 		constexpr Uint64 kGraphicsAndTransferContexts = 0b11;
-
-		struct DrawConstants
-		{
-			glm::mat4 modelViewProjectionMatrix = glm::mat4(1.0f);
-			glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
-		};
 
 		TEXTURE_FORMAT ColorStorageFormat(TEXTURE_FORMAT format)
 		{
@@ -89,301 +84,12 @@ namespace NeneEngine
 			return IsSRGBFormat(framebufferFormat) ? SRGBFormatToUnorm(textureFormat) : textureFormat;
 		}
 
-		constexpr eastl::string_view kDrawConstantsHlsl = R"raw(
-            cbuffer Constants
-            {
-                float4x4 ModelViewProjection;
-                float4 Tint;
-            };
-        )raw";
-
-		constexpr eastl::string_view kColorVertexOutputHlsl = R"raw(
-            struct PSInput
-            {
-                float4 Pos   : SV_POSITION;
-                float4 Color : COLOR;
-            };
-        )raw";
-
-		constexpr eastl::string_view kMeshVertexOutputHlsl = R"raw(
-            struct PSInput
-            {
-                float4 Pos    : SV_POSITION;
-                float3 Normal : NORMAL;
-                float2 UV     : TEXCOORD0;
-                float4 Color  : COLOR;
-            };
-        )raw";
-
-		constexpr eastl::string_view kPassThroughPixelShaderHlsl = R"raw(
-            struct PSOutput
-            {
-                float4 Color : SV_TARGET;
-            };
-
-            void main(in PSInput PSIn, out PSOutput PSOut)
-            {
-                PSOut.Color = PSIn.Color;
-            }
-        )raw";
-
-		// Built-in primitives are generated in the shader from SV_VertexID and need no vertex buffer.
-		constexpr const char* kLineVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[2] = {
-                    float4(-0.5f, 0.0f, 0.0f, 1.0f),
-                    float4( 0.5f, 0.0f, 0.0f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(1.0f, 1.0f, 1.0f, 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr const char* kTriangleVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[3] = {
-                    float4(-0.5f, -0.5f, 0.0f, 1.0f),
-                    float4( 0.0f,  0.5f, 0.0f, 1.0f),
-                    float4( 0.5f, -0.5f, 0.0f, 1.0f)
-                };
-                float3 Col[3] = {
-                    float3(1.0f, 0.0f, 0.0f),
-                    float3(0.0f, 1.0f, 0.0f),
-                    float3(0.0f, 0.0f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(Col[VertId], 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr const char* kQuadVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[6] = {
-                    float4(-0.5f, -0.5f, 0.0f, 1.0f),
-                    float4(-0.5f,  0.5f, 0.0f, 1.0f),
-                    float4( 0.5f,  0.5f, 0.0f, 1.0f),
-                    float4(-0.5f, -0.5f, 0.0f, 1.0f),
-                    float4( 0.5f,  0.5f, 0.0f, 1.0f),
-                    float4( 0.5f, -0.5f, 0.0f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(0.9f, 0.8f, 0.2f, 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr const char* kCubeVertexShaderBody = R"raw(
-            void main(in uint VertId : SV_VertexID, out PSInput PSIn)
-            {
-                float4 Pos[36] = {
-                    float4(-0.4f, -0.4f,  0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f),
-                    float4(-0.4f, -0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f),
-
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f), float4(-0.4f,  0.4f, -0.4f, 1.0f),
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f),
-
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f), float4(-0.4f,  0.4f, -0.4f, 1.0f),
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4(-0.4f, -0.4f,  0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f),
-
-                    float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f),
-                    float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f),
-
-                    float4(-0.4f,  0.4f, -0.4f, 1.0f), float4(-0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f),
-                    float4(-0.4f,  0.4f, -0.4f, 1.0f), float4( 0.4f,  0.4f,  0.4f, 1.0f), float4( 0.4f,  0.4f, -0.4f, 1.0f),
-
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f), float4(-0.4f, -0.4f,  0.4f, 1.0f),
-                    float4(-0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f, -0.4f, 1.0f), float4( 0.4f, -0.4f,  0.4f, 1.0f)
-                };
-
-                PSIn.Pos = mul(ModelViewProjection, Pos[VertId]);
-                PSIn.Color = float4(0.6f, 0.8f, 1.0f, 1.0f) * Tint;
-            }
-        )raw";
-
-		constexpr eastl::string_view kMeshVertexShaderBody = R"raw(
-            struct VSInput
-            {
-                float3 Pos    : ATTRIB0;
-                float3 Normal : ATTRIB1;
-                float2 UV     : ATTRIB2;
-            };
-
-            void main(in VSInput VSIn, out PSInput PSIn)
-            {
-                PSIn.Pos = mul(ModelViewProjection, float4(VSIn.Pos, 1.0f));
-                PSIn.Normal = VSIn.Normal;
-                PSIn.UV = VSIn.UV;
-                float3 vertexColor = float3(VSIn.UV.y < 0.5f ? 1.0f - VSIn.UV.x : 0.0f,
-                                            VSIn.UV.y,
-                                            VSIn.UV.y < 0.5f ? VSIn.UV.x : 0.0f);
-                PSIn.Color = float4(vertexColor, 1.0f) * Tint;
-            }
-        )raw";
-
-		const LayoutElement kMeshLayoutElements[] = {LayoutElement{0, 0, 3, VT_FLOAT32, false},
-		                                             LayoutElement{1, 0, 3, VT_FLOAT32, false},
-		                                             LayoutElement{2, 0, 2, VT_FLOAT32, false}};
-
-		const ShaderResourceVariableDesc kDrawConstantsVariables[] = {
-		    {SHADER_TYPE_VERTEX, "Constants", SHADER_RESOURCE_VARIABLE_TYPE_STATIC}};
-
-		const ShaderResourceVariableDesc kTexturedMeshVariables[] = {
-		    {SHADER_TYPE_VERTEX, "Constants", SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
-		    {SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE}};
-
-		eastl::string ComposeHlsl(std::initializer_list<eastl::string_view> parts)
-		{
-			eastl::string source;
-			for (const eastl::string_view part : parts) source.append(part.data(), part.size());
-			return source;
-		}
-
-		struct ShaderPair
-		{
-			RefCntAutoPtr<IShader> vertexShader;
-			RefCntAutoPtr<IShader> pixelShader;
-
-			[[nodiscard]] bool IsValid() const { return vertexShader && pixelShader; }
-		};
-
-		ShaderPair CreateShaderPair(IRenderDevice& device, const char* vertexName, const char* vertexSource,
-		                            const char* pixelName, const char* pixelSource)
-		{
-			ShaderCreateInfo shaderCreateInfo{};
-			shaderCreateInfo.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
-			shaderCreateInfo.Desc.UseCombinedTextureSamplers = true;
-
-			ShaderPair shaders;
-
-			shaderCreateInfo.Desc.ShaderType = SHADER_TYPE_VERTEX;
-			shaderCreateInfo.Desc.Name = vertexName;
-			shaderCreateInfo.Source = vertexSource;
-			device.CreateShader(shaderCreateInfo, &shaders.vertexShader);
-
-			shaderCreateInfo.Desc.ShaderType = SHADER_TYPE_PIXEL;
-			shaderCreateInfo.Desc.Name = pixelName;
-			shaderCreateInfo.Source = pixelSource;
-			device.CreateShader(shaderCreateInfo, &shaders.pixelShader);
-
-			return shaders;
-		}
-
-		void ConfigureGraphicsPipeline(GraphicsPipelineStateCreateInfo& createInfo, const char* name,
-		                               TEXTURE_FORMAT colorFormat, TEXTURE_FORMAT depthFormat,
-		                               PRIMITIVE_TOPOLOGY topology, bool depthEnabled)
-		{
-			createInfo.PSODesc.Name = name;
-			createInfo.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
-
-			auto& pipeline = createInfo.GraphicsPipeline;
-			pipeline.NumRenderTargets = 1;
-			pipeline.RTVFormats[0] = colorFormat;
-			pipeline.DSVFormat = depthFormat;
-			pipeline.PrimitiveTopology = topology;
-			pipeline.RasterizerDesc.CullMode = CULL_MODE_NONE;
-			pipeline.DepthStencilDesc.DepthEnable = depthEnabled;
-			pipeline.DepthStencilDesc.DepthWriteEnable = depthEnabled;
-			pipeline.DepthStencilDesc.DepthFunc = COMPARISON_FUNC_LESS;
-		}
-
-		void SetMeshInputLayout(GraphicsPipelineStateCreateInfo& createInfo)
-		{
-			createInfo.GraphicsPipeline.InputLayout.LayoutElements = kMeshLayoutElements;
-			createInfo.GraphicsPipeline.InputLayout.NumElements = _countof(kMeshLayoutElements);
-		}
-
-		RefCntAutoPtr<IBuffer> CreateDynamicBuffer(IRenderDevice& device, const char* name,
-		                                         Diligent::BIND_FLAGS bindFlags, uint64_t size)
-		{
-			BufferDesc bufferDesc{};
-			bufferDesc.Name = name;
-			bufferDesc.Size = size;
-			bufferDesc.BindFlags = bindFlags;
-			bufferDesc.Usage = USAGE_DYNAMIC;
-			bufferDesc.CPUAccessFlags = CPU_ACCESS_WRITE;
-
-			RefCntAutoPtr<IBuffer> buffer;
-			device.CreateBuffer(bufferDesc, nullptr, &buffer);
-			return buffer;
-		}
-
 		void EnsureFrameBuffer(IRenderDevice& device, RefCntAutoPtr<IBuffer>& buffer, const char* name,
 		                       Diligent::BIND_FLAGS bindFlags, uint64_t requiredSize)
 		{
 			const uint64_t size = buffer ? buffer->GetDesc().Size : 0;
 			if (size < requiredSize)
 				buffer = CreateDynamicBuffer(device, name, bindFlags, (eastl::max)(requiredSize, size + size / 2));
-		}
-
-		bool CreateDrawPipeline(IRenderDevice& device, const GraphicsPipelineStateCreateInfo& createInfo,
-		                        const char* constantBufferName, DiligentDX12SharedDevice::DrawPipeline& pipeline)
-		{
-			const char* name = createInfo.PSODesc.Name;
-
-			device.CreateGraphicsPipelineState(createInfo, &pipeline.pipelineState);
-			if (!pipeline.pipelineState)
-			{
-				NENE_LOG_ERROR("Failed to create graphics pipeline state '{}'", name);
-				return false;
-			}
-
-			pipeline.constantBuffer =
-			    CreateDynamicBuffer(device, constantBufferName, BIND_UNIFORM_BUFFER, sizeof(DrawConstants));
-			if (!pipeline.constantBuffer)
-			{
-				NENE_LOG_ERROR("Failed to create constant buffer for '{}'", name);
-				return false;
-			}
-
-			auto* constantsVariable = pipeline.pipelineState->GetStaticVariableByName(SHADER_TYPE_VERTEX, "Constants");
-			if (constantsVariable == nullptr)
-			{
-				NENE_LOG_ERROR("Failed to get shader constant variable for '{}'", name);
-				return false;
-			}
-
-			constantsVariable->Set(pipeline.constantBuffer);
-			pipeline.pipelineState->CreateShaderResourceBinding(&pipeline.shaderResourceBinding, true);
-			if (!pipeline.shaderResourceBinding)
-			{
-				NENE_LOG_ERROR("Failed to create shader resource binding for '{}'", name);
-				return false;
-			}
-
-			return true;
-		}
-
-		constexpr size_t GetSamplerVariantIndex(TextureFilterMode filterMode, TextureAddressMode addressMode)
-		{
-			return (addressMode == TextureAddressMode::Clamp ? 2 : 0) +
-			       (filterMode == TextureFilterMode::Nearest ? 1 : 0);
-		}
-
-		SamplerDesc MakeSamplerDesc(TextureFilterMode filterMode, TextureAddressMode addressMode)
-		{
-			const FILTER_TYPE filterType =
-			    filterMode == TextureFilterMode::Nearest ? FILTER_TYPE_POINT : FILTER_TYPE_LINEAR;
-			const TEXTURE_ADDRESS_MODE diligentAddressMode =
-			    addressMode == TextureAddressMode::Clamp ? TEXTURE_ADDRESS_CLAMP : TEXTURE_ADDRESS_WRAP;
-
-			SamplerDesc samplerDesc{};
-			samplerDesc.MinFilter = filterType;
-			samplerDesc.MagFilter = filterType;
-			samplerDesc.MipFilter = filterType;
-			samplerDesc.AddressU = diligentAddressMode;
-			samplerDesc.AddressV = diligentAddressMode;
-			samplerDesc.AddressW = diligentAddressMode;
-			return samplerDesc;
-		}
-
-		constexpr bool IsLinePrimitive(PrimitiveType primitiveType)
-		{
-			return primitiveType == PrimitiveType::Line || primitiveType == PrimitiveType::DebugLine;
 		}
 
 		constexpr uint32_t GetPrimitiveVertexCount(PrimitiveType primitiveType)
@@ -442,88 +148,6 @@ namespace NeneEngine
 			return it != resources.end() ? std::addressof(it->second) : nullptr;
 		}
 	} // namespace
-
-	bool DiligentDX12SharedDevice::InitializePipelines(TEXTURE_FORMAT colorFormat, TEXTURE_FORMAT depthFormat)
-	{
-		if (pipelinesCreated)
-		{
-			if (colorFormat == colorBufferFormat && depthFormat == depthBufferFormat) return true;
-
-			NENE_LOG_ERROR("DiligentDX12Adapter: swap chain formats do not match the shared pipelines");
-			return false;
-		}
-
-		colorBufferFormat = colorFormat;
-		depthBufferFormat = depthFormat;
-
-		if (!CreatePrimitivePipeline(PrimitiveType::Line, "Simple Line PSO", kLineVertexShaderBody) ||
-		    !CreatePrimitivePipeline(PrimitiveType::DebugLine, "Debug Line PSO", kLineVertexShaderBody) ||
-		    !CreatePrimitivePipeline(PrimitiveType::Triangle, "Simple Triangle PSO", kTriangleVertexShaderBody) ||
-		    !CreatePrimitivePipeline(PrimitiveType::Quad, "Simple Quad PSO", kQuadVertexShaderBody) ||
-		    !CreatePrimitivePipeline(PrimitiveType::Cube, "Simple Cube PSO", kCubeVertexShaderBody) ||
-		    !CreateMeshPipeline())
-		{
-			NENE_LOG_ERROR("Failed to create D3D12 render resources");
-			return false;
-		}
-
-		pipelinesCreated = true;
-		return true;
-	}
-
-	bool DiligentDX12SharedDevice::CreatePrimitivePipeline(PrimitiveType primitiveType, const char* name,
-	                                                       const char* vertexShaderBody)
-	{
-		const eastl::string vertexSource = ComposeHlsl({kDrawConstantsHlsl, kColorVertexOutputHlsl, vertexShaderBody});
-		const eastl::string pixelSource = ComposeHlsl({kColorVertexOutputHlsl, kPassThroughPixelShaderHlsl});
-		const ShaderPair shaders =
-		    CreateShaderPair(*device, name, vertexSource.c_str(), "Primitive PS", pixelSource.c_str());
-		if (!shaders.IsValid())
-		{
-			NENE_LOG_ERROR("Failed to create shaders for primitive pipeline '{}'", name);
-			return false;
-		}
-
-		// Debug lines must stay visible even where they coincide with or sit behind scene geometry.
-		const bool depthEnabled = primitiveType != PrimitiveType::DebugLine;
-		const PRIMITIVE_TOPOLOGY topology =
-		    IsLinePrimitive(primitiveType) ? PRIMITIVE_TOPOLOGY_LINE_LIST : PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-		GraphicsPipelineStateCreateInfo createInfo{};
-		ConfigureGraphicsPipeline(createInfo, name, colorBufferFormat, depthBufferFormat, topology, depthEnabled);
-		createInfo.PSODesc.ResourceLayout.Variables = kDrawConstantsVariables;
-		createInfo.PSODesc.ResourceLayout.NumVariables = _countof(kDrawConstantsVariables);
-		createInfo.pVS = shaders.vertexShader;
-		createInfo.pPS = shaders.pixelShader;
-
-		return CreateDrawPipeline(*device, createInfo, "Primitive Draw Constants",
-		                          primitivePipelines[static_cast<size_t>(primitiveType)]);
-	}
-
-	bool DiligentDX12SharedDevice::CreateMeshPipeline()
-	{
-		const eastl::string vertexSource =
-		    ComposeHlsl({kDrawConstantsHlsl, kMeshVertexOutputHlsl, kMeshVertexShaderBody});
-		const eastl::string pixelSource = ComposeHlsl({kMeshVertexOutputHlsl, kPassThroughPixelShaderHlsl});
-		const ShaderPair shaders =
-		    CreateShaderPair(*device, "Mesh VS", vertexSource.c_str(), "Mesh PS", pixelSource.c_str());
-		if (!shaders.IsValid())
-		{
-			NENE_LOG_ERROR("Failed to create mesh shaders");
-			return false;
-		}
-
-		GraphicsPipelineStateCreateInfo createInfo{};
-		ConfigureGraphicsPipeline(createInfo, "Mesh PSO", colorBufferFormat, depthBufferFormat,
-		                          PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, true);
-		SetMeshInputLayout(createInfo);
-		createInfo.PSODesc.ResourceLayout.Variables = kDrawConstantsVariables;
-		createInfo.PSODesc.ResourceLayout.NumVariables = _countof(kDrawConstantsVariables);
-		createInfo.pVS = shaders.vertexShader;
-		createInfo.pPS = shaders.pixelShader;
-
-		return CreateDrawPipeline(*device, createInfo, "Mesh Draw Constants", meshPipeline);
-	}
 
 	DiligentDX12Adapter::DiligentDX12Adapter(eastl::shared_ptr<DiligentDX12SharedDevice> sharedDevice)
 	    : m_shared(std::move(sharedDevice))
@@ -970,37 +594,8 @@ namespace NeneEngine
 		if (!m_shared->device || !m_shared->pipelinesCreated)
 			throw std::runtime_error("Shader program requested before renderer initialization");
 
-		const ShaderPair shaders =
-		    CreateShaderPair(*m_shared->device, shaderProgram.vertexPath.c_str(), shaderProgram.vertexSource.c_str(),
-		                     shaderProgram.pixelPath.c_str(), shaderProgram.pixelSource.c_str());
-		if (!shaders.IsValid())
-			throw std::runtime_error("Could not compile shader program: " + shaderProgram.vertexPath + ", " +
-			                         shaderProgram.pixelPath);
-
-		GraphicsPipelineStateCreateInfo createInfo{};
-		ConfigureGraphicsPipeline(createInfo, "Resource Shader Program PSO", m_shared->colorBufferFormat,
-		                          m_shared->depthBufferFormat, PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, true);
-		SetMeshInputLayout(createInfo);
-		createInfo.PSODesc.ResourceLayout.Variables = kTexturedMeshVariables;
-		createInfo.PSODesc.ResourceLayout.NumVariables = _countof(kTexturedMeshVariables);
-		createInfo.pVS = shaders.vertexShader;
-		createInfo.pPS = shaders.pixelShader;
-
 		auto prepared = eastl::make_shared<DiligentShaderProgramUploadData>();
-		for (const TextureAddressMode addressMode : {TextureAddressMode::Wrap, TextureAddressMode::Clamp})
-		{
-			for (const TextureFilterMode filterMode : {TextureFilterMode::Linear, TextureFilterMode::Nearest})
-			{
-				const ImmutableSamplerDesc immutableSamplers[] = {
-				    {SHADER_TYPE_PIXEL, "g_Texture", MakeSamplerDesc(filterMode, addressMode)}};
-				createInfo.PSODesc.ResourceLayout.ImmutableSamplers = immutableSamplers;
-				createInfo.PSODesc.ResourceLayout.NumImmutableSamplers = _countof(immutableSamplers);
-
-				auto& pipelineState = prepared->program.pipelineStates[GetSamplerVariantIndex(filterMode, addressMode)];
-				m_shared->device->CreateGraphicsPipelineState(createInfo, &pipelineState);
-				if (!pipelineState) throw std::runtime_error("Could not create shader program pipelines");
-			}
-		}
+		CreateShaderProgramPipelines(*m_shared, shaderProgram, prepared->program);
 		return prepared;
 	}
 
