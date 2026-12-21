@@ -15,6 +15,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceUploader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceUploader.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12SharedDevice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12TextureViews.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentImGuiBackend.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/IRenderAdapter.cpp"
 )

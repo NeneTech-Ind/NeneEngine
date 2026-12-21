@@ -2,16 +2,25 @@
 
 #include "DiligentDX12ResourceUploader.h"
 
+#include "DiligentDX12TextureViews.h"
+
+#include "../external/DiligentEngine/DiligentCore/Common/interface/DataBlobImpl.hpp"
+#include "../external/DiligentEngine/DiligentTools/TextureLoader/interface/TextureLoader.h"
+
 #include "Core/NeneLogger.h"
+#include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 
+#include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace NeneEngine::DiligentDX12ResourceUploader
 {
 
 	using namespace Diligent;
+	using namespace DiligentDX12TextureViews;
 
 	namespace
 	{
@@ -45,6 +54,13 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 			RefCntAutoPtr<IBuffer> indexBuffer;
 			uint32_t vertexCount = 0;
 			uint32_t indexCount = 0;
+		};
+
+		class DiligentTextureUploadData final : public ITextureUploadData
+		{
+		  public:
+			RefCntAutoPtr<ITextureLoader> loader;
+			RefCntAutoPtr<ITexture> texture;
 		};
 
 		GPUBufferId CreateImmutableBuffer(DiligentDX12SharedDevice& shared, const char* name,
@@ -169,6 +185,123 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 		const GPUBufferId vertexBufferId = shared.resources.RegisterBuffer(prepared->vertexBuffer);
 		const GPUBufferId indexBufferId = shared.resources.RegisterBuffer(prepared->indexBuffer);
 		return shared.resources.RegisterMesh(vertexBufferId, indexBufferId, prepared->vertexCount, prepared->indexCount);
+	}
+
+	eastl::shared_ptr<ITextureUploadData> PrepareTexture2D(DiligentDX12SharedDevice& shared, const TextureResource& texture)
+	{
+		NENE_PROFILE_SCOPE("Texture File Load");
+		NENE_PROFILE_ZONE_TEXT(texture.path.data(), texture.path.size());
+		TextureLoadInfo loadInfo{};
+		loadInfo.IsSRGB = texture.isSrgb;
+		auto prepared = eastl::make_shared<DiligentTextureUploadData>();
+		std::ifstream file(PathFromUtf8(texture.path), std::ios::binary | std::ios::ate);
+		const auto size = static_cast<std::streamsize>(file.tellg());
+		if (size <= 0) throw std::runtime_error("Could not read texture: " + texture.path);
+		auto bytes = DataBlobImpl::Create(static_cast<size_t>(size));
+		file.seekg(0);
+		if (!file.read(bytes->GetDataPtr<char>(), size))
+			throw std::runtime_error("Could not read texture: " + texture.path);
+		CreateTextureLoaderFromDataBlob(bytes.RawPtr(), loadInfo, &prepared->loader);
+		if (!prepared->loader) throw std::runtime_error("Could not decode texture: " + texture.path);
+		if (!shared.UsesTransferQueue()) return prepared;
+
+		auto storageDesc = prepared->loader->GetTextureDesc();
+		storageDesc.Format = ColorStorageFormat(storageDesc.Format);
+		storageDesc.ImmediateContextMask = DiligentDX12SharedDevice::GraphicsAndTransferContextMask;
+		auto textureData = prepared->loader->GetTextureData();
+		textureData.pContext = shared.transferContext;
+		{
+			NENE_PROFILE_SCOPE("Texture Transfer Upload");
+			NENE_PROFILE_ZONE_TEXT(texture.path.data(), texture.path.size());
+			shared.RunOnTransferQueue(
+			    [&]() { shared.device->CreateTexture(storageDesc, &textureData, &prepared->texture); });
+		}
+		if (!prepared->texture) throw std::runtime_error("Could not upload texture: " + texture.path);
+		prepared->texture->SetState(RESOURCE_STATE_COMMON);
+		return prepared;
+	}
+
+	GPUTexture CreateTexture2D(DiligentDX12SharedDevice& shared, const TextureResource& texture)
+	{
+		const auto prepared = PrepareTexture2D(shared, texture);
+		return CreateTexture2D(shared, texture, *prepared);
+	}
+
+	GPUTexture CreateTexture2D(DiligentDX12SharedDevice& shared, const TextureResource& texture,
+	                           const ITextureUploadData& data)
+	{
+		NENE_PROFILE_SCOPE("Texture Create");
+		NENE_PROFILE_ZONE_TEXT(texture.path.data(), texture.path.size());
+		if (!shared.IsDeviceReady("CreateTexture2D")) return {};
+		const auto* prepared = dynamic_cast<const DiligentTextureUploadData*>(&data);
+		if (!prepared || !prepared->loader) return {};
+		const auto& textureLoader = prepared->loader;
+
+		DiligentDX12Resources::UploadedTexture uploadedTexture{};
+		const auto sourceFormat = textureLoader->GetTextureDesc().Format;
+		uploadedTexture.texture = prepared->texture;
+		if (!uploadedTexture.texture)
+		{
+			NENE_PROFILE_SCOPE("Texture Upload");
+			auto storageDesc = textureLoader->GetTextureDesc();
+			storageDesc.Format = ColorStorageFormat(sourceFormat);
+			const auto textureData = textureLoader->GetTextureData();
+			shared.device->CreateTexture(storageDesc, &textureData, &uploadedTexture.texture);
+		}
+		if (!uploadedTexture.texture)
+		{
+			NENE_LOG_ERROR("DiligentDX12Adapter: failed to create GPU texture for '{}'", texture.path);
+			return {};
+		}
+
+		uploadedTexture.filterMode = texture.filterMode;
+		uploadedTexture.addressMode = texture.addressMode;
+		uploadedTexture.shaderResourceView =
+		    CreateColorView(*uploadedTexture.texture, TEXTURE_VIEW_SHADER_RESOURCE, sourceFormat);
+		uploadedTexture.imguiView = CreateColorView(*uploadedTexture.texture, TEXTURE_VIEW_SHADER_RESOURCE,
+		                                            ImGuiSamplingFormat(sourceFormat, shared.colorBufferFormat));
+		if (!uploadedTexture.shaderResourceView || !uploadedTexture.imguiView)
+		{
+			NENE_LOG_ERROR("DiligentDX12Adapter: texture '{}' has no shader resource view", texture.path);
+			return {};
+		}
+
+		if (shared.immediateContext)
+		{
+			StateTransitionDesc barrier(uploadedTexture.texture, RESOURCE_STATE_UNKNOWN, RESOURCE_STATE_SHADER_RESOURCE,
+			                            STATE_TRANSITION_FLAG_UPDATE_STATE);
+			shared.immediateContext->TransitionResourceState(barrier);
+		}
+
+		const auto& textureDesc = uploadedTexture.texture->GetDesc();
+		const TextureId textureId = shared.resources.RegisterTexture(std::move(uploadedTexture));
+		NENE_LOG_INFO("DiligentDX12Adapter: uploaded texture {} '{}' ({}x{})", textureId.value, texture.path,
+		              textureDesc.Width, textureDesc.Height);
+		return GPUTexture{textureId, textureDesc.Width, textureDesc.Height};
+	}
+
+	GPUTexture CreatePlaceholderTexture(DiligentDX12SharedDevice& shared)
+	{
+		if (!shared.IsDeviceReady("CreatePlaceholderTexture")) return {};
+		constexpr uint32_t kPixels[] = {0xFF555555, 0xFFBBBBBB, 0xFFBBBBBB, 0xFF555555};
+		TextureDesc desc{};
+		desc.Name = "Loading placeholder";
+		desc.Type = RESOURCE_DIM_TEX_2D;
+		desc.Width = desc.Height = 2;
+		desc.Format = TEX_FORMAT_RGBA8_UNORM;
+		desc.Usage = USAGE_IMMUTABLE;
+		desc.BindFlags = BIND_SHADER_RESOURCE;
+		TextureSubResData subresource{};
+		subresource.pData = kPixels;
+		subresource.Stride = 2 * sizeof(uint32_t);
+		TextureData initialData{&subresource, 1};
+		DiligentDX12Resources::UploadedTexture uploaded{};
+		shared.device->CreateTexture(desc, &initialData, &uploaded.texture);
+		if (!uploaded.texture) return {};
+		uploaded.shaderResourceView = uploaded.texture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+		uploaded.imguiView = uploaded.shaderResourceView;
+		const TextureId id = shared.resources.RegisterTexture(std::move(uploaded));
+		return {id, 2, 2};
 	}
 
 } // namespace NeneEngine::DiligentDX12ResourceUploader

@@ -21,6 +21,13 @@ namespace NeneEngine
 		                                                           const MeshData& meshData);
 		[[nodiscard]] GPUMesh UploadMesh(DiligentDX12SharedDevice& shared, const IMeshUploadData& data);
 
+		[[nodiscard]] eastl::shared_ptr<ITextureUploadData> PrepareTexture2D(DiligentDX12SharedDevice& shared,
+		                                                                    const TextureResource& texture);
+		[[nodiscard]] GPUTexture CreateTexture2D(DiligentDX12SharedDevice& shared, const TextureResource& texture);
+		[[nodiscard]] GPUTexture CreateTexture2D(DiligentDX12SharedDevice& shared, const TextureResource& texture,
+		                                         const ITextureUploadData& data);
+		[[nodiscard]] GPUTexture CreatePlaceholderTexture(DiligentDX12SharedDevice& shared);
+
 	} // namespace DiligentDX12ResourceUploader
 
 } // namespace NeneEngine
