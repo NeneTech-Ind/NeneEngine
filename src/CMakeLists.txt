@@ -401,6 +401,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12DrawPreparation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12FrameGeometry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12PipelineFactory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12RenderTargets.cpp"

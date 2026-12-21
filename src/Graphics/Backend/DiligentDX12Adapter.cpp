@@ -354,50 +354,6 @@ namespace NeneEngine
 		state.shaderResourceBinding = shaderResourceBinding;
 	}
 
-	DiligentDX12Adapter::PreparedDraw DiligentDX12Adapter::PrepareDraw(size_t index)
-	{
-		const RenderItem& item = m_renderQueue[index];
-		PreparedDraw draw{.item = &item};
-		if (item.frameMesh)
-		{
-			draw.frameMesh = m_frameGeometry.GetRange(index);
-			if (draw.frameMesh.indexCount == 0) return draw;
-		}
-		else
-		{
-			draw.mesh = m_shared->resources.FindMesh(item.meshId);
-		}
-		if (draw.mesh == nullptr && !item.frameMesh)
-		{
-			draw.pipeline = m_shared->primitivePipelines[static_cast<size_t>(item.primitiveType)].pipelineState;
-			return draw;
-		}
-
-		draw.pipeline = m_shared->meshPipeline.pipelineState;
-		draw.shaderResourceBinding = m_shared->meshPipeline.shaderResourceBinding;
-		const TextureId textureId =
-		    item.textureId.IsValid() ? item.textureId : m_shared->resources.GetWhiteTextureId();
-		if (const auto shaderBinding = m_shared->resources.GetShaderResourceBinding(item.shaderId, textureId);
-		    shaderBinding.has_value())
-		{
-			if (shaderBinding->binding)
-			{
-				draw.pipeline = shaderBinding->pipeline;
-				draw.shaderResourceBinding = shaderBinding->binding;
-				draw.textureId = textureId;
-			}
-			else
-			{
-				const uint64_t fallbackKey = (static_cast<uint64_t>(item.shaderId.value) << 32) | item.meshId.value;
-				if (m_reportedTextureFallbacks.insert(fallbackKey).second)
-					NENE_LOG_WARN("DiligentDX12Adapter: shader {} requires texture {}, falling back to default mesh "
-					              "pipeline for mesh {}",
-					              item.shaderId.value, item.textureId.value, item.meshId.value);
-			}
-		}
-		return draw;
-	}
-
 	void DiligentDX12Adapter::DrawScene(DrawState& state)
 	{
 		if (m_renderQueue.empty()) return;
@@ -414,7 +370,12 @@ namespace NeneEngine
 		}
 		else
 		{
-			for (size_t index = 0; index < m_renderQueue.size(); ++index) DrawSceneItem(PrepareDraw(index), state);
+			for (size_t index = 0; index < m_renderQueue.size(); ++index)
+			{
+				const auto draw =
+				    m_drawPreparation.PrepareDraw(*m_shared, m_renderQueue[index], m_frameGeometry, index);
+				DrawSceneItem(draw, state);
+			}
 		}
 	}
 
@@ -428,7 +389,7 @@ namespace NeneEngine
 		for (size_t index = 0; index < m_renderQueue.size(); ++index)
 		{
 			const auto& item = m_renderQueue[index];
-			auto draw = PrepareDraw(index);
+			auto draw = m_drawPreparation.PrepareDraw(*m_shared, item, m_frameGeometry, index);
 			const float depth = -(item.viewMatrix * item.modelMatrix[3]).z;
 			draw.depth = std::isfinite(depth) ? depth : (std::numeric_limits<float>::max)();
 			draw.submissionIndex = m_preparedDraws.size();

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graphics/Backend/DiligentDX12DrawPreparation.h"
 #include "Graphics/Backend/DiligentDX12FrameGeometry.h"
 #include "Graphics/Backend/DiligentDX12RenderTargets.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
@@ -18,7 +19,6 @@
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/TextureView.h"
 
 #include <EASTL/shared_ptr.h>
-#include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
 
 namespace NeneEngine
@@ -79,7 +79,7 @@ namespace NeneEngine
 
 	  private:
 		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
-		using UploadedMesh = DiligentDX12Resources::UploadedMesh;
+		using PreparedDraw = DiligentDX12DrawPreparation::PreparedDraw;
 
 		void SubmitDebugLine(const RenderItem& item) override;
 		struct DrawState
@@ -91,19 +91,6 @@ namespace NeneEngine
 			uint32_t stateChanges = 0;
 		};
 
-		struct PreparedDraw
-		{
-			const RenderItem* item = nullptr;
-			const UploadedMesh* mesh = nullptr;
-			DiligentDX12FrameGeometry::FrameMeshRange frameMesh;
-			Diligent::IPipelineState* pipeline = nullptr;
-			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
-			TextureId textureId{};
-			float depth = 0.0f;
-			size_t submissionIndex = 0;
-		};
-
-		[[nodiscard]] PreparedDraw PrepareDraw(size_t index);
 		void PrepareSortedDraws();
 		void DrawScene(DrawState& state);
 		void DrawSceneItem(const PreparedDraw& draw, DrawState& state);
@@ -123,7 +110,7 @@ namespace NeneEngine
 		RenderSubmissionStats m_submissionStats;
 		bool m_frameActive = false;
 		bool m_sortRenderItems = true;
-		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
+		DiligentDX12DrawPreparation m_drawPreparation;
 		glm::vec4 m_clearColor{0.1f, 0.1f, 0.2f, 1.0f};
 	};
 
