@@ -304,37 +304,8 @@ namespace NeneEngine
 		m_submissionStats = {};
 		if (!m_shared->immediateContext) return;
 
-		ITextureView* renderTargetView = nullptr;
-		ITextureView* depthStencilView = nullptr;
-		if (const auto* target = m_renderTargets.FindActive())
-		{
-			renderTargetView = target->renderTargetView;
-			depthStencilView = target->depth->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
-		}
-		else if (m_swapChain)
-		{
-			renderTargetView = m_swapChain->GetCurrentBackBufferRTV();
-			depthStencilView = m_swapChain->GetDepthBufferDSV();
-		}
-		if (renderTargetView == nullptr)
-		{
-			NENE_LOG_WARN("DiligentDX12Adapter: current back buffer RTV is missing");
-			return;
-		}
-
-		IDeviceContext& context = *m_shared->immediateContext;
-		context.SetRenderTargets(1, &renderTargetView, depthStencilView, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-
-		NENE_PROFILE_SCOPE("Clear Targets");
-		ScopedRenderDebugGroup clearGroup(*this, "Clear Targets");
-		const float clearColor[] = {m_clearColor.r, m_clearColor.g, m_clearColor.b, m_clearColor.a};
-		context.ClearRenderTarget(renderTargetView, clearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		if (depthStencilView != nullptr)
-			context.ClearDepthStencil(depthStencilView, CLEAR_DEPTH_FLAG, 1.0f, 0,
-			                          RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		else
-			NENE_LOG_WARN("DiligentDX12Adapter: depth buffer DSV is missing");
-		m_frameActive = true;
+		m_frameActive =
+		    m_renderTargets.BindAndClear(*m_shared->immediateContext, m_swapChain, m_clearColor, *this);
 	}
 
 	void DiligentDX12Adapter::SubmitRenderItem(const RenderItem& item)
@@ -360,18 +331,9 @@ namespace NeneEngine
 		NENE_PROFILE_SCOPE("DX12 Submission");
 		m_frameActive = false;
 
-		const auto* target = m_renderTargets.FindActive();
-		if (!target && !m_swapChain) return;
-		const uint32_t width = target ? target->color->GetDesc().Width : m_swapChain->GetDesc().Width;
-		const uint32_t height = target ? target->color->GetDesc().Height : m_swapChain->GetDesc().Height;
-		m_submissionStats.width = width;
-		m_submissionStats.height = height;
-		Viewport viewport{};
-		viewport.Width = static_cast<float>(width);
-		viewport.Height = static_cast<float>(height);
-		viewport.MinDepth = 0.0f;
-		viewport.MaxDepth = 1.0f;
-		m_shared->immediateContext->SetViewports(1, &viewport, width, height);
+		if (!m_renderTargets.SetViewport(*m_shared->immediateContext, m_swapChain, m_submissionStats.width,
+		                                 m_submissionStats.height))
+			return;
 
 		DrawState state;
 		DrawScene(state);
@@ -389,21 +351,7 @@ namespace NeneEngine
 		}
 		m_submissionStats.completed = true;
 
-		if (target && m_swapChain)
-		{
-			NENE_PROFILE_SCOPE("Prepare UI Target");
-			ScopedRenderDebugGroup uiTargetGroup(*this, "Prepare UI Target");
-			// Unbind before sampling the scene in ImGui, then restore the full-window UI target.
-			ITextureView* backBuffer = m_swapChain->GetCurrentBackBufferRTV();
-			m_shared->immediateContext->SetRenderTargets(1, &backBuffer, m_swapChain->GetDepthBufferDSV(),
-			                                             RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-			StateTransitionDesc barrier(target->color, RESOURCE_STATE_UNKNOWN, RESOURCE_STATE_SHADER_RESOURCE,
-			                            STATE_TRANSITION_FLAG_UPDATE_STATE);
-			m_shared->immediateContext->TransitionResourceState(barrier);
-			const float background[] = {0.08f, 0.08f, 0.08f, 1.0f};
-			m_shared->immediateContext->ClearRenderTarget(backBuffer, background,
-			                                              RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-		}
+		m_renderTargets.PrepareUiTarget(*m_shared->immediateContext, m_swapChain, *this);
 	}
 
 	void DiligentDX12Adapter::BindDrawState(DrawState& state, IPipelineState* pipeline, const void* geometry,

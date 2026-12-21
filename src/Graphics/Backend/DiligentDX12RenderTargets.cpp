@@ -3,7 +3,12 @@
 #include "Graphics/Backend/DiligentDX12RenderTargets.h"
 
 #include "DiligentDX12TextureViews.h"
+#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/SwapChain.h"
+
+#include "Core/NeneLogger.h"
+#include "Core/Profiler.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
+#include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -108,6 +113,77 @@ namespace NeneEngine
 	{
 		const auto* found = Find(target);
 		return found ? reinterpret_cast<uintptr_t>(found->imguiView.RawPtr()) : 0;
+	}
+
+	bool DiligentDX12RenderTargets::BindAndClear(IDeviceContext& context, ISwapChain* swapChain,
+	                                             const glm::vec4& clearColor, IRenderAdapter& debugRenderer) const
+	{
+		ITextureView* renderTargetView = nullptr;
+		ITextureView* depthStencilView = nullptr;
+		if (const auto* target = FindActive())
+		{
+			renderTargetView = target->renderTargetView;
+			depthStencilView = target->depth->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
+		}
+		else if (swapChain)
+		{
+			renderTargetView = swapChain->GetCurrentBackBufferRTV();
+			depthStencilView = swapChain->GetDepthBufferDSV();
+		}
+		if (renderTargetView == nullptr)
+		{
+			NENE_LOG_WARN("DiligentDX12Adapter: current back buffer RTV is missing");
+			return false;
+		}
+
+		context.SetRenderTargets(1, &renderTargetView, depthStencilView, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+		NENE_PROFILE_SCOPE("Clear Targets");
+		ScopedRenderDebugGroup clearGroup(debugRenderer, "Clear Targets");
+		const float rgba[] = {clearColor.r, clearColor.g, clearColor.b, clearColor.a};
+		context.ClearRenderTarget(renderTargetView, rgba, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+		if (depthStencilView != nullptr)
+			context.ClearDepthStencil(depthStencilView, CLEAR_DEPTH_FLAG, 1.0f, 0,
+			                          RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+		else
+			NENE_LOG_WARN("DiligentDX12Adapter: depth buffer DSV is missing");
+		return true;
+	}
+
+	bool DiligentDX12RenderTargets::SetViewport(IDeviceContext& context, ISwapChain* swapChain, uint32_t& width,
+	                                            uint32_t& height) const
+	{
+		const auto* target = FindActive();
+		if (!target && !swapChain) return false;
+		width = target ? target->color->GetDesc().Width : swapChain->GetDesc().Width;
+		height = target ? target->color->GetDesc().Height : swapChain->GetDesc().Height;
+		Viewport viewport{};
+		viewport.Width = static_cast<float>(width);
+		viewport.Height = static_cast<float>(height);
+		viewport.MinDepth = 0.0f;
+		viewport.MaxDepth = 1.0f;
+		context.SetViewports(1, &viewport, width, height);
+		return true;
+	}
+
+	void DiligentDX12RenderTargets::PrepareUiTarget(IDeviceContext& context, ISwapChain* swapChain,
+	                                                IRenderAdapter& debugRenderer) const
+	{
+		const auto* target = FindActive();
+		if (!target || !swapChain) return;
+
+		NENE_PROFILE_SCOPE("Prepare UI Target");
+		ScopedRenderDebugGroup uiTargetGroup(debugRenderer, "Prepare UI Target");
+		// Unbind before sampling the scene in ImGui, then restore the full-window UI target.
+		ITextureView* backBuffer = swapChain->GetCurrentBackBufferRTV();
+		context.SetRenderTargets(1, &backBuffer, swapChain->GetDepthBufferDSV(),
+		                         RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+		StateTransitionDesc barrier(target->color, RESOURCE_STATE_UNKNOWN, RESOURCE_STATE_SHADER_RESOURCE,
+		                            STATE_TRANSITION_FLAG_UPDATE_STATE);
+		context.TransitionResourceState(barrier);
+		const float background[] = {0.08f, 0.08f, 0.08f, 1.0f};
+		context.ClearRenderTarget(backBuffer, background,
+		                         RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 	}
 
 	const DiligentDX12RenderTargets::OffscreenTarget* DiligentDX12RenderTargets::Find(RenderTargetId target) const
