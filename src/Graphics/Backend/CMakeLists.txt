@@ -1,5 +1,6 @@
 target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Adapter.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12RenderTargets.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Resources.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12ResourceStore.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12SharedDevice.h"
@@ -11,6 +12,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12PipelineFactory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12PipelineFactory.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12BuiltinShaders.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12RenderTargets.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceStore.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceUploader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceUploader.h"
