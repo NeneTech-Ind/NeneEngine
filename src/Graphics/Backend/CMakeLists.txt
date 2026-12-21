@@ -1,5 +1,6 @@
 target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Adapter.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12DrawExecutor.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12DrawPreparation.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12FrameGeometry.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12RenderTargets.h"
@@ -11,6 +12,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/IRenderAdapter.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/ScopedRenderDebugGroup.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12Adapter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12DrawExecutor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12DrawPreparation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12FrameGeometry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12PipelineFactory.cpp"

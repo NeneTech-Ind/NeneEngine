@@ -78,26 +78,8 @@ namespace NeneEngine
 		[[nodiscard]] Diligent::ISwapChain* GetSwapChain() const { return m_swapChain; }
 
 	  private:
-		using DrawPipeline = DiligentDX12SharedDevice::DrawPipeline;
-		using PreparedDraw = DiligentDX12DrawPreparation::PreparedDraw;
 
 		void SubmitDebugLine(const RenderItem& item) override;
-		struct DrawState
-		{
-			Diligent::IPipelineState* pipeline = nullptr;
-			const void* geometry = nullptr;
-			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
-			uint32_t drawCalls = 0;
-			uint32_t stateChanges = 0;
-		};
-
-		void DrawScene(DrawState& state);
-		void DrawSceneItem(const PreparedDraw& draw, DrawState& state);
-		void BindDrawState(DrawState& state, Diligent::IPipelineState* pipeline, const void* geometry,
-		                   Diligent::IShaderResourceBinding* shaderResourceBinding);
-		void DrawMesh(const PreparedDraw& draw, DrawState& state);
-		void DrawPrimitive(const RenderItem& item, DrawState& state);
-		[[nodiscard]] bool WriteDrawConstants(Diligent::IBuffer* constantBuffer, const RenderItem& item);
 
 		eastl::shared_ptr<DiligentDX12SharedDevice> m_shared;
 		DiligentDX12RenderTargets m_renderTargets;
