@@ -28,6 +28,7 @@ namespace NeneEngine
 
 	struct DiligentDX12SharedDevice
 	{
+		static constexpr Diligent::Uint64 GraphicsAndTransferContextMask = 0b11;
 		static constexpr size_t PrimitiveTypeCount = static_cast<size_t>(PrimitiveType::DebugLine) + 1;
 
 		struct DrawPipeline
@@ -42,6 +43,7 @@ namespace NeneEngine
 		bool InitializeDevice(Diligent::IEngineFactoryD3D12& factory,
 		                      Diligent::ADAPTER_TYPE adapterType = Diligent::ADAPTER_TYPE_UNKNOWN);
 		bool InitializePipelines(Diligent::TEXTURE_FORMAT colorFormat, Diligent::TEXTURE_FORMAT depthFormat);
+		[[nodiscard]] bool IsDeviceReady(const char* operation) const;
 		void SetTransferQueueEnabled(bool enabled);
 		void RunOnTransferQueue(const eastl::function<void()>& record);
 		[[nodiscard]] bool UsesTransferQueue() const;

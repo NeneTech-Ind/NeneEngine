@@ -81,9 +81,6 @@ namespace NeneEngine
 		using UploadedMesh = DiligentDX12Resources::UploadedMesh;
 		using UploadedShaderProgram = DiligentDX12Resources::UploadedShaderProgram;
 
-		[[nodiscard]] bool IsDeviceReady(const char* operation) const;
-		[[nodiscard]] GPUBufferId CreateImmutableBuffer(const char* name, Diligent::BIND_FLAGS bindFlags,
-		                                                const void* data, uint64_t sizeBytes);
 		void SubmitDebugLine(const RenderItem& item) override;
 		struct DrawState
 		{

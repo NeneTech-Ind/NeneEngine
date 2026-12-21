@@ -129,6 +129,14 @@ namespace NeneEngine
 		return true;
 	}
 
+	bool DiligentDX12SharedDevice::IsDeviceReady(const char* operation) const
+	{
+		if (device) return true;
+
+		NENE_LOG_ERROR("DiligentDX12Adapter: {} called before device initialization", operation);
+		return false;
+	}
+
 	void DiligentDX12SharedDevice::SetTransferQueueEnabled(bool enabled)
 	{
 		transferEnabled.store(enabled, std::memory_order_relaxed);
