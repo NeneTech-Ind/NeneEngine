@@ -49,6 +49,17 @@ namespace NeneEngine
 		{
 			return IsFinite(vertex.position) && IsFinite(vertex.normal) && IsFinite(vertex.uv);
 		}
+
+		void IncludePoint(eastl::optional<LocalAabb>& bounds, const glm::vec3& point)
+		{
+			if (!bounds)
+			{
+				bounds = LocalAabb{point, point};
+				return;
+			}
+			bounds->min = glm::min(bounds->min, point);
+			bounds->max = glm::max(bounds->max, point);
+		}
 	}
 
 	bool BuildSkinningMatrices(ozz::span<const ozz::math::Float4x4> modelSpacePose, const MeshSkinBinding& skin,
@@ -183,7 +194,69 @@ namespace NeneEngine
 		}
 
 		if (packed.m_geometry.vertices.empty() || packed.m_geometry.indices.empty()) return std::nullopt;
+
+		packed.m_slotBounds.resize(packed.m_paletteSize);
+		for (size_t vertex = 0; vertex < packed.m_ranges.size(); ++vertex)
+		{
+			const auto& position = packed.m_geometry.vertices[vertex].position;
+			const auto& range = packed.m_ranges[vertex];
+			if (range.count == 0) IncludePoint(packed.m_unweightedBounds, position);
+			for (uint32_t index = 0; index < range.count; ++index)
+			{
+				const auto& influence = packed.m_influences[range.first + index];
+				IncludePoint(packed.m_slotBounds[influence.paletteSlot], position);
+			}
+			packed.m_maxInfluenceCount = (std::max)(packed.m_maxInfluenceCount, range.count);
+		}
 		return packed;
+	}
+
+	eastl::optional<LocalAabb> PackedSkinnedGeometry::ComputeLocalBounds(std::span<const glm::mat4> palette) const
+	{
+		if (palette.size() != m_slotBounds.size()) return eastl::nullopt;
+		constexpr double limit = (std::numeric_limits<float>::max)();
+		glm::dvec3 min(limit);
+		glm::dvec3 max(-limit);
+		glm::dvec3 magnitude(1.0);
+		if (m_unweightedBounds)
+		{
+			min = m_unweightedBounds->min;
+			max = m_unweightedBounds->max;
+			magnitude = glm::max(magnitude, glm::max(glm::abs(min), glm::abs(max)));
+		}
+
+		for (size_t slot = 0; slot < palette.size(); ++slot)
+		{
+			const auto& bounds = m_slotBounds[slot];
+			if (!bounds) continue;
+			if (!IsFinite(palette[slot])) return eastl::nullopt;
+			const glm::dmat4 matrix(palette[slot]);
+			const glm::dvec3 extent = glm::max(glm::abs(glm::dvec3(bounds->min)), glm::abs(glm::dvec3(bounds->max)));
+			const glm::dvec3 termMagnitude = glm::abs(glm::dvec3(matrix[0])) * extent.x +
+			                                 glm::abs(glm::dvec3(matrix[1])) * extent.y +
+			                                 glm::abs(glm::dvec3(matrix[2])) * extent.z +
+			                                 glm::abs(glm::dvec3(matrix[3]));
+			magnitude = glm::max(magnitude, termMagnitude);
+
+			for (unsigned corner = 0; corner < 8; ++corner)
+			{
+				const glm::dvec4 position{(corner & 1) != 0 ? bounds->max.x : bounds->min.x,
+				                          (corner & 2) != 0 ? bounds->max.y : bounds->min.y,
+				                          (corner & 4) != 0 ? bounds->max.z : bounds->min.z, 1.0};
+				const glm::dvec3 transformed(matrix * position);
+				min = glm::min(min, transformed);
+				max = glm::max(max, transformed);
+			}
+		}
+
+		const double roundoff = std::numeric_limits<float>::epsilon() * (16.0 + 4.0 * m_maxInfluenceCount);
+		const auto padding = magnitude * roundoff;
+		min -= padding;
+		max += padding;
+		if (glm::any(glm::greaterThan(magnitude + padding, glm::dvec3(limit))) ||
+		    glm::any(glm::greaterThan(min, max)))
+			return eastl::nullopt;
+		return LocalAabb{glm::vec3(min), glm::vec3(max)};
 	}
 
 	bool PackedSkinnedGeometry::BuildPalette(ozz::span<const ozz::math::Float4x4> modelSpacePose,

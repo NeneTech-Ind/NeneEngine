@@ -3,6 +3,7 @@
 #include "Graphics/Loaders/SkeletonLoader.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
+#include <EASTL/optional.h>
 #include <glm/glm.hpp>
 #include <ozz/base/maths/simd_math.h>
 #include <ozz/base/span.h>
@@ -34,6 +35,7 @@ namespace NeneEngine
 		[[nodiscard]] const eastl::vector<PackedSkinInfluence>& GetInfluences() const noexcept { return m_influences; }
 		[[nodiscard]] bool BuildPalette(ozz::span<const ozz::math::Float4x4> modelSpacePose,
 		                                eastl::vector<glm::mat4>& palette) const;
+		[[nodiscard]] eastl::optional<LocalAabb> ComputeLocalBounds(std::span<const glm::mat4> palette) const;
 
 	  private:
 		friend class ImportedSkinnedModel;
@@ -50,6 +52,9 @@ namespace NeneEngine
 		eastl::vector<SkinInfluenceRange> m_ranges;
 		eastl::vector<PackedSkinInfluence> m_influences;
 		eastl::vector<PaletteBinding> m_bindings;
+		eastl::vector<eastl::optional<LocalAabb>> m_slotBounds;
+		eastl::optional<LocalAabb> m_unweightedBounds;
+		uint32_t m_maxInfluenceCount = 0;
 		size_t m_jointCount = 0;
 		size_t m_paletteSize = 0;
 	};

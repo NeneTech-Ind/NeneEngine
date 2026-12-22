@@ -13,10 +13,12 @@
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/PlayerControllerSystem.h"
+#include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Runtime/ClipPlayer.h"
 #include "Graphics/Runtime/MeshSkinning.h"
+#include "Graphics/Runtime/SkeletonPose.h"
 #include "Input/InputActions.h"
 #include "Input/InputDevice.h"
 #include "Input/InputManager.h"
@@ -50,6 +52,17 @@ namespace
 
 		std::cerr << message << '\n';
 		std::exit(EXIT_FAILURE);
+	}
+
+	void ExpectConservativeBounds(const NeneEngine::PackedSkinnedGeometry& packed,
+	                              const eastl::vector<glm::mat4>& palette, const NeneEngine::MeshData& cpuMesh)
+	{
+		const auto bounds = packed.ComputeLocalBounds({palette.data(), palette.size()});
+		Expect(bounds.has_value(), "Expected a finite conservative box for the pose");
+		for (const auto& vertex : cpuMesh.vertices)
+			Expect(glm::all(glm::greaterThanEqual(vertex.position, bounds->min)) &&
+			           glm::all(glm::lessThanEqual(vertex.position, bounds->max)),
+			       "The conservative box must contain every CPU-deformed vertex");
 	}
 
 	void CheckPackedSkinnedGeometry()
@@ -110,6 +123,7 @@ namespace
 			       "CPU deformation and packed palette build must succeed");
 			Expect(reference.indices == geometry.indices && reference.vertices.size() == geometry.vertices.size(),
 			       "Packed geometry must match the ordering and indices of the CPU mesh");
+			ExpectConservativeBounds(*packed, palette, reference);
 			for (size_t i = 0; i < geometry.vertices.size(); ++i)
 			{
 				const auto& vertex = geometry.vertices[i];
@@ -131,6 +145,26 @@ namespace
 			const auto previous = palette;
 			Expect(!packed->BuildPalette({}, palette) && palette == previous,
 			       "An invalid pose must leave the previous palette intact");
+
+			Expect(!packed->ComputeLocalBounds({palette.data(), palette.size() - 1}),
+			       "An incomplete palette must not return a partial box");
+			palette.front()[0][0] = (std::numeric_limits<float>::quiet_NaN)();
+			const auto unknown = packed->ComputeLocalBounds({palette.data(), palette.size()});
+			Expect(!unknown, "A non-finite used palette matrix must make the box unknown");
+
+			using namespace ECS;
+			VisibilityRegistry visibility;
+			const auto entity = static_cast<Entity>(1);
+			const VisibilityCamera camera(glm::mat4(1.0f), {}, {0.0f, 0.0f, 1.0f}, 1.0f);
+			eastl::vector<Entity> visible;
+			Expect(visibility.Register(entity, WorldAabb{glm::vec3(100.0f), glm::vec3(101.0f)}),
+			       "Expected an offscreen entity with a previously valid box");
+			visibility.QueryVisible(camera, visible);
+			Expect(visible.empty(), "The old offscreen box should cull the entity");
+			Expect(visibility.UpdateGeometryBounds(entity, unknown, glm::mat4(1.0f)), "Expected to clear the old box");
+			visibility.QueryVisible(camera, visible);
+			Expect(visible.size() == 1 && visible.front() == entity,
+			       "Unknown skin bounds must leave the entity visible");
 		};
 
 		std::array<ozz::math::Float4x4, 5> pose;
@@ -139,8 +173,9 @@ namespace
 		for (size_t i = 0; i < pose.size(); ++i)
 		{
 			const auto angle = static_cast<float>(i + 1) * 0.3f;
-			const glm::mat4 transform = glm::rotate(
+			const glm::mat4 rotation = glm::rotate(
 			    glm::translate(glm::mat4(1.0f), glm::vec3(angle, -angle, 2.0f)), angle, glm::vec3(0.0f, 0.0f, 1.0f));
+			const glm::mat4 transform = glm::scale(rotation, {-2.0f, 0.25f, 3.0f});
 			for (glm::length_t col = 0; col < 4; ++col)
 				pose[i].cols[col] = ozz::math::simd_float4::LoadPtrU(&transform[col].x);
 		}
@@ -782,6 +817,37 @@ namespace
 		}
 	}
 
+	void CheckAnimatedBounds(const NeneEngine::ImportedAnimatedModel& animated)
+	{
+		using namespace NeneEngine;
+		const auto& model = animated.GetSkinnedModel();
+		const auto& packed = model.GetPackedGeometry();
+		Expect(packed.has_value(), "Expected packed geometry for the animation stress model");
+		const auto& skeleton = model.GetSkeleton().GetSkeleton();
+		ozz::animation::SamplingJob::Context context(skeleton.num_joints());
+		eastl::vector<ozz::math::SoaTransform> local(skeleton.num_soa_joints());
+		eastl::vector<ozz::math::Float4x4> global(skeleton.num_joints());
+		MeshData cpuMesh;
+		eastl::vector<glm::mat4> palette;
+		for (const auto* name : {"Idle", "Walk", "Run"})
+		{
+			const auto* clip = animated.FindClip(name);
+			Expect(clip != nullptr, "Expected a clip for the skin bounds check");
+			context.Invalidate();
+			for (double phase : {0.0, 0.25, 0.625, 0.95})
+			{
+				const auto time = phase * clip->GetDurationSeconds();
+				Expect(clip->SampleLocalPose(time, context, {local.data(), local.size()}) &&
+				           ComputeGlobalPose(skeleton, {local.data(), local.size()}, {global.data(), global.size()}),
+				       "Expected to sample the clip in model space");
+				const ozz::span<const ozz::math::Float4x4> pose{global.data(), global.size()};
+				Expect(DeformSkinnedModel(model, pose, cpuMesh) && packed->BuildPalette(pose, palette),
+				       "Expected independent CPU deformation and palette output");
+				ExpectConservativeBounds(*packed, palette, cpuMesh);
+			}
+		}
+	}
+
 	void CheckAnimationStressScene()
 	{
 		using namespace NeneEngine;
@@ -801,8 +867,8 @@ namespace
 
 		const auto model = resources.Load<ImportedAnimatedModel>(
 		    NENE_TEST_ASSET_DIR "/models/chibi_princess/chibi_princess.glb");
-		Expect(model && model->GetData().GetSkinnedModel().GetPackedGeometry().has_value(),
-		       "The animation stress model must support packed skin geometry");
+		Expect(static_cast<bool>(model), "Expected to load the animation stress model");
+		CheckAnimatedBounds(model->GetData());
 		const auto* idle = model ? model->GetData().FindClip("Idle") : nullptr;
 		Expect(idle && idle->GetDurationSeconds() > 0.0, "Expected a looping Idle clip for the stress scene");
 		const double duration = idle->GetDurationSeconds();
