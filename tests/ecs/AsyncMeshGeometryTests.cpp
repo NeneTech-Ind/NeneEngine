@@ -1,3 +1,4 @@
+#include "Core/PathResolver.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
@@ -10,6 +11,8 @@
 #include <EASTL/array.h>
 #include <atomic>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <thread>
 
@@ -321,4 +324,83 @@ void TestAsyncVisibilityBounds()
 	sync();
 	Check(visibility.Size() == 1 && hasBounds(replacement, {-0.5f, -0.5f, -5.0f}),
 	      "An old scene's completed load must not overwrite the current scene's bounds");
+
+	namespace fs = std::filesystem;
+	const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+	const auto root = fs::temp_directory_path() /
+	                  ("nene-visibility-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(stamp));
+	struct TemporaryWorkingDirectory
+	{
+		fs::path original;
+		fs::path root;
+		~TemporaryWorkingDirectory()
+		{
+			std::error_code error;
+			fs::current_path(original, error);
+			fs::remove_all(root, error);
+		}
+	};
+	const auto original = fs::current_path();
+	Check(fs::create_directory(root), "Could not create an isolated asset root");
+	const TemporaryWorkingDirectory workingDirectory{original, root};
+	const auto nearer = root / "nearer";
+	fs::create_directory(nearer);
+	const std::string relativePath = root.filename().string() + ".gltf";
+	const auto originalAsset = root / relativePath;
+	const auto preferredAsset = nearer / relativePath;
+	fs::copy_file(PathFromUtf8(path), originalAsset);
+	fs::current_path(nearer);
+
+	world.GetRegistry().patch<TransformComponent>(replacement, [](auto& transform) { transform.position = {}; });
+	world.GetRegistry().patch<MeshRendererComponent>(replacement, [&](auto& mesh)
+	{
+		mesh.meshPath = relativePath;
+		mesh.meshPart = 0;
+	});
+	const auto finishGeometry = [&]
+	{
+		FinishLoads(queue);
+		sync();
+		FinishLoads(queue);
+		sync();
+	};
+	sync();
+	finishGeometry();
+	const auto originalMesh = resolver.Mesh(relativePath, 0, firstRenderer);
+	Check(originalMesh.IsValid() && hasBounds(replacement, firstPartMin),
+	      "The parent asset must supply the initial mesh and visibility bounds");
+
+	std::ifstream fixture(originalAsset);
+	std::string contents{std::istreambuf_iterator<char>(fixture), std::istreambuf_iterator<char>()};
+	const auto translation = contents.find("[10, 2, 3]");
+	Check(translation != std::string::npos, "The fixture must contain the first part's translation");
+	contents.replace(translation, std::string_view("[10, 2, 3]").size(), "[40, 2, 3]");
+	std::ofstream output(preferredAsset);
+	output << contents;
+	output.close();
+	Check(output.good(), "Could not write the higher-priority fixture");
+
+	auto editorResolver = resolver;
+	const auto pathRevision = resolver.GetPathRevision();
+	const auto retryRevision = resolver.GetRetryRevision();
+	editorResolver.RetryFailed();
+	Check(resolver.GetPathRevision() == pathRevision + 1 && resolver.GetRetryRevision() == retryRevision + 1,
+	      "Refresh through the editor copy must advance both shared revisions exactly once");
+	sync();
+	Check(hasUnknownBounds(replacement), "Refresh must discard old bounds before the new geometry is ready");
+	finishGeometry();
+	const auto preferredMesh = resolver.Mesh(relativePath, 0, firstRenderer);
+	Check(preferredMesh.IsValid() && preferredMesh.meshId != originalMesh.meshId &&
+	          preferredMesh.meshId == resolver.Mesh(GenericPathToUtf8(preferredAsset), 0, firstRenderer).meshId &&
+	          hasBounds(replacement, {41.0f, 3.0f, 4.0f}),
+	      "The higher-priority file must supply both the selected mesh and its new visibility bounds");
+
+	const auto firstUploads = firstRenderer.uploadAttempts;
+	const auto secondUploads = secondRenderer.uploadAttempts;
+	editorResolver.RetryFailed();
+	sync();
+	sync();
+	Check(queue.GetPendingCount() == 0 && firstRenderer.uploadAttempts == firstUploads &&
+	          secondRenderer.uploadAttempts == secondUploads && hasBounds(replacement, {41.0f, 3.0f, 4.0f}),
+	      "Refreshing the same source must reuse ready meshes and restore their bounds");
 }

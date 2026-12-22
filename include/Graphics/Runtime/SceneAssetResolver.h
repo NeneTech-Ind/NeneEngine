@@ -38,6 +38,8 @@ namespace NeneEngine
 		[[nodiscard]] ResourceLoadState GetShaderState(const std::string& path, const IRenderAdapter& renderer) const;
 		void RetryFailed();
 		[[nodiscard]] uint64_t GetRetryRevision() const;
+		void InvalidatePaths();
+		[[nodiscard]] uint64_t GetPathRevision() const;
 
 	  private:
 		MeshGeometryBinding ResolveMesh(const std::string& path, int part, IRenderAdapter& renderer);

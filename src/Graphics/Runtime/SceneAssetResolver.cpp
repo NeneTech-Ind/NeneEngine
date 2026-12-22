@@ -106,6 +106,7 @@ namespace NeneEngine
 
 		ResourceLoadQueue* loads = nullptr;
 		uint64_t retryRevision = 0;
+		uint64_t pathRevision = 0;
 		eastl::unordered_map<std::string, eastl::shared_ptr<ModelAsset>> models;
 		eastl::unordered_map<std::string, eastl::shared_ptr<AssetEntry<GPUMesh>>> meshes;
 		eastl::unordered_map<std::string, eastl::shared_ptr<AssetEntry<GPUTexture>>> textures;
@@ -335,11 +336,22 @@ namespace NeneEngine
 		eastl::erase_if(m_impl->textures, failed);
 		eastl::erase_if(m_impl->shaders, failed);
 		++m_impl->retryRevision;
+		InvalidatePaths();
 	}
 
 	uint64_t SceneAssetResolver::GetRetryRevision() const
 	{
 		return m_impl->retryRevision;
+	}
+
+	void SceneAssetResolver::InvalidatePaths()
+	{
+		++m_impl->pathRevision;
+	}
+
+	uint64_t SceneAssetResolver::GetPathRevision() const
+	{
+		return m_impl->pathRevision;
 	}
 
 	MeshGeometryBinding SceneAssetResolver::ResolveGeometry(const std::string& meshPath, int meshPart,
