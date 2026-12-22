@@ -19,6 +19,8 @@ namespace NeneEngine
 
 namespace NeneEngine::DiligentDX12Resources
 {
+	inline constexpr uint32_t SkinVertexStride = 40;
+	inline constexpr uint32_t SkinInfluenceRangeOffset = 32;
 
 	struct UploadedMesh
 	{
@@ -34,6 +36,7 @@ namespace NeneEngine::DiligentDX12Resources
 		Diligent::RefCntAutoPtr<Diligent::IBuffer> influenceBuffer;
 		uint32_t vertexCount = 0;
 		uint32_t influenceCount = 0;
+		uint32_t paletteCount = 0;
 	};
 
 	struct UploadedTexture
@@ -56,6 +59,7 @@ namespace NeneEngine::DiligentDX12Resources
 		static constexpr size_t SamplerVariantCount = 4;
 
 		std::array<Diligent::RefCntAutoPtr<Diligent::IPipelineState>, SamplerVariantCount> pipelineStates;
+		std::array<Diligent::RefCntAutoPtr<Diligent::IPipelineState>, SamplerVariantCount> skinPipelineStates;
 	};
 
 } // namespace NeneEngine::DiligentDX12Resources

@@ -15,6 +15,7 @@ namespace NeneEngine
 {
 
 	struct DiligentDX12SharedDevice;
+	class DiligentDX12FrameSkinPalettes;
 
 	class DiligentDX12DrawPreparation
 	{
@@ -31,6 +32,17 @@ namespace NeneEngine
 			size_t submissionIndex = 0;
 		};
 
+		struct SkinMaterial
+		{
+			Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
+			Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> binding;
+			uint32_t paletteBase = 0;
+		};
+
+		[[nodiscard]] SkinMaterial PrepareSkinMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item,
+		                                               const DiligentDX12Resources::UploadedSkinGeometry& geometry,
+		                                               const DiligentDX12FrameSkinPalettes& palettes, size_t index);
+
 		[[nodiscard]] PreparedDraw PrepareDraw(DiligentDX12SharedDevice& shared, const RenderItem& item,
 		                                       const DiligentDX12FrameGeometry& frameGeometry, size_t index);
 
@@ -43,6 +55,8 @@ namespace NeneEngine
 		void ClearSortedDraws() { m_preparedDraws.clear(); }
 
 	  private:
+		void ResolveMeshMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& draw);
+
 		eastl::vector<PreparedDraw> m_preparedDraws;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 	};

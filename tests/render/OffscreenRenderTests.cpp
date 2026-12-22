@@ -12,9 +12,13 @@
 #include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
+#include "Graphics/Backend/DiligentDX12DrawPreparation.h"
+#include "Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 #include "Graphics/Loaders/ResourceLoaderRegistration.h"
+#include "Graphics/Loaders/ShaderLoader.h"
 #include "Scene/SceneSerializer.h"
+#include "../../src/Graphics/Backend/DiligentDX12PipelineFactory.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -26,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
@@ -284,6 +289,115 @@ namespace
 		}
 	}
 
+	void CheckSkinPaletteBindings(DiligentDX12Adapter& renderer, DiligentDX12SharedDevice& shared,
+	                              const DiligentDX12Resources::UploadedSkinGeometry& geometry)
+	{
+		using namespace Diligent;
+		const auto shaderPath = ResolveAssetPath("assets/engine/shaders/textured_mesh.shader");
+		auto program = LoadShaderProgramResourceFromFile(GenericPathToUtf8(shaderPath));
+		const auto shader = renderer.CreateShaderProgram(program);
+		program.vertexSource += "\n// Custom vertex shader version\n";
+		const auto custom = renderer.CreateShaderProgram(program);
+		const auto texturePath = ResolveAssetPath("assets/models/chibi_princess/material_palette.png");
+		const auto resource = ResourceManager::GetInstance().Load<TextureResource>(GenericPathToUtf8(texturePath));
+		Require(shader.IsValid() && custom.IsValid() && resource, "Expected the stock and custom materials");
+		const auto texture = renderer.CreateTexture2D(resource->GetData());
+		Require(texture.IsValid(), "Expected the character texture");
+
+		const auto original = renderer.GetRenderTarget();
+		const auto target = renderer.CreateRenderTarget(128, 80);
+		Require(target.IsValid(), "Could not create the skin palette test target");
+		renderer.SetRenderTarget(target.id);
+		renderer.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
+		renderer.BeginFrame();
+
+		auto& context = *shared.immediateContext;
+		DiligentDX12FrameSkinPalettes palettes;
+		DiligentDX12DrawPreparation preparation;
+		const eastl::vector<glm::mat4> left(geometry.paletteCount,
+		                                   glm::translate(glm::mat4(1.0f), {-1.0f, 0.0f, 0.0f}));
+		const eastl::vector<glm::mat4> right(geometry.paletteCount,
+		                                    glm::translate(glm::mat4(1.0f), {1.0f, 0.0f, 0.0f}));
+		const std::span<const glm::mat4> poses[] = {{left.data(), left.size()}, {}, {right.data(), right.size()}};
+		Require(palettes.Upload(*shared.device, context, {poses, 1}), "Expected the first palette buffer");
+		const auto* firstView = palettes.GetView();
+		RenderItem item;
+		item.shaderId = shader.shaderId;
+		item.textureId = texture.textureId;
+		const auto textured = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		Require(textured.pipeline && textured.binding &&
+		            std::string_view(textured.pipeline->GetDesc().Name) == "Textured Skin Mesh PSO",
+		        "Expected the skin variant of the character's textured pipeline");
+		const auto& depth = textured.pipeline->GetGraphicsPipelineDesc().DepthStencilDesc;
+		Require(depth.DepthEnable && depth.DepthWriteEnable && depth.DepthFunc == COMPARISON_FUNC_LESS,
+		        "The skin pipeline must preserve mesh depth testing");
+
+		Require(palettes.Upload(*shared.device, context, poses) && palettes.GetView() != firstView,
+		        "Two palettes must grow the frame buffer and expose a new SRV");
+		item.textureId = {0xfffffffeu};
+		const auto fallback = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		Require(fallback.pipeline && fallback.binding && std::string_view(fallback.pipeline->GetDesc().Name) == "Skin Mesh PSO",
+		        "An unavailable texture binding must use the skin variant of the mesh fallback");
+		item.textureId = {};
+		item.shaderId = custom.shaderId;
+		Require(!preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0).binding,
+		        "A custom vertex shader must stay on the ordinary mesh path");
+		item.shaderId = shader.shaderId;
+		Require(!preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 1).binding,
+		        "An absent palette must not produce a draw binding");
+
+		Viewport viewport{};
+		viewport.Width = static_cast<float>(target.width);
+		viewport.Height = static_cast<float>(target.height);
+		viewport.MaxDepth = 1.0f;
+		context.SetViewports(1, &viewport, target.width, target.height);
+		IBuffer* buffers[] = {geometry.mesh.vertexBuffer};
+		const Uint64 offsets[] = {0};
+		context.SetVertexBuffers(0, 1, buffers, offsets, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+		                         SET_VERTEX_BUFFERS_FLAG_RESET);
+		context.SetIndexBuffer(geometry.mesh.indexBuffer, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+		// Record direct DX12 draws in the test. The normal submission path does not consume skin materials yet.
+		for (const size_t index : {size_t{2}, size_t{0}})
+		{
+			const auto binding = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, index);
+			Require(binding.pipeline && binding.binding &&
+			            std::string_view(binding.pipeline->GetDesc().Name) == "Textured Skin Mesh PSO" &&
+			            binding.paletteBase == (index == 0 ? 0u : geometry.paletteCount),
+			        "The white texture must preserve the textured skin pipeline and the item's palette range");
+			DiligentDX12PipelineFactory::SkinDrawConstants constants{};
+			constants.draw.modelViewProjectionMatrix = glm::scale(
+			    glm::translate(glm::mat4(1.0f), {0.0f, -0.5f, 0.5f}), {0.6f, 0.9f, 0.1f});
+			constants.draw.tint = index == 0 ? glm::vec4(1, 0, 0, 1) : glm::vec4(0, 1, 0, 1);
+			constants.paletteBase = binding.paletteBase;
+			void* data = nullptr;
+			context.MapBuffer(shared.skinMeshPipeline.constantBuffer, MAP_WRITE, MAP_FLAG_DISCARD, data);
+			Require(data != nullptr, "Could not map skin draw constants");
+			std::memcpy(data, &constants, sizeof(constants));
+			context.UnmapBuffer(shared.skinMeshPipeline.constantBuffer, MAP_WRITE);
+			context.SetPipelineState(binding.pipeline);
+			context.CommitShaderResources(binding.binding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+			context.DrawIndexed(DrawIndexedAttribs{geometry.mesh.indexCount, VT_UINT32, DRAW_FLAG_VERIFY_ALL});
+		}
+		renderer.EndFrame();
+		const auto image = renderer.ReadRenderTarget(target.id);
+		renderer.Present(0);
+		renderer.SetRenderTarget(original);
+		renderer.DestroyRenderTarget(target.id);
+		size_t redLeft = 0, greenRight = 0;
+		for (size_t y = 0; y < image.height; ++y)
+		{
+			for (size_t x = 0; x < image.width; ++x)
+			{
+				const auto* pixel = image.pixels.data() + (y * image.width + x) * 4;
+				if (x < image.width / 2 && pixel[0] > 200 && pixel[1] == 0) ++redLeft;
+				if (x >= image.width / 2 && pixel[1] > 200 && pixel[0] == 0) ++greenRight;
+			}
+		}
+		Require(redLeft > 20 && greenRight > 20,
+		        "One geometry must render in two positions using distinct palettes in the same frame");
+	}
+
 	void CheckSkinGeometryUploads(DiligentDX12Adapter& renderer,
 	                              const eastl::shared_ptr<DiligentDX12SharedDevice>& shared,
 	                              ResourceLoadQueue& loads, Diligent::ADAPTER_TYPE adapterType)
@@ -352,6 +466,8 @@ namespace
 		auto first = requireReady(renderer, version);
 		Require(requireReady(sameDomain, version) == first && loads.GetPendingCount() == 0,
 		        "Renderers sharing a device must receive the same immutable buffers");
+		CheckSkinPaletteBindings(renderer, *shared,
+		                         static_cast<const DiligentDX12Resources::UploadedSkinGeometry&>(*first));
 
 		eastl::shared_ptr<const IGPUSkinGeometry> previousDomain;
 		for (unsigned creation = 0; creation < 2; ++creation)

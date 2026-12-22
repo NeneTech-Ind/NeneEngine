@@ -139,4 +139,15 @@ namespace NeneEngine
 		return ShaderBinding{pipeline, inserted->second};
 	}
 
+	IPipelineState* DiligentDX12ResourceStore::FindSkinPipeline(
+	    ShaderId shaderId, TextureId textureId, const IPipelineState* selectedPipeline) const
+	{
+		const auto* shader = FindUploaded(m_uploadedShaderPrograms, shaderId.value);
+		const auto* texture = FindTexture(textureId);
+		if (!shader || !texture) return nullptr;
+		const auto variant = GetSamplerVariantIndex(texture->filterMode, texture->addressMode);
+		if (shader->program.pipelineStates[variant].RawPtr() != selectedPipeline) return nullptr;
+		return shader->program.skinPipelineStates[variant];
+	}
+
 } // namespace NeneEngine

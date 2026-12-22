@@ -45,6 +45,8 @@ namespace NeneEngine
 		[[nodiscard]] const DiligentDX12Resources::UploadedTexture* FindTexture(TextureId id) const;
 		// An unknown shader returns nullopt. A known shader without a usable texture returns an empty binding.
 		[[nodiscard]] std::optional<ShaderBinding> GetShaderResourceBinding(ShaderId shaderId, TextureId textureId);
+		[[nodiscard]] Diligent::IPipelineState* FindSkinPipeline(
+		    ShaderId shaderId, TextureId textureId, const Diligent::IPipelineState* selectedPipeline) const;
 
 	  private:
 		struct StoredShaderProgram

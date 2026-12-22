@@ -15,6 +15,13 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
 	};
 
+	struct SkinDrawConstants
+	{
+		DrawConstants draw;
+		uint32_t paletteBase = 0;
+		uint32_t padding[3]{};
+	};
+
 	[[nodiscard]] Diligent::RefCntAutoPtr<Diligent::IBuffer> CreateDynamicBuffer(
 	    Diligent::IRenderDevice& device, const char* name, Diligent::BIND_FLAGS bindFlags, uint64_t size);
 	[[nodiscard]] bool CreateBuiltinPipelines(DiligentDX12SharedDevice& shared);

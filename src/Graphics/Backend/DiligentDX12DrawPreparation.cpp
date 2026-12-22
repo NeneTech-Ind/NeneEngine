@@ -2,7 +2,10 @@
 
 #include "Graphics/Backend/DiligentDX12DrawPreparation.h"
 
+#include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/BufferView.h"
+
 #include "Core/NeneLogger.h"
+#include "Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 
 #include <EASTL/sort.h>
@@ -57,6 +60,13 @@ namespace NeneEngine
 			return draw;
 		}
 
+		ResolveMeshMaterial(shared, item, draw);
+		return draw;
+	}
+
+	void DiligentDX12DrawPreparation::ResolveMeshMaterial(
+	    DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& draw)
+	{
 		draw.pipeline = shared.meshPipeline.pipelineState;
 		draw.shaderResourceBinding = shared.meshPipeline.shaderResourceBinding;
 		const TextureId textureId =
@@ -79,7 +89,42 @@ namespace NeneEngine
 					              item.shaderId.value, item.textureId.value, item.meshId.value);
 			}
 		}
-		return draw;
+	}
+
+	DiligentDX12DrawPreparation::SkinMaterial DiligentDX12DrawPreparation::PrepareSkinMaterial(
+	    DiligentDX12SharedDevice& shared, const RenderItem& item,
+	    const DiligentDX12Resources::UploadedSkinGeometry& geometry, const DiligentDX12FrameSkinPalettes& palettes,
+	    size_t index)
+	{
+		const auto range = palettes.GetRange(index);
+		if (geometry.domain.lock().get() != &shared || range.count != geometry.paletteCount || range.count == 0)
+			return {};
+
+		PreparedDraw ordinary{};
+		ResolveMeshMaterial(shared, item, ordinary);
+		auto* pipeline = ordinary.pipeline == shared.meshPipeline.pipelineState.RawPtr()
+		                     ? shared.skinMeshPipeline.pipelineState.RawPtr()
+		                     : shared.resources.FindSkinPipeline(item.shaderId, ordinary.textureId, ordinary.pipeline);
+		if (!pipeline || !ordinary.shaderResourceBinding) return {};
+
+		SkinMaterial material{};
+		material.pipeline = pipeline;
+		pipeline->CreateShaderResourceBinding(&material.binding, true);
+		if (!material.binding) return {};
+		auto* influences = material.binding->GetVariableByName(Diligent::SHADER_TYPE_VERTEX, "SkinInfluences");
+		auto* matrices = material.binding->GetVariableByName(Diligent::SHADER_TYPE_VERTEX, "SkinPalettes");
+		if (!influences || !matrices) return {};
+		influences->Set(geometry.influenceBuffer->GetDefaultView(Diligent::BUFFER_VIEW_SHADER_RESOURCE));
+		matrices->Set(palettes.GetView());
+		if (ordinary.textureId.IsValid())
+		{
+			auto* textureVariable = material.binding->GetVariableByName(Diligent::SHADER_TYPE_PIXEL, "g_Texture");
+			const auto* texture = shared.resources.FindTexture(ordinary.textureId);
+			if (!textureVariable || !texture) return {};
+			textureVariable->Set(texture->shaderResourceView);
+		}
+		material.paletteBase = range.first;
+		return material;
 	}
 
 	float DiligentDX12DrawPreparation::PrepareSortedDraws(DiligentDX12SharedDevice& shared,

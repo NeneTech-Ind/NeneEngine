@@ -65,10 +65,11 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 		};
 
 		static_assert(std::is_standard_layout_v<SkinVertex> && std::is_trivially_copyable_v<SkinVertex>);
-		static_assert(offsetof(SkinVertex, vertex) == 0 && offsetof(SkinVertex, influences) == 32);
+		static_assert(offsetof(SkinVertex, vertex) == 0 &&
+		              offsetof(SkinVertex, influences) == DiligentDX12Resources::SkinInfluenceRangeOffset);
 		static_assert(offsetof(Vertex, position) == 0 && offsetof(Vertex, normal) == 12 && offsetof(Vertex, uv) == 24);
 		static_assert(offsetof(SkinInfluenceRange, first) == 0 && offsetof(SkinInfluenceRange, count) == 4);
-		static_assert(sizeof(SkinVertex) == 40 && alignof(SkinVertex) == 4);
+		static_assert(sizeof(SkinVertex) == DiligentDX12Resources::SkinVertexStride && alignof(SkinVertex) == 4);
 		static_assert(std::is_standard_layout_v<PackedSkinInfluence> && std::is_trivially_copyable_v<PackedSkinInfluence>);
 		static_assert(offsetof(PackedSkinInfluence, paletteSlot) == 0 && offsetof(PackedSkinInfluence, weight) == 4);
 		static_assert(sizeof(PackedSkinInfluence) == 8 && alignof(PackedSkinInfluence) == 4);
@@ -138,6 +139,7 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 			uploaded->vertexCount = static_cast<uint32_t>(vertices.size());
 			mesh.indexCount = static_cast<uint32_t>(indices.size());
 			uploaded->influenceCount = static_cast<uint32_t>(influences.size());
+			uploaded->paletteCount = static_cast<uint32_t>(model.GetPaletteSize());
 			return uploaded;
 		}
 
@@ -521,13 +523,21 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 			shared.resources.RegisterWhiteTexture(std::move(texture));
 		}
 
-		DiligentDX12Resources::UploadedShaderProgram uploadedShader{};
-		uploadedShader.pipelineStates = prepared->program.pipelineStates;
+		auto uploadedShader = prepared->program;
 		for (auto& pipelineState : uploadedShader.pipelineStates)
 		{
 			if (!pipelineState) return {};
 			if (auto* constantsVariable = pipelineState->GetStaticVariableByName(SHADER_TYPE_VERTEX, "Constants"))
 				constantsVariable->Set(shared.meshPipeline.constantBuffer);
+		}
+		for (auto& pipelineState : uploadedShader.skinPipelineStates)
+		{
+			if (!pipelineState) continue;
+			if (auto* variable = pipelineState->GetStaticVariableByName(SHADER_TYPE_VERTEX, "Constants");
+			    variable && shared.skinMeshPipeline.constantBuffer)
+				variable->Set(shared.skinMeshPipeline.constantBuffer);
+			else
+				pipelineState.Release();
 		}
 
 		const ShaderId shaderId = shared.resources.RegisterShaderProgram(std::move(uploadedShader));
