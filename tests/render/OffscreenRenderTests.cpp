@@ -266,6 +266,13 @@ namespace
 					    texture ? assets.GetTextureState(path, renderer) : assets.GetShaderState(path, renderer);
 					Require(state != ResourceLoadState::Failed, "Resource loading failed: " + path);
 					ready &= state == ResourceLoadState::Ready;
+					if (state == ResourceLoadState::Ready && !PathFromUtf8(path).is_absolute())
+					{
+						const auto absolute = GenericPathToUtf8(ResolveAssetPath(path));
+						const auto absoluteState = texture ? assets.GetTextureState(absolute, renderer)
+						                                   : assets.GetShaderState(absolute, renderer);
+						Require(absoluteState == state, "Relative and absolute paths must share resource state: " + path);
+					}
 				}
 			}
 			if (ready && loads.GetPendingCount() == 0) return;

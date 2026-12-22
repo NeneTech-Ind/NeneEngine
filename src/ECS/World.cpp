@@ -151,7 +151,7 @@ namespace NeneEngine::ECS
 					allBoundsKnown &= geometry.state == ResourceLoadState::Ready && geometry.mesh.localBounds.has_value();
 					if (geometry.mesh.localBounds) bounds = geometry.mesh.localBounds;
 				}
-				if (loading)
+				if (loading || !assets.IsMeshPathStable(path))
 				{
 					++it;
 					continue;

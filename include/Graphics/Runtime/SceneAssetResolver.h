@@ -40,6 +40,8 @@ namespace NeneEngine
 		[[nodiscard]] uint64_t GetRetryRevision() const;
 		void InvalidatePaths();
 		[[nodiscard]] uint64_t GetPathRevision() const;
+		void UpdatePathContext();
+		[[nodiscard]] bool IsMeshPathStable(const std::string& path) const;
 
 	  private:
 		MeshGeometryBinding ResolveMesh(const std::string& path, int part, IRenderAdapter& renderer);

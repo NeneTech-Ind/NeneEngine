@@ -40,6 +40,7 @@ namespace NeneEngine
 		void WaitForWindowMessages(uint32_t timeoutMs);
 		void UpdateInputManagers();
 		void UpdateWindowSystems(float deltaTime);
+		void UpdateAssetPathContext();
 		void SyncSceneVisibility();
 		void Render(bool allowVsync = true);
 		void EndFrameInputs();

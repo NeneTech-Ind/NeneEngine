@@ -370,6 +370,25 @@ void TestAsyncVisibilityBounds()
 	Check(originalMesh.IsValid() && hasBounds(replacement, firstPartMin),
 	      "The parent asset must supply the initial mesh and visibility bounds");
 
+	const auto originalModel = resolver.Model(relativePath);
+	const auto initialPathRevision = resolver.GetPathRevision();
+	for (unsigned key = 0; key < 4096; ++key)
+	{
+		std::string alias;
+		for (unsigned bit = 0; bit < 12; ++bit) alias += (key & (1u << bit)) ? ".//" : "./";
+		Check(resolver.Model(alias + relativePath) == originalModel, "Aliases must reuse the resolved model");
+	}
+	const std::string overflowPath = "./" + relativePath;
+	Check(resolver.Model(overflowPath) == originalModel && !resolver.IsMeshPathStable(overflowPath) &&
+	          resolver.GetPathRevision() == initialPathRevision,
+	      "New keys beyond the cache limit must stay uncached without invalidating existing bindings");
+	const Entity overflow = create();
+	world.GetRegistry().patch<MeshRendererComponent>(overflow, [&](auto& mesh) { mesh.meshPath = overflowPath; });
+	sync();
+	Check(resolver.Mesh(overflowPath, 0, firstRenderer).meshId == originalMesh.meshId &&
+	          hasUnknownBounds(overflow),
+	      "An uncached path must keep conservative bounds even when its mesh is ready");
+
 	std::ifstream fixture(originalAsset);
 	std::string contents{std::istreambuf_iterator<char>(fixture), std::istreambuf_iterator<char>()};
 	const auto translation = contents.find("[10, 2, 3]");
@@ -381,6 +400,16 @@ void TestAsyncVisibilityBounds()
 	Check(output.good(), "Could not write the higher-priority fixture");
 
 	auto editorResolver = resolver;
+	SceneAssetResolver independent(&queue);
+	Check(editorResolver.Model(relativePath) == originalModel &&
+	          independent.Model(relativePath) != originalModel &&
+	          !resolver.IsMeshPathStable(overflowPath),
+	      "Copies retain the same positive entry while independent resolvers select the new file");
+	sync();
+	Check(hasBounds(replacement, firstPartMin) && hasUnknownBounds(overflow) &&
+	          resolver.Model(overflowPath) == resolver.Model(GenericPathToUtf8(preferredAsset)),
+	      "A changed source beyond the limit must resolve without stale bounds or eviction");
+	world.DestroyEntity(overflow);
 	const auto pathRevision = resolver.GetPathRevision();
 	const auto retryRevision = resolver.GetRetryRevision();
 	editorResolver.RetryFailed();
@@ -403,4 +432,48 @@ void TestAsyncVisibilityBounds()
 	Check(queue.GetPendingCount() == 0 && firstRenderer.uploadAttempts == firstUploads &&
 	          secondRenderer.uploadAttempts == secondUploads && hasBounds(replacement, {41.0f, 3.0f, 4.0f}),
 	      "Refreshing the same source must reuse ready meshes and restore their bounds");
+
+	fs::current_path(root);
+	editorResolver.UpdatePathContext();
+	sync();
+	Check(resolver.Mesh(relativePath, 0, firstRenderer).meshId == originalMesh.meshId &&
+	          hasBounds(replacement, firstPartMin),
+	      "A working-directory change must update the chosen mesh and its bounds in the same synchronization");
+	fs::current_path(nearer);
+	resolver.UpdatePathContext();
+	sync();
+	Check(hasBounds(replacement, {41.0f, 3.0f, 4.0f}), "Returning to the nearer root must restore its bounds");
+	fs::remove(preferredAsset);
+	editorResolver.RetryFailed();
+	sync();
+	Check(resolver.Mesh(relativePath, 0, firstRenderer).meshId == originalMesh.meshId &&
+	          hasBounds(replacement, firstPartMin),
+	      "Refresh after deleting the preferred file must restore the original mesh and bounds");
+
+	const auto latePath = root.filename().string() + "/late.gltf";
+	fs::create_directory((nearer / latePath).parent_path());
+	const auto missingModel = resolver.Model(latePath);
+	FinishLoads(queue);
+	Check(missingModel->state == ResourceLoadState::Failed && !resolver.IsMeshPathStable(latePath),
+	      "A missing model must not create a positive path entry");
+	fs::copy_file(originalAsset, nearer / latePath);
+	Check(!resolver.IsMeshPathStable(latePath) && resolver.Model(latePath) == missingModel &&
+	          resolver.IsMeshPathStable(latePath),
+	      "The path search must see a file that appears after a miss even before retrying its failed import");
+	resolver.RetryFailed();
+	const auto nearModel = resolver.Model(latePath);
+	Check(nearModel != missingModel && nearModel->state == ResourceLoadState::Loading &&
+	          nearModel == resolver.Model(GenericPathToUtf8(nearer / latePath)) && queue.GetPendingCount() == 1,
+	      "Retry must enqueue one job for the newly available file");
+	fs::create_directory((root / latePath).parent_path());
+	fs::copy_file(originalAsset, root / latePath);
+	fs::current_path(root);
+	editorResolver.UpdatePathContext();
+	const auto farModel = resolver.Model(latePath);
+	Check(farModel != nearModel && queue.GetPendingCount() == 2,
+	      "Invalidating during loading must enqueue the new source without canceling the old job");
+	FinishLoads(queue);
+	Check(nearModel->state == ResourceLoadState::Ready && farModel->state == ResourceLoadState::Ready &&
+	          resolver.Model(latePath) == farModel && queue.GetPendingCount() == 0,
+	      "A stale completion must not replace the model selected after invalidation");
 }
