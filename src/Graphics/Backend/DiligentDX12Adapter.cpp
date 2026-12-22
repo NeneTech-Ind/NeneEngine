@@ -151,6 +151,18 @@ namespace NeneEngine
 		return DiligentDX12ResourceUploader::PrepareMesh(*m_shared, meshData);
 	}
 
+	bool DiligentDX12Adapter::SupportsSkinGeometry() const
+	{
+		return m_shared && m_shared->device && m_shared->immediateContext;
+	}
+
+	SkinGeometryBinding DiligentDX12Adapter::ResolveSkinGeometry(
+	    const eastl::shared_ptr<const PackedSkinnedGeometry>& model, ResourceLoadQueue& loads)
+	{
+		if (!SupportsSkinGeometry() || !model) return {};
+		return DiligentDX12ResourceUploader::ResolveSkinGeometry(m_shared, model, loads);
+	}
+
 	GPUMesh DiligentDX12Adapter::UploadMesh(const IMeshUploadData& data)
 	{
 		return DiligentDX12ResourceUploader::UploadMesh(*m_shared, data);
@@ -255,7 +267,8 @@ namespace NeneEngine
 		m_debugLines.clear();
 		m_drawPreparation.ClearSortedDraws();
 		m_submissionStats = {};
-		if (!m_shared->immediateContext) return;
+		if (!m_shared || !m_shared->immediateContext) return;
+		m_shared->resources.PruneSkinGeometry();
 
 		m_frameActive =
 		    m_renderTargets.BindAndClear(*m_shared->immediateContext, m_swapChain, m_clearColor, *this);

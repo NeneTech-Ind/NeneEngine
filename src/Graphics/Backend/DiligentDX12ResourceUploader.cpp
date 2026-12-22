@@ -2,6 +2,8 @@
 
 #include "DiligentDX12ResourceUploader.h"
 
+#include "Graphics/Runtime/MeshSkinning.h"
+
 #include "DiligentDX12PipelineFactory.h"
 #include "DiligentDX12TextureViews.h"
 
@@ -13,8 +15,11 @@
 #include "Core/Profiler.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 
+#include <cstddef>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace NeneEngine::DiligentDX12ResourceUploader
@@ -28,7 +33,8 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 		RefCntAutoPtr<IBuffer> CreateBufferWithData(IRenderDevice& device, const char* name,
 		                                            Diligent::BIND_FLAGS bindFlags, const void* data,
 		                                            uint64_t sizeBytes, IDeviceContext* context = nullptr,
-		                                            Uint64 contextMask = BufferDesc{}.ImmediateContextMask)
+		                                            Uint64 contextMask = BufferDesc{}.ImmediateContextMask,
+		                                            uint32_t structuredStride = 0)
 		{
 			BufferDesc bufferDesc{};
 			bufferDesc.Name = name;
@@ -36,6 +42,11 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 			bufferDesc.Usage = USAGE_IMMUTABLE;
 			bufferDesc.Size = sizeBytes;
 			bufferDesc.ImmediateContextMask = contextMask;
+			if (structuredStride != 0)
+			{
+				bufferDesc.Mode = BUFFER_MODE_STRUCTURED;
+				bufferDesc.ElementByteStride = structuredStride;
+			}
 
 			BufferData bufferData{};
 			bufferData.pData = data;
@@ -45,6 +56,89 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 			RefCntAutoPtr<IBuffer> buffer;
 			device.CreateBuffer(bufferDesc, &bufferData, &buffer);
 			return buffer;
+		}
+
+		struct SkinVertex
+		{
+			Vertex vertex;
+			SkinInfluenceRange influences;
+		};
+
+		static_assert(std::is_standard_layout_v<SkinVertex> && std::is_trivially_copyable_v<SkinVertex>);
+		static_assert(offsetof(SkinVertex, vertex) == 0 && offsetof(SkinVertex, influences) == 32);
+		static_assert(offsetof(Vertex, position) == 0 && offsetof(Vertex, normal) == 12 && offsetof(Vertex, uv) == 24);
+		static_assert(offsetof(SkinInfluenceRange, first) == 0 && offsetof(SkinInfluenceRange, count) == 4);
+		static_assert(sizeof(SkinVertex) == 40 && alignof(SkinVertex) == 4);
+		static_assert(std::is_standard_layout_v<PackedSkinInfluence> && std::is_trivially_copyable_v<PackedSkinInfluence>);
+		static_assert(offsetof(PackedSkinInfluence, paletteSlot) == 0 && offsetof(PackedSkinInfluence, weight) == 4);
+		static_assert(sizeof(PackedSkinInfluence) == 8 && alignof(PackedSkinInfluence) == 4);
+
+		eastl::vector<SkinVertex> PackSkinVertices(const PackedSkinnedGeometry& model)
+		{
+			const auto& vertices = model.GetGeometry().vertices;
+			const auto& indices = model.GetGeometry().indices;
+			const auto& ranges = model.GetInfluenceRanges();
+			const auto& influences = model.GetInfluences();
+			constexpr uint32_t maxViewBytes = (std::numeric_limits<uint32_t>::max)();
+			constexpr uint32_t maxStructuredElements = 1u << 27;
+			if (vertices.empty() || indices.empty() || ranges.size() != vertices.size() ||
+			    vertices.size() > maxViewBytes / sizeof(SkinVertex) || indices.size() > maxViewBytes / sizeof(uint32_t) ||
+			    influences.size() > maxStructuredElements)
+				throw std::runtime_error("Skin geometry exceeds DX12 buffer limits");
+
+			eastl::vector<SkinVertex> packed;
+			packed.reserve(vertices.size());
+			for (size_t index = 0; index < vertices.size(); ++index)
+				packed.push_back({vertices[index], ranges[index]});
+			return packed;
+		}
+
+		eastl::shared_ptr<const DiligentDX12Resources::UploadedSkinGeometry> CreateSkinBuffers(
+		    const eastl::shared_ptr<DiligentDX12SharedDevice>& shared, const PackedSkinnedGeometry& model,
+		    const eastl::vector<SkinVertex>& vertices, bool transfer)
+		{
+			auto uploaded = eastl::make_shared<DiligentDX12Resources::UploadedSkinGeometry>();
+			const auto& indices = model.GetGeometry().indices;
+			const auto& influences = model.GetInfluences();
+			const PackedSkinInfluence emptyInfluence{};
+			const auto record = [&]
+			{
+				auto* context = transfer ? shared->transferContext.RawPtr() : nullptr;
+				const Uint64 mask = transfer ? DiligentDX12SharedDevice::GraphicsAndTransferContextMask
+				                             : BufferDesc{}.ImmediateContextMask;
+				auto& mesh = uploaded->mesh;
+				mesh.vertexBuffer = CreateBufferWithData(*shared->device, "Skin Vertex Buffer", BIND_VERTEX_BUFFER,
+				                                         vertices.data(), vertices.size() * sizeof(SkinVertex), context, mask);
+				if (!mesh.vertexBuffer) return;
+				mesh.indexBuffer = CreateBufferWithData(*shared->device, "Skin Index Buffer", BIND_INDEX_BUFFER,
+				                                        indices.data(), indices.size() * sizeof(uint32_t), context, mask);
+				if (!mesh.indexBuffer) return;
+				uploaded->influenceBuffer = CreateBufferWithData(
+				    *shared->device, "Skin Influence Buffer", BIND_SHADER_RESOURCE,
+				    influences.empty() ? &emptyInfluence : influences.data(),
+				    (influences.empty() ? 1 : influences.size()) * sizeof(PackedSkinInfluence), context, mask,
+				    sizeof(PackedSkinInfluence));
+			};
+			if (transfer)
+				shared->RunOnTransferQueue(record);
+			else
+				record();
+
+			auto& mesh = uploaded->mesh;
+			if (!mesh.vertexBuffer || !mesh.indexBuffer || !uploaded->influenceBuffer ||
+			    !uploaded->influenceBuffer->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE))
+				throw std::runtime_error("Could not create all skin geometry buffers");
+			if (transfer)
+			{
+				mesh.vertexBuffer->SetState(RESOURCE_STATE_COMMON);
+				mesh.indexBuffer->SetState(RESOURCE_STATE_COMMON);
+				uploaded->influenceBuffer->SetState(RESOURCE_STATE_COMMON);
+			}
+			uploaded->domain = shared;
+			uploaded->vertexCount = static_cast<uint32_t>(vertices.size());
+			mesh.indexCount = static_cast<uint32_t>(indices.size());
+			uploaded->influenceCount = static_cast<uint32_t>(influences.size());
+			return uploaded;
 		}
 
 		class DiligentMeshUploadData final : public IMeshUploadData
@@ -71,7 +165,7 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 		};
 
 		GPUBufferId CreateImmutableBuffer(DiligentDX12SharedDevice& shared, const char* name,
-		                                  BIND_FLAGS bindFlags, const void* data, uint64_t sizeBytes)
+		                                  Diligent::BIND_FLAGS bindFlags, const void* data, uint64_t sizeBytes)
 		{
 			return shared.resources.RegisterBuffer(
 			    CreateBufferWithData(*shared.device, name, bindFlags, data, sizeBytes));
@@ -192,6 +286,55 @@ namespace NeneEngine::DiligentDX12ResourceUploader
 		const GPUBufferId vertexBufferId = shared.resources.RegisterBuffer(prepared->vertexBuffer);
 		const GPUBufferId indexBufferId = shared.resources.RegisterBuffer(prepared->indexBuffer);
 		return shared.resources.RegisterMesh(vertexBufferId, indexBufferId, prepared->vertexCount, prepared->indexCount);
+	}
+
+	SkinGeometryBinding ResolveSkinGeometry(const eastl::shared_ptr<DiligentDX12SharedDevice>& shared,
+	                                        const eastl::shared_ptr<const PackedSkinnedGeometry>& model,
+	                                        ResourceLoadQueue& loads)
+	{
+		if (const auto cached = shared->resources.FindSkinGeometry(model.get())) return cached->binding;
+		const auto entry = shared->resources.AddSkinGeometry(model);
+		const eastl::weak_ptr<DiligentDX12ResourceStore::SkinGeometryEntry> pending(entry);
+		const eastl::weak_ptr<DiligentDX12SharedDevice> domain(shared);
+		const eastl::weak_ptr<const PackedSkinnedGeometry> version(model);
+		const auto fail = [pending](const std::string& error)
+		{
+			if (const auto target = pending.lock())
+			{
+				target->binding = {};
+				NENE_LOG_ERROR("Skin geometry loading failed: {}", error);
+			}
+		};
+		if (!loads.Request(
+		        "Skin geometry",
+		        [pending, domain, version]() -> ResourceLoadQueue::Completion
+		        {
+			        const auto device = domain.lock();
+			        const auto geometry = version.lock();
+			        if (!device || !geometry) return {};
+			        auto vertices = PackSkinVertices(*geometry);
+			        if (device->UsesTransferQueue())
+			        {
+				        const auto uploaded = CreateSkinBuffers(device, *geometry, vertices, true);
+				        return [pending, version, uploaded]()
+				        {
+					        if (const auto target = pending.lock(); target && !version.expired())
+						        target->binding = {uploaded, ResourceLoadState::Ready};
+				        };
+			        }
+			        return [pending, domain, version, vertices = std::move(vertices)]()
+			        {
+				        const auto target = pending.lock();
+				        const auto device = domain.lock();
+				        const auto geometry = version.lock();
+				        if (!target || !device || !geometry) return;
+				        const auto uploaded = CreateSkinBuffers(device, *geometry, vertices, false);
+				        target->binding = {uploaded, ResourceLoadState::Ready};
+			        };
+		        },
+		        fail))
+			fail("Resource loader is stopping");
+		return entry->binding;
 	}
 
 	eastl::shared_ptr<ITextureUploadData> PrepareTexture2D(DiligentDX12SharedDevice& shared, const TextureResource& texture)

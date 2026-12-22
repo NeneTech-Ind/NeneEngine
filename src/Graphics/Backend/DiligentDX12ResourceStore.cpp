@@ -22,6 +22,36 @@ namespace NeneEngine
 		}
 	} // namespace
 
+	eastl::shared_ptr<DiligentDX12ResourceStore::SkinGeometryEntry>
+	DiligentDX12ResourceStore::FindSkinGeometry(const PackedSkinnedGeometry* model)
+	{
+		const auto entry = m_skinGeometry.find(model);
+		if (entry == m_skinGeometry.end()) return {};
+		if (!entry->second->model.expired()) return entry->second;
+		m_skinGeometry.erase(entry);
+		return {};
+	}
+
+	eastl::shared_ptr<DiligentDX12ResourceStore::SkinGeometryEntry> DiligentDX12ResourceStore::AddSkinGeometry(
+	    const eastl::shared_ptr<const PackedSkinnedGeometry>& model)
+	{
+		auto entry = eastl::make_shared<SkinGeometryEntry>();
+		entry->model = model;
+		m_skinGeometry.emplace(model.get(), entry);
+		return entry;
+	}
+
+	void DiligentDX12ResourceStore::PruneSkinGeometry()
+	{
+		for (auto entry = m_skinGeometry.begin(); entry != m_skinGeometry.end();)
+		{
+			if (entry->second->model.expired())
+				entry = m_skinGeometry.erase(entry);
+			else
+				++entry;
+		}
+	}
+
 	GPUBufferId DiligentDX12ResourceStore::RegisterBuffer(RefCntAutoPtr<IBuffer> buffer)
 	{
 		if (!buffer) return {};

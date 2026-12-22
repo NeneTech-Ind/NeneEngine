@@ -1,3 +1,5 @@
+#include "Graphics/Loaders/SkinnedModelLoader.h"
+
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
@@ -282,6 +284,114 @@ namespace
 		}
 	}
 
+	void CheckSkinGeometryUploads(DiligentDX12Adapter& renderer,
+	                              const eastl::shared_ptr<DiligentDX12SharedDevice>& shared,
+	                              ResourceLoadQueue& loads, Diligent::ADAPTER_TYPE adapterType)
+	{
+		auto& resources = ResourceManager::GetInstance();
+		const auto path = GenericPathToUtf8(ResolveAssetPath("assets/models/chibi_princess/chibi_princess.glb"));
+		const auto loadModelVersion = [&]
+		{
+			const auto model = resources.Load<ImportedSkinnedModel>(path);
+			Require(model && model->GetData().GetPackedGeometry(), "Expected an imported skin geometry version");
+			return eastl::shared_ptr<const PackedSkinnedGeometry>(model, &*model->GetData().GetPackedGeometry());
+		};
+		const auto finishUploads = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+			while (loads.GetPendingCount() != 0)
+			{
+				Require(std::chrono::steady_clock::now() < deadline, "Timed out uploading skin geometry");
+				loads.Pump();
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+		};
+		const auto requireReady = [&](DiligentDX12Adapter& adapter,
+		                              const eastl::shared_ptr<const PackedSkinnedGeometry>& version)
+		{
+			const auto binding = adapter.ResolveSkinGeometry(version, loads);
+			Require(binding.state == ResourceLoadState::Ready && binding.geometry, "Expected a ready skin geometry handle");
+			const auto* uploaded = dynamic_cast<const DiligentDX12Resources::UploadedSkinGeometry*>(binding.geometry.get());
+			Require(uploaded != nullptr, "Expected DX12 skin geometry");
+			const auto domain = uploaded->domain.lock();
+			Require(domain && domain->device.RawPtr() == adapter.GetDevice(),
+			        "Skin geometry handle must belong to the requesting DX12 device");
+			Require(uploaded->vertexCount == version->GetGeometry().vertices.size() &&
+			            uploaded->mesh.indexCount == version->GetGeometry().indices.size() &&
+			            uploaded->influenceCount == version->GetInfluences().size(),
+			        "Skin geometry buffers must preserve the vertex, index and influence counts");
+			const auto& vb = uploaded->mesh.vertexBuffer->GetDesc();
+			const auto& ib = uploaded->mesh.indexBuffer->GetDesc();
+			const auto& weights = uploaded->influenceBuffer->GetDesc();
+			Require(vb.Usage == Diligent::USAGE_IMMUTABLE && vb.BindFlags == Diligent::BIND_VERTEX_BUFFER &&
+			            vb.Size == 40ull * uploaded->vertexCount && ib.Usage == Diligent::USAGE_IMMUTABLE &&
+			            ib.BindFlags == Diligent::BIND_INDEX_BUFFER && ib.Size == 4ull * uploaded->mesh.indexCount,
+			        "Expected immutable VB/IB with the skin vertex and index strides");
+			Require(weights.Usage == Diligent::USAGE_IMMUTABLE && weights.BindFlags == Diligent::BIND_SHADER_RESOURCE &&
+			            weights.Mode == Diligent::BUFFER_MODE_STRUCTURED && weights.ElementByteStride == 8 &&
+			            weights.Size == 8ull * uploaded->influenceCount &&
+			            uploaded->influenceBuffer->GetDefaultView(Diligent::BUFFER_VIEW_SHADER_RESOURCE),
+			        "Expected immutable structured influences and an SRV");
+			return binding.geometry;
+		};
+
+		Require(renderer.SupportsSkinGeometry() && renderer.ResolveSkinGeometry({}, loads).state == ResourceLoadState::Failed,
+		        "DX12 should support skin geometry and reject a missing model safely");
+		auto version = loadModelVersion();
+		DiligentDX12Adapter sameDomain(shared);
+		Require(sameDomain.InitOffscreen(16, 16, adapterType), "Expected a second renderer in the same DX12 domain");
+		for (unsigned instance = 0; instance < 20; ++instance)
+		{
+			auto& adapter = instance % 2 == 0 ? renderer : sameDomain;
+			const auto binding = adapter.ResolveSkinGeometry(version, loads);
+			Require(binding.state == ResourceLoadState::Loading && !binding.geometry,
+			        "Pending requests must not expose a partial skin geometry handle");
+		}
+		Require(loads.GetPendingCount() == 1, "Twenty requests in one DX12 domain must queue only one upload");
+		finishUploads();
+		auto first = requireReady(renderer, version);
+		Require(requireReady(sameDomain, version) == first && loads.GetPendingCount() == 0,
+		        "Renderers sharing a device must receive the same immutable buffers");
+
+		eastl::shared_ptr<const IGPUSkinGeometry> previousDomain;
+		for (unsigned creation = 0; creation < 2; ++creation)
+		{
+			const auto device = eastl::make_shared<DiligentDX12SharedDevice>();
+			DiligentDX12Adapter separate(device);
+			Require(separate.InitOffscreen(16, 16, adapterType), "Expected an independent DX12 device");
+			separate.SetTransferQueueEnabled(false);
+			const auto pending = separate.ResolveSkinGeometry(version, loads);
+			Require(pending.state == ResourceLoadState::Loading && !pending.geometry && loads.GetPendingCount() == 1,
+			        "Each new DX12 device must queue its own upload");
+			finishUploads();
+			const auto independent = requireReady(separate, version);
+			Require(independent != first && independent != previousDomain, "A new device must not reuse stale GPU buffers");
+			previousDomain = independent;
+		}
+		const auto* expiredDomain =
+		    dynamic_cast<const DiligentDX12Resources::UploadedSkinGeometry*>(previousDomain.get());
+		Require(expiredDomain && expiredDomain->domain.expired(), "A retained handle must not own the old resource domain");
+		previousDomain.reset();
+
+		resources.Invalidate<ImportedSkinnedModel>(path);
+		auto replacement = loadModelVersion();
+		Require(replacement != version, "Reloading the same path must produce a new model version");
+		version = std::move(replacement);
+		const eastl::weak_ptr<const IGPUSkinGeometry> oldHandle(first);
+		renderer.BeginFrame();
+		renderer.EndFrame();
+		renderer.Present(0);
+		Require(!oldHandle.expired(), "An outstanding handle must retain its buffers after cache eviction");
+		first.reset();
+		Require(oldHandle.expired(), "The cache must not keep an evicted handle alive");
+		Require(renderer.ResolveSkinGeometry(version, loads).state == ResourceLoadState::Loading &&
+		            loads.GetPendingCount() == 1,
+		        "The new model version at the same path must request a new upload");
+		finishUploads();
+		(void)requireReady(renderer, version);
+		resources.Invalidate<ImportedSkinnedModel>(path);
+	}
+
 	void CheckUnicodeTexture(const fs::path& output, SceneAssetResolver& assets, DiligentDX12Adapter& renderer,
 	                         ResourceLoadQueue& loads)
 	{
@@ -360,6 +470,8 @@ namespace
 		ResourceLoadQueue loads(jobs);
 		SceneAssetResolver assets(&loads);
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
+		CheckSkinGeometryUploads(renderer, shared, loads,
+		                         options.hardware ? Diligent::ADAPTER_TYPE_UNKNOWN : Diligent::ADAPTER_TYPE_SOFTWARE);
 		CheckUnicodeTexture(options.output, assets, renderer, loads);
 		ECS::World world;
 		SceneSerializer::Deserialize(sceneJson, world, false);

@@ -144,6 +144,10 @@ void TestAsyncMeshGeometry()
 	jobs.Initialize(1);
 	ResourceLoadQueue queue(jobs);
 	SceneAssetResolver resolver(&queue);
+	const auto skin = renderer.ResolveSkinGeometry({}, queue);
+	Check(!renderer.SupportsSkinGeometry() && skin.state == ResourceLoadState::Failed && !skin.geometry &&
+	          queue.GetPendingCount() == 0,
+	      "An adapter without skin support must reject the request without queueing work");
 
 	const auto model = resolver.Model(relativePath);
 	Check(model == resolver.Model(path), "Relative and absolute paths must share one model entry");

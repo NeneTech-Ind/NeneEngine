@@ -12,6 +12,11 @@
 
 #include <array>
 
+namespace NeneEngine
+{
+	struct DiligentDX12SharedDevice;
+}
+
 namespace NeneEngine::DiligentDX12Resources
 {
 
@@ -20,6 +25,15 @@ namespace NeneEngine::DiligentDX12Resources
 		Diligent::RefCntAutoPtr<Diligent::IBuffer> vertexBuffer;
 		Diligent::RefCntAutoPtr<Diligent::IBuffer> indexBuffer;
 		uint32_t indexCount = 0;
+	};
+
+	struct UploadedSkinGeometry final : IGPUSkinGeometry
+	{
+		eastl::weak_ptr<const DiligentDX12SharedDevice> domain;
+		UploadedMesh mesh;
+		Diligent::RefCntAutoPtr<Diligent::IBuffer> influenceBuffer;
+		uint32_t vertexCount = 0;
+		uint32_t influenceCount = 0;
 	};
 
 	struct UploadedTexture

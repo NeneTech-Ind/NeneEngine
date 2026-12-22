@@ -8,6 +8,9 @@ namespace NeneEngine
 {
 
 	struct DiligentDX12SharedDevice;
+	struct SkinGeometryBinding;
+	class PackedSkinnedGeometry;
+	class ResourceLoadQueue;
 
 	namespace DiligentDX12ResourceUploader
 	{
@@ -20,6 +23,9 @@ namespace NeneEngine
 		[[nodiscard]] eastl::shared_ptr<IMeshUploadData> PrepareMesh(DiligentDX12SharedDevice& shared,
 		                                                           const MeshData& meshData);
 		[[nodiscard]] GPUMesh UploadMesh(DiligentDX12SharedDevice& shared, const IMeshUploadData& data);
+		[[nodiscard]] SkinGeometryBinding ResolveSkinGeometry(
+		    const eastl::shared_ptr<DiligentDX12SharedDevice>& shared,
+		    const eastl::shared_ptr<const PackedSkinnedGeometry>& model, ResourceLoadQueue& loads);
 
 		[[nodiscard]] eastl::shared_ptr<ITextureUploadData> PrepareTexture2D(DiligentDX12SharedDevice& shared,
 		                                                                    const TextureResource& texture);

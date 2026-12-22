@@ -94,6 +94,12 @@ namespace NeneEngine
 		eastl::vector<uint32_t> indices;
 	};
 
+	class IGPUSkinGeometry
+	{
+	  public:
+		virtual ~IGPUSkinGeometry() = default;
+	};
+
 	struct GPUMesh
 	{
 		MeshId meshId{};
