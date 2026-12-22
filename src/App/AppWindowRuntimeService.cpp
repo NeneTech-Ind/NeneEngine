@@ -253,6 +253,11 @@ namespace NeneEngine
 		for (auto& system : m_appSystems) system->Update(*m_world, deltaTime);
 	}
 
+	void AppWindowRuntimeService::UpdateAssetPathContext()
+	{
+		if (m_assets) m_assets->UpdatePathContext();
+	}
+
 	void AppWindowRuntimeService::SyncSceneVisibility()
 	{
 		if (m_world == nullptr) return;

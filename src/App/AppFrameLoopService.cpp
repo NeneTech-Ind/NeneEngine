@@ -49,6 +49,7 @@ namespace NeneEngine
 			try
 			{
 				NENE_PROFILE_SCOPE("Live Resize Redraw");
+				windowRuntimeService.UpdateAssetPathContext();
 				editorLayer.DrawFrame(false);
 				SyncPhase(windowRuntimeService);
 				windowRuntimeService.Render(false);
@@ -66,6 +67,7 @@ namespace NeneEngine
 			windowRuntimeService.PumpWindowMessages(handleSizeMove);
 			if (resizeError) std::rethrow_exception(resizeError);
 			if (!running.load() || windowRuntimeService.IsMainWindowClosed()) break;
+			windowRuntimeService.UpdateAssetPathContext();
 			resourceLoads.Pump();
 
 			if (windowRuntimeService.AreAllWindowsMinimized())
