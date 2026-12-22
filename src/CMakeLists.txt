@@ -350,6 +350,7 @@ add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/GeometryBounds.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/MeshSkinning.cpp"
 )
 target_include_directories(NeneAnimationTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
 target_compile_definitions(NeneAnimationTests PRIVATE
@@ -414,6 +415,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/MeshSkinning.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )

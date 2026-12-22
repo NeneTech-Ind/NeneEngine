@@ -16,14 +16,18 @@
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Runtime/ClipPlayer.h"
+#include "Graphics/Runtime/MeshSkinning.h"
 #include "Input/InputActions.h"
 #include "Input/InputDevice.h"
 #include "Input/InputManager.h"
 #include "Scene/SceneSerializer.h"
 
 #include <EASTL/shared_ptr.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <ozz/animation/offline/animation_builder.h>
 #include <ozz/animation/offline/raw_animation.h>
+#include <ozz/animation/offline/raw_skeleton.h>
+#include <ozz/animation/offline/skeleton_builder.h>
 
 #include <algorithm>
 #include <array>
@@ -46,6 +50,135 @@ namespace
 
 		std::cerr << message << '\n';
 		std::exit(EXIT_FAILURE);
+	}
+
+	void CheckPackedSkinnedGeometry()
+	{
+		using namespace NeneEngine;
+		SkinnedMeshPart weighted;
+		weighted.geometry.data.vertices = {
+		    {{1.0f, 0.0f, 0.0f}}, {{0.0f, 1.0f, 0.0f}}, {{0.0f, 0.0f, 1.0f}}};
+		weighted.geometry.data.indices = {0, 1, 2};
+		weighted.influenceOffsets = {0, 5, 5, 6};
+		weighted.influences = {{0, 1.0f}, {1, 2.0f}, {2, 3.0f}, {3, 4.0f}, {4, 5.0f}, {0, 2.0f}};
+
+		MeshSkinBinding first{0, {{0}, {1}, {2}, {3}, {4}}};
+		MeshSkinBinding second = first;
+		second.meshIndex = 1;
+		second.joints[0].inverseBindMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, -1.0f, 0.0f));
+
+		auto secondPart = weighted;
+		secondPart.meshIndex = 1;
+		SkinnedMeshPart rigid;
+		rigid.meshIndex = 2;
+		rigid.geometry = weighted.geometry;
+		const glm::mat4 parent = glm::translate(glm::mat4(1.0f), glm::vec3(-3.0f, 2.0f, 0.0f));
+		const glm::mat4 child = glm::rotate(glm::mat4(1.0f), 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
+		const eastl::vector<SkinnedModelNode> nodes = {{"parent", -1, parent, {2}}, {"child", 0, child, {2}}};
+
+		const auto makeModel = [&](SkinnedMeshPart part, eastl::vector<MeshSkinBinding> bindings,
+		                           eastl::vector<SkinnedModelNode> modelNodes)
+		{
+			ozz::animation::offline::RawSkeleton raw;
+			raw.roots.resize(5);
+			for (size_t i = 0; i < raw.roots.size(); ++i) raw.roots[i].name = std::to_string(i).c_str();
+			auto skeleton = ozz::animation::offline::SkeletonBuilder{}(raw);
+			Expect(static_cast<bool>(skeleton), "Expected a synthetic skeleton");
+			return ImportedSkinnedModel(ImportedSkeleton(std::move(*skeleton), std::move(bindings)),
+			                            {std::move(part), secondPart, rigid}, std::move(modelNodes));
+		};
+
+		const auto model = makeModel(weighted, {first, second}, nodes);
+		const auto& packed = model.GetPackedGeometry();
+		Expect(packed.has_value(), "Expected an immutable description for a valid synthetic model");
+		const auto& geometry = packed->GetGeometry();
+		const auto& ranges = packed->GetInfluenceRanges();
+		const auto& influences = packed->GetInfluences();
+		Expect(geometry.vertices.size() == 12 && ranges.size() == 12 && influences.size() == 12 &&
+		           ranges[0].count == 5 && ranges[1].count == 0 && ranges[3].count == 5 &&
+		           ranges[6].count == 0 && ranges[9].count == 0,
+		       "Expected all influences, untouched vertices and both references to the rigid mesh");
+		Expect(influences[ranges[0].first].paletteSlot != influences[ranges[3].first].paletteSlot,
+		       "The same joint in two bindings must have independent palette slots");
+
+		const auto compare = [&](const std::array<ozz::math::Float4x4, 5>& pose)
+		{
+			MeshData reference;
+			eastl::vector<glm::mat4> palette;
+			const ozz::span<const ozz::math::Float4x4> matrices{pose.data(), pose.size()};
+			Expect(DeformSkinnedModel(model, matrices, reference) && packed->BuildPalette(matrices, palette),
+			       "CPU deformation and packed palette build must succeed");
+			Expect(reference.indices == geometry.indices && reference.vertices.size() == geometry.vertices.size(),
+			       "Packed geometry must match the ordering and indices of the CPU mesh");
+			for (size_t i = 0; i < geometry.vertices.size(); ++i)
+			{
+				const auto& vertex = geometry.vertices[i];
+				glm::vec3 position = vertex.position;
+				if (ranges[i].count != 0)
+				{
+					position = glm::vec3(0.0f);
+					for (uint32_t j = 0; j < ranges[i].count; ++j)
+					{
+						const auto& influence = influences[ranges[i].first + j];
+						position += influence.weight *
+						            glm::vec3(palette[influence.paletteSlot] * glm::vec4(vertex.position, 1.0f));
+					}
+				}
+				Expect(glm::length(position - reference.vertices[i].position) < 1e-5f &&
+				           vertex.uv == reference.vertices[i].uv,
+				       "Packed geometry must reproduce CPU positions and preserve UVs");
+			}
+			const auto previous = palette;
+			Expect(!packed->BuildPalette({}, palette) && palette == previous,
+			       "An invalid pose must leave the previous palette intact");
+		};
+
+		std::array<ozz::math::Float4x4, 5> pose;
+		pose.fill(ozz::math::Float4x4::identity());
+		compare(pose);
+		for (size_t i = 0; i < pose.size(); ++i)
+		{
+			const auto angle = static_cast<float>(i + 1) * 0.3f;
+			const glm::mat4 transform = glm::rotate(
+			    glm::translate(glm::mat4(1.0f), glm::vec3(angle, -angle, 2.0f)), angle, glm::vec3(0.0f, 0.0f, 1.0f));
+			for (glm::length_t col = 0; col < 4; ++col)
+				pose[i].cols[col] = ozz::math::simd_float4::LoadPtrU(&transform[col].x);
+		}
+		compare(pose);
+
+		const auto reject = [&](SkinnedMeshPart part)
+		{
+			Expect(!makeModel(std::move(part), {first, second}, nodes).GetPackedGeometry(),
+			       "Malformed skin data must keep the model on the CPU path");
+		};
+		auto invalid = weighted;
+		invalid.influenceOffsets[2] = 4;
+		reject(invalid);
+		invalid = weighted;
+		invalid.geometry.data.indices[0] = 3;
+		reject(invalid);
+		invalid = weighted;
+		invalid.influences[0].jointIndex = 5;
+		reject(invalid);
+		invalid = weighted;
+		invalid.influences[0].weight = (std::numeric_limits<float>::infinity)();
+		reject(invalid);
+		invalid.influences[0].weight = -1.0f;
+		reject(invalid);
+		invalid.influences[0].weight = (std::numeric_limits<float>::max)();
+		invalid.influences[1].weight = invalid.influences[0].weight;
+		reject(invalid);
+		invalid = weighted;
+		invalid.influences.back().weight = 0.0f;
+		reject(invalid);
+		auto invalidNodes = nodes;
+		invalidNodes[0].parentIndex = 0;
+		Expect(!makeModel(weighted, {first, second}, invalidNodes).GetPackedGeometry(),
+		       "A forward or cyclic parent reference must be rejected");
+		auto invalidBinding = first;
+		invalidBinding.joints[0].inverseBindMatrix[0][0] = (std::numeric_limits<float>::quiet_NaN)();
+		Expect(!makeModel(weighted, {invalidBinding, second}, nodes).GetPackedGeometry(),
+		       "A non-finite inverse bind must be rejected");
 	}
 
 	void CheckPlaybackControls()
@@ -668,6 +801,8 @@ namespace
 
 		const auto model = resources.Load<ImportedAnimatedModel>(
 		    NENE_TEST_ASSET_DIR "/models/chibi_princess/chibi_princess.glb");
+		Expect(model && model->GetData().GetSkinnedModel().GetPackedGeometry().has_value(),
+		       "The animation stress model must support packed skin geometry");
 		const auto* idle = model ? model->GetData().FindClip("Idle") : nullptr;
 		Expect(idle && idle->GetDurationSeconds() > 0.0, "Expected a looping Idle clip for the stress scene");
 		const double duration = idle->GetDurationSeconds();
@@ -811,6 +946,7 @@ namespace
 
 int main()
 {
+	CheckPackedSkinnedGeometry();
 	CheckPlaybackControls();
 	CheckPlaybackModes();
 	CheckWorldPlayback();

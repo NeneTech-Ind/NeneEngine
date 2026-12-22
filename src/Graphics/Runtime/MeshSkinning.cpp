@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_inverse.hpp>
+#include <limits>
 #include <utility>
 
 namespace NeneEngine
@@ -28,6 +29,26 @@ namespace NeneEngine
 			model.vertices.insert(model.vertices.end(), part.vertices.begin(), part.vertices.end());
 			for (uint32_t index : part.indices) model.indices.push_back(base + index);
 		}
+
+		template <glm::length_t Length>
+		bool IsFinite(const glm::vec<Length, float>& value)
+		{
+			for (glm::length_t i = 0; i < Length; ++i)
+				if (!std::isfinite(value[i])) return false;
+			return true;
+		}
+
+		bool IsFinite(const glm::mat4& matrix)
+		{
+			for (glm::length_t i = 0; i < matrix.length(); ++i)
+				if (!IsFinite(matrix[i])) return false;
+			return true;
+		}
+
+		bool IsFinite(const Vertex& vertex)
+		{
+			return IsFinite(vertex.position) && IsFinite(vertex.normal) && IsFinite(vertex.uv);
+		}
 	}
 
 	bool BuildSkinningMatrices(ozz::span<const ozz::math::Float4x4> modelSpacePose, const MeshSkinBinding& skin,
@@ -47,6 +68,141 @@ namespace NeneEngine
 				ozz::math::StorePtrU(pose.cols[column], &jointModelMatrix[column].x);
 			skinningMatrices[joint.jointIndex] = jointModelMatrix * joint.inverseBindMatrix;
 		}
+		return true;
+	}
+
+	std::optional<PackedSkinnedGeometry> PackedSkinnedGeometry::Build(const ImportedSkinnedModel& model)
+	{
+		const auto& parts = model.GetMeshParts();
+		const auto& skins = model.GetSkeleton().GetMeshSkins();
+		constexpr uint32_t maxCount = (std::numeric_limits<uint32_t>::max)();
+		PackedSkinnedGeometry packed;
+		packed.m_jointCount = model.GetSkeleton().GetSkeleton().num_joints();
+		if (skins.empty() || packed.m_jointCount == 0) return std::nullopt;
+
+		const auto appendGeometry = [&](const MeshData& geometry)
+		{
+			if (geometry.vertices.size() > maxCount - packed.m_geometry.vertices.size() ||
+			    geometry.indices.size() > maxCount - packed.m_geometry.indices.size() ||
+			    !std::ranges::all_of(geometry.vertices, [](const Vertex& vertex) { return IsFinite(vertex); }) ||
+			    !std::ranges::all_of(geometry.indices, [&](uint32_t index) { return index < geometry.vertices.size(); }))
+				return false;
+			AppendMesh(geometry, packed.m_geometry);
+			return true;
+		};
+
+		eastl::vector<uint32_t> slots(packed.m_jointCount);
+		for (const auto& skin : skins)
+		{
+			if (skin.meshIndex >= parts.size() || skin.joints.size() > maxCount - packed.m_paletteSize)
+				return std::nullopt;
+			const auto& part = parts[skin.meshIndex];
+			const auto& offsets = part.influenceOffsets;
+			const auto& geometry = part.geometry.data;
+			if (offsets.empty() ? !part.influences.empty()
+			                    : offsets.size() - 1 != geometry.vertices.size() || offsets.front() != 0 ||
+			                          offsets.back() != part.influences.size())
+				return std::nullopt;
+			if (!appendGeometry(geometry)) return std::nullopt;
+
+			// The same joint can occupy a different slot and use a different inverse bind in another binding.
+			packed.m_bindings.push_back({skin, static_cast<uint32_t>(packed.m_paletteSize)});
+			std::ranges::fill(slots, maxCount);
+			for (const auto& joint : skin.joints)
+			{
+				if (joint.jointIndex >= slots.size() || slots[joint.jointIndex] != maxCount ||
+				    !IsFinite(joint.inverseBindMatrix))
+					return std::nullopt;
+				slots[joint.jointIndex] = static_cast<uint32_t>(packed.m_paletteSize++);
+			}
+
+			for (size_t vertex = 0; vertex < geometry.vertices.size(); ++vertex)
+			{
+				const auto first = static_cast<uint32_t>(packed.m_influences.size());
+				if (offsets.empty())
+				{
+					packed.m_ranges.push_back({first, 0});
+					continue;
+				}
+				if (offsets[vertex] > offsets[vertex + 1] || offsets[vertex + 1] > part.influences.size())
+					return std::nullopt;
+
+				const auto influences = part.GetVertexInfluences(vertex);
+				float total = 0.0f;
+				for (const auto& influence : influences)
+				{
+					if (influence.jointIndex >= slots.size() || !std::isfinite(influence.weight) || influence.weight < 0.0f)
+						return std::nullopt;
+					if (influence.weight == 0.0f) continue;
+					const uint32_t slot = slots[influence.jointIndex];
+					if (slot == maxCount || packed.m_influences.size() == maxCount) return std::nullopt;
+					packed.m_influences.push_back({slot, influence.weight});
+					total += influence.weight;
+				}
+				if (!influences.empty() && (!(total > 0.0f) || !std::isfinite(total))) return std::nullopt;
+				for (size_t index = first; index < packed.m_influences.size(); ++index)
+				{
+					auto& weight = packed.m_influences[index].weight;
+					weight /= total;
+					if (!(weight > 0.0f)) return std::nullopt;
+				}
+				packed.m_ranges.push_back({first, static_cast<uint32_t>(packed.m_influences.size() - first)});
+			}
+		}
+
+		if (parts.size() != skins.size())
+		{
+			eastl::vector<glm::mat4> nodeMatrices;
+			nodeMatrices.reserve(model.GetNodes().size());
+			for (const auto& node : model.GetNodes())
+			{
+				if (node.parentIndex < -1 ||
+				    (node.parentIndex >= 0 && static_cast<size_t>(node.parentIndex) >= nodeMatrices.size()))
+					return std::nullopt;
+				const glm::mat4 transform = node.parentIndex < 0 ? node.localTransform
+				                                                 : nodeMatrices[node.parentIndex] * node.localTransform;
+				if (!IsFinite(transform)) return std::nullopt;
+				nodeMatrices.push_back(transform);
+				for (uint32_t index : node.meshIndices)
+				{
+					if (index >= parts.size()) return std::nullopt;
+					const auto& part = parts[index];
+					if (part.HasSkin()) continue;
+					if (!part.influences.empty()) return std::nullopt;
+					const size_t firstVertex = packed.m_geometry.vertices.size();
+					if (!appendGeometry(part.geometry.data)) return std::nullopt;
+					for (size_t vertex = firstVertex; vertex < packed.m_geometry.vertices.size(); ++vertex)
+					{
+						auto& output = packed.m_geometry.vertices[vertex];
+						TransformVertex(output, transform);
+						if (!IsFinite(output)) return std::nullopt;
+						packed.m_ranges.push_back({static_cast<uint32_t>(packed.m_influences.size()), 0});
+					}
+				}
+			}
+		}
+
+		if (packed.m_geometry.vertices.empty() || packed.m_geometry.indices.empty()) return std::nullopt;
+		return packed;
+	}
+
+	bool PackedSkinnedGeometry::BuildPalette(ozz::span<const ozz::math::Float4x4> modelSpacePose,
+	                                        eastl::vector<glm::mat4>& palette) const
+	{
+		if (modelSpacePose.size() != m_jointCount) return false;
+		eastl::vector<glm::mat4> matrices(m_jointCount);
+		eastl::vector<glm::mat4> result(m_paletteSize);
+		for (const auto& binding : m_bindings)
+		{
+			if (!BuildSkinningMatrices(modelSpacePose, binding.skin, {matrices.data(), matrices.size()})) return false;
+			for (size_t index = 0; index < binding.skin.joints.size(); ++index)
+			{
+				const auto& matrix = matrices[binding.skin.joints[index].jointIndex];
+				if (!IsFinite(matrix)) return false;
+				result[binding.firstSlot + index] = matrix;
+			}
+		}
+		palette = std::move(result);
 		return true;
 	}
 
