@@ -4,6 +4,7 @@
 
 #include "Graphics/Loaders/MeshLoader.h"
 #include "Graphics/Loaders/SkeletonLoader.h"
+#include "Graphics/Runtime/MeshSkinning.h"
 
 #include <cstddef>
 #include <span>
@@ -47,19 +48,21 @@ namespace NeneEngine
 	{
 	  public:
 		ImportedSkinnedModel(ImportedSkeleton skeleton, eastl::vector<SkinnedMeshPart> meshParts,
-		                     eastl::vector<SkinnedModelNode> nodes)
-		    : m_skeleton(std::move(skeleton)), m_meshParts(std::move(meshParts)), m_nodes(std::move(nodes))
-		{
-		}
+		                     eastl::vector<SkinnedModelNode> nodes);
 
 		[[nodiscard]] const ImportedSkeleton& GetSkeleton() const noexcept { return m_skeleton; }
 		[[nodiscard]] const eastl::vector<SkinnedMeshPart>& GetMeshParts() const noexcept { return m_meshParts; }
 		[[nodiscard]] const eastl::vector<SkinnedModelNode>& GetNodes() const noexcept { return m_nodes; }
+		[[nodiscard]] const std::optional<PackedSkinnedGeometry>& GetPackedGeometry() const noexcept
+		{
+			return m_packedGeometry;
+		}
 
 	  private:
 		ImportedSkeleton m_skeleton;
 		eastl::vector<SkinnedMeshPart> m_meshParts;
 		eastl::vector<SkinnedModelNode> m_nodes;
+		std::optional<PackedSkinnedGeometry> m_packedGeometry;
 	};
 
 	[[nodiscard]] ImportedSkinnedModel LoadSkinnedModelFromFile(const std::string& path);

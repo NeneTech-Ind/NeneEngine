@@ -113,6 +113,13 @@ namespace NeneEngine
 
 	} // namespace
 
+	ImportedSkinnedModel::ImportedSkinnedModel(ImportedSkeleton skeleton, eastl::vector<SkinnedMeshPart> meshParts,
+	                                           eastl::vector<SkinnedModelNode> nodes)
+	    : m_skeleton(std::move(skeleton)), m_meshParts(std::move(meshParts)), m_nodes(std::move(nodes)),
+	      m_packedGeometry(PackedSkinnedGeometry::Build(*this))
+	{
+	}
+
 	ImportedSkinnedModel SkeletalImport::BuildSkinnedModel(const aiScene& scene, const std::string& path)
 	{
 		auto skeleton = BuildSkeleton(scene, path);
