@@ -15,6 +15,7 @@ namespace NeneEngine
 	{
 
 		void Execute(DiligentDX12SharedDevice& shared, DiligentDX12FrameGeometry& frameGeometry,
+		             DiligentDX12FrameSkinPalettes& frameSkinPalettes,
 		             DiligentDX12DrawPreparation& drawPreparation, eastl::span<const RenderItem> items,
 		             eastl::span<const RenderItem> debugLines, bool sortRenderItems, RenderSubmissionStats& stats,
 		             IRenderAdapter& debugRenderer);

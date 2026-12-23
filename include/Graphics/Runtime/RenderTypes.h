@@ -94,6 +94,12 @@ namespace NeneEngine
 		eastl::vector<uint32_t> indices;
 	};
 
+	class IGPUSkinGeometry
+	{
+	  public:
+		virtual ~IGPUSkinGeometry() = default;
+	};
+
 	struct GPUMesh
 	{
 		MeshId meshId{};
@@ -191,6 +197,12 @@ namespace NeneEngine
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
 	};
 
+	struct SkinDraw
+	{
+		eastl::shared_ptr<const IGPUSkinGeometry> geometry;
+		eastl::shared_ptr<const eastl::vector<glm::mat4>> palette;
+	};
+
 	struct RenderItem
 	{
 		glm::mat4 modelMatrix = glm::mat4(1.0f);
@@ -206,6 +218,7 @@ namespace NeneEngine
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
 		uint32_t objectCount = 1;
 		eastl::shared_ptr<const MeshData> frameMesh;
+		eastl::optional<SkinDraw> skin;
 	};
 
 	struct RenderTargetImage
@@ -221,6 +234,8 @@ namespace NeneEngine
 		uint32_t drawCalls = 0;
 		uint32_t stateChanges = 0;
 		uint32_t debugDrawCalls = 0;
+		uint32_t gpuSkinDrawCalls = 0;
+		uint32_t frameMeshUploads = 0;
 		uint32_t skippedObjects = 0;
 		uint32_t width = 0;
 		uint32_t height = 0;

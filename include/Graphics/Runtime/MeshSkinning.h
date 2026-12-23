@@ -33,6 +33,7 @@ namespace NeneEngine
 		[[nodiscard]] const MeshData& GetGeometry() const noexcept { return m_geometry; }
 		[[nodiscard]] const eastl::vector<SkinInfluenceRange>& GetInfluenceRanges() const noexcept { return m_ranges; }
 		[[nodiscard]] const eastl::vector<PackedSkinInfluence>& GetInfluences() const noexcept { return m_influences; }
+		[[nodiscard]] size_t GetPaletteSize() const noexcept { return m_paletteSize; }
 		[[nodiscard]] bool BuildPalette(ozz::span<const ozz::math::Float4x4> modelSpacePose,
 		                                eastl::vector<glm::mat4>& palette) const;
 		[[nodiscard]] eastl::optional<LocalAabb> ComputeLocalBounds(std::span<const glm::mat4> palette) const;

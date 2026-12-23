@@ -6,6 +6,7 @@
 
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
+#include "Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <cmath>
@@ -22,7 +23,7 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 		{
 			Diligent::IPipelineState* pipeline = nullptr;
 			const void* geometry = nullptr;
-			Diligent::IShaderResourceBinding* shaderResourceBinding = nullptr;
+			Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> shaderResourceBinding;
 			uint32_t drawCalls = 0;
 			uint32_t stateChanges = 0;
 		};
@@ -55,7 +56,7 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 		                   IShaderResourceBinding* shaderResourceBinding)
 		{
 			if (state.drawCalls != 0 && (state.pipeline != pipeline || state.geometry != geometry ||
-			                             state.shaderResourceBinding != shaderResourceBinding))
+			                             state.shaderResourceBinding.RawPtr() != shaderResourceBinding))
 				++state.stateChanges;
 			if (state.pipeline != pipeline) context.SetPipelineState(pipeline);
 			state.pipeline = pipeline;
@@ -63,7 +64,8 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 			state.shaderResourceBinding = shaderResourceBinding;
 		}
 
-		bool WriteDrawConstants(IDeviceContext& context, IBuffer* constantBuffer, const RenderItem& item)
+		template <typename Constants>
+		bool WriteDrawConstants(IDeviceContext& context, IBuffer* constantBuffer, const Constants& constants)
 		{
 			PVoid mappedData = nullptr;
 			context.MapBuffer(constantBuffer, MAP_WRITE, MAP_FLAG_DISCARD, mappedData);
@@ -73,9 +75,7 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 				return false;
 			}
 
-			auto* drawConstants = static_cast<DiligentDX12PipelineFactory::DrawConstants*>(mappedData);
-			drawConstants->modelViewProjectionMatrix = item.modelViewProjectionMatrix;
-			drawConstants->tint = item.tint;
+			*static_cast<Constants*>(mappedData) = constants;
 			context.UnmapBuffer(constantBuffer, MAP_WRITE);
 			return true;
 		}
@@ -84,17 +84,26 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 		              const DiligentDX12DrawPreparation::PreparedDraw& draw, DrawExecutionState& state)
 		{
 			const RenderItem& item = *draw.item;
-			if (draw.pipeline == nullptr || !shared.meshPipeline.constantBuffer)
+			const auto* skin = draw.skinGeometry;
+			auto* constantBuffer = skin ? shared.skinMeshPipeline.constantBuffer.RawPtr()
+			                            : shared.meshPipeline.constantBuffer.RawPtr();
+			if (draw.pipeline == nullptr || !constantBuffer)
 			{
 				NENE_LOG_WARN("DiligentDX12Adapter: mesh pipeline resources are missing for mesh {}", item.meshId.value);
 				return;
 			}
 
 			IDeviceContext& context = *shared.immediateContext;
-			if (!WriteDrawConstants(context, shared.meshPipeline.constantBuffer, item))
+			const DiligentDX12PipelineFactory::DrawConstants constants{item.modelViewProjectionMatrix, item.tint};
+			if (skin)
+			{
+				const DiligentDX12PipelineFactory::SkinDrawConstants skinned{constants, draw.skinMaterial.paletteBase};
+				if (!WriteDrawConstants(context, constantBuffer, skinned)) return;
+			}
+			else if (!WriteDrawConstants(context, constantBuffer, constants))
 				return;
 
-			const auto* mesh = draw.mesh;
+			const auto* mesh = skin ? &skin->mesh : draw.mesh;
 			IBuffer* vertexBuffers[] = {mesh ? mesh->vertexBuffer.RawPtr() : frameGeometry.GetVertexBuffer()};
 			IBuffer* indexBuffer = mesh ? mesh->indexBuffer.RawPtr() : frameGeometry.GetIndexBuffer();
 			const Uint64 offsets[] = {draw.frameMesh.vertexOffset};
@@ -128,7 +137,8 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 			}
 
 			IDeviceContext& context = *shared.immediateContext;
-			if (!WriteDrawConstants(context, pipeline.constantBuffer, item)) return;
+			const DiligentDX12PipelineFactory::DrawConstants constants{item.modelViewProjectionMatrix, item.tint};
+			if (!WriteDrawConstants(context, pipeline.constantBuffer, constants)) return;
 
 			BindDrawState(context, state, pipeline.pipelineState, nullptr, pipeline.shaderResourceBinding);
 			if (pipeline.shaderResourceBinding)
@@ -151,12 +161,12 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 		                   RenderSubmissionStats& stats)
 		{
 			const uint32_t previousDrawCalls = state.drawCalls;
-			if (draw.mesh != nullptr || draw.frameMesh.indexCount != 0)
+			if (draw.skinGeometry || draw.mesh != nullptr || draw.frameMesh.indexCount != 0)
 				DrawMesh(shared, frameGeometry, draw, state);
-			else if (!draw.item->frameMesh)
+			else if (!draw.item->skin && !draw.item->frameMesh && draw.pipeline)
 				DrawPrimitive(shared, *draw.item, state);
 			const uint32_t drawCalls = state.drawCalls - previousDrawCalls;
-			if (draw.item->primitiveType == PrimitiveType::DebugLine)
+			if (!draw.item->skin && draw.item->primitiveType == PrimitiveType::DebugLine)
 			{
 				stats.debugDrawCalls += drawCalls;
 				return;
@@ -172,21 +182,43 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 			stats.lastDepth = depth;
 			stats.submittedObjects += draw.item->objectCount;
 			stats.drawCalls += drawCalls;
+			if (draw.skinGeometry) stats.gpuSkinDrawCalls += drawCalls;
+		}
+
+		const DiligentDX12FrameSkinPalettes* UploadSkinPalettes(
+		    const DiligentDX12SharedDevice& shared, DiligentDX12FrameSkinPalettes& palettes,
+		    eastl::span<const RenderItem> items)
+		{
+			eastl::vector<std::span<const glm::mat4>> poses;
+			for (size_t index = 0; index < items.size(); ++index)
+			{
+				const auto& item = items[index];
+				if (!item.skin || item.meshId.IsValid() || item.frameMesh || !item.skin->geometry || !item.skin->palette)
+					continue;
+				if (poses.empty()) poses.resize(items.size());
+				const auto& pose = *item.skin->palette;
+				poses[index] = {pose.data(), pose.size()};
+			}
+			if (poses.empty() || !palettes.Upload(*shared.device, *shared.immediateContext, {poses.data(), poses.size()}))
+				return nullptr;
+			return &palettes;
 		}
 
 		void DrawScene(DiligentDX12SharedDevice& shared, DiligentDX12FrameGeometry& frameGeometry,
+		               DiligentDX12FrameSkinPalettes& frameSkinPalettes,
 		               DiligentDX12DrawPreparation& drawPreparation, eastl::span<const RenderItem> items,
 		               bool sortRenderItems, RenderSubmissionStats& stats, IRenderAdapter& debugRenderer,
 		               DrawExecutionState& state)
 		{
 			if (items.empty()) return;
-			frameGeometry.Upload(*shared.device, *shared.immediateContext, items);
+			stats.frameMeshUploads = frameGeometry.Upload(*shared.device, *shared.immediateContext, items);
+			const auto* palettes = UploadSkinPalettes(shared, frameSkinPalettes, items);
 			const bool sorted = sortRenderItems && items.size() >= 2;
 			if (sorted)
 			{
 				NENE_PROFILE_SCOPE("Sort Render Packet");
 				debugRenderer.InsertDebugLabel("Sort Render Packet (CPU)");
-				stats.sortingMs = drawPreparation.PrepareSortedDraws(shared, items, frameGeometry);
+				stats.sortingMs = drawPreparation.PrepareSortedDraws(shared, items, frameGeometry, palettes);
 			}
 
 			NENE_PROFILE_SCOPE("Scene Draws");
@@ -201,7 +233,7 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 				for (size_t index = 0; index < items.size(); ++index)
 				{
 					const auto draw =
-					    drawPreparation.PrepareDraw(shared, items[index], frameGeometry, index);
+					    drawPreparation.PrepareDraw(shared, items[index], frameGeometry, index, palettes);
 					DrawSceneItem(shared, frameGeometry, draw, state, stats);
 				}
 			}
@@ -209,12 +241,14 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 	} // namespace
 
 	void Execute(DiligentDX12SharedDevice& shared, DiligentDX12FrameGeometry& frameGeometry,
+	             DiligentDX12FrameSkinPalettes& frameSkinPalettes,
 	             DiligentDX12DrawPreparation& drawPreparation, eastl::span<const RenderItem> items,
 	             eastl::span<const RenderItem> debugLines, bool sortRenderItems, RenderSubmissionStats& stats,
 	             IRenderAdapter& debugRenderer)
 	{
 		DrawExecutionState state;
-		DrawScene(shared, frameGeometry, drawPreparation, items, sortRenderItems, stats, debugRenderer, state);
+		DrawScene(shared, frameGeometry, frameSkinPalettes, drawPreparation, items, sortRenderItems, stats,
+		          debugRenderer, state);
 		stats.stateChanges = state.stateChanges;
 		if (!debugLines.empty())
 		{

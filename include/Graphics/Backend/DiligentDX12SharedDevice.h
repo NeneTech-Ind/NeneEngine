@@ -67,6 +67,7 @@ namespace NeneEngine
 
 		eastl::array<DrawPipeline, PrimitiveTypeCount> primitivePipelines;
 		DrawPipeline meshPipeline;
+		DrawPipeline skinMeshPipeline;
 
 		DiligentDX12ResourceStore resources;
 	};

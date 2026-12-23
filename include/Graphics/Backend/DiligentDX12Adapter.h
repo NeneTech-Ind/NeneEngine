@@ -4,6 +4,7 @@
 
 #include "Graphics/Backend/DiligentDX12DrawPreparation.h"
 #include "Graphics/Backend/DiligentDX12FrameGeometry.h"
+#include "Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
 #include "Graphics/Backend/DiligentDX12RenderTargets.h"
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 #include "Graphics/Backend/IRenderAdapter.h"
@@ -41,6 +42,9 @@ namespace NeneEngine
 		GPUMesh UploadMesh(const MeshData& meshData) override;
 		eastl::shared_ptr<IMeshUploadData> PrepareMesh(const MeshData& meshData) const override;
 		GPUMesh UploadMesh(const IMeshUploadData& data) override;
+		[[nodiscard]] bool SupportsSkinGeometry() const override;
+		[[nodiscard]] SkinGeometryBinding ResolveSkinGeometry(const eastl::shared_ptr<const PackedSkinnedGeometry>& model,
+		                                                      ResourceLoadQueue& loads) override;
 		GPUTexture CreateTexture2D(const TextureResource& texture) override;
 		eastl::shared_ptr<ITextureUploadData> PrepareTexture2D(const TextureResource& texture) const override;
 		GPUTexture CreateTexture2D(const TextureResource& texture, const ITextureUploadData& data) override;
@@ -86,6 +90,7 @@ namespace NeneEngine
 		Diligent::RefCntAutoPtr<Diligent::ISwapChain> m_swapChain;
 		eastl::vector<RenderItem> m_renderQueue;
 		DiligentDX12FrameGeometry m_frameGeometry;
+		DiligentDX12FrameSkinPalettes m_frameSkinPalettes;
 		eastl::vector<RenderItem> m_debugLines;
 		RenderSubmissionStats m_submissionStats;
 		bool m_frameActive = false;

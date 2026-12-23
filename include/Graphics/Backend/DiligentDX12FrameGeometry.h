@@ -29,8 +29,8 @@ namespace NeneEngine
 			uint32_t indexCount = 0;
 		};
 
-		void Upload(Diligent::IRenderDevice& device, Diligent::IDeviceContext& context,
-		            eastl::span<const RenderItem> items);
+		uint32_t Upload(Diligent::IRenderDevice& device, Diligent::IDeviceContext& context,
+		                eastl::span<const RenderItem> items);
 		void Clear();
 
 		[[nodiscard]] FrameMeshRange GetRange(size_t index) const;

@@ -9,8 +9,12 @@
 #include "Core/NeneLogger.h"
 
 #include <EASTL/string.h>
+#include <algorithm>
+#include <cstddef>
 #include <initializer_list>
+#include <ranges>
 #include <stdexcept>
+#include <utility>
 
 namespace NeneEngine::DiligentDX12PipelineFactory
 {
@@ -20,6 +24,8 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 
 	namespace
 	{
+		static_assert(sizeof(SkinDrawConstants) == 96 && offsetof(SkinDrawConstants, paletteBase) == 80);
+
 		const LayoutElement kMeshLayoutElements[] = {LayoutElement{0, 0, 3, VT_FLOAT32, false},
 		                                             LayoutElement{1, 0, 3, VT_FLOAT32, false},
 		                                             LayoutElement{2, 0, 2, VT_FLOAT32, false}};
@@ -30,6 +36,27 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 		const ShaderResourceVariableDesc kTexturedMeshVariables[] = {
 		    {SHADER_TYPE_VERTEX, "Constants", SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
 		    {SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE}};
+
+		const ShaderResourceVariableDesc kSkinMeshVariables[] = {
+		    {SHADER_TYPE_VERTEX, "Constants", SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+		    {SHADER_TYPE_VERTEX, "SkinInfluences", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+		    {SHADER_TYPE_VERTEX, "SkinPalettes", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+		    {SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE}};
+
+		void SetSkinInputLayout(GraphicsPipelineStateCreateInfo& createInfo, bool textured)
+		{
+			using namespace DiligentDX12Resources;
+			static const LayoutElement elements[] = {
+			    {0, 0, 3, VT_FLOAT32, false, offsetof(Vertex, position), SkinVertexStride},
+			    {1, 0, 3, VT_FLOAT32, false, offsetof(Vertex, normal), SkinVertexStride},
+			    {2, 0, 2, VT_FLOAT32, false, offsetof(Vertex, uv), SkinVertexStride},
+			    {3, 0, 2, VT_UINT32, false, SkinInfluenceRangeOffset, SkinVertexStride}};
+			createInfo.GraphicsPipeline.InputLayout.LayoutElements = elements;
+			createInfo.GraphicsPipeline.InputLayout.NumElements = _countof(elements);
+			createInfo.PSODesc.ResourceLayout.Variables = kSkinMeshVariables;
+			createInfo.PSODesc.ResourceLayout.NumVariables = textured ? _countof(kSkinMeshVariables)
+			                                                         : _countof(kSkinMeshVariables) - 1;
+		}
 
 		eastl::string ComposeHlsl(std::initializer_list<eastl::string_view> parts)
 		{
@@ -67,6 +94,22 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 
 			[[nodiscard]] bool IsValid() const { return vertexShader && pixelShader; }
 		};
+
+		RefCntAutoPtr<IShader> CreateSkinVertexShader(IRenderDevice& device, bool textured)
+		{
+			const auto source = textured
+			                        ? ComposeHlsl({kSkinPositionHlsl, kSkinTexturedVertexBody})
+			                        : ComposeHlsl({kSkinPositionHlsl, kMeshVertexOutputHlsl, kSkinMeshVertexBody});
+			ShaderCreateInfo info{};
+			info.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
+			info.Desc.ShaderType = SHADER_TYPE_VERTEX;
+			info.Desc.UseCombinedTextureSamplers = true;
+			info.Desc.Name = textured ? "Textured Skin VS" : "Mesh Skin VS";
+			info.Source = source.c_str();
+			RefCntAutoPtr<IShader> shader;
+			device.CreateShader(info, &shader);
+			return shader;
+		}
 
 		ShaderPair CreateShaderPair(IRenderDevice& device, const char* vertexName, const char* vertexSource,
 		                            const char* pixelName, const char* pixelSource)
@@ -205,8 +248,21 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 			createInfo.pVS = shaders.vertexShader;
 			createInfo.pPS = shaders.pixelShader;
 
-			return CreateDrawPipeline(*shared.device, createInfo, "Mesh Draw Constants", sizeof(DrawConstants),
-			                          shared.meshPipeline);
+			if (!CreateDrawPipeline(*shared.device, createInfo, "Mesh Draw Constants", sizeof(DrawConstants),
+			                        shared.meshPipeline))
+				return false;
+
+			if (const auto skinShader = CreateSkinVertexShader(*shared.device, false))
+			{
+				createInfo.PSODesc.Name = "Skin Mesh PSO";
+				createInfo.pVS = skinShader;
+				SetSkinInputLayout(createInfo, false);
+				DiligentDX12SharedDevice::DrawPipeline skinPipeline;
+				if (CreateDrawPipeline(*shared.device, createInfo, "Skin Draw Constants", sizeof(SkinDrawConstants),
+				                       skinPipeline))
+					shared.skinMeshPipeline = std::move(skinPipeline);
+			}
+			return true;
 		}
 	} // namespace
 
@@ -254,6 +310,19 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 		createInfo.pVS = shaders.vertexShader;
 		createInfo.pPS = shaders.pixelShader;
 
+		auto source = shaderProgram.vertexSource | std::views::filter([](char ch) { return ch != '\r'; });
+		const auto skinShader = shared.skinMeshPipeline.pipelineState &&
+		                                std::ranges::equal(source, kTexturedMeshVertexShaderHlsl)
+		                            ? CreateSkinVertexShader(*shared.device, true)
+		                            : RefCntAutoPtr<IShader>{};
+		auto skinInfo = createInfo;
+		if (skinShader)
+		{
+			skinInfo.PSODesc.Name = "Textured Skin Mesh PSO";
+			skinInfo.pVS = skinShader;
+			SetSkinInputLayout(skinInfo, true);
+		}
+
 		for (const TextureAddressMode addressMode : {TextureAddressMode::Wrap, TextureAddressMode::Clamp})
 		{
 			for (const TextureFilterMode filterMode : {TextureFilterMode::Linear, TextureFilterMode::Nearest})
@@ -266,6 +335,14 @@ namespace NeneEngine::DiligentDX12PipelineFactory
 				auto& pipelineState = program.pipelineStates[DiligentDX12Resources::GetSamplerVariantIndex(filterMode, addressMode)];
 				shared.device->CreateGraphicsPipelineState(createInfo, &pipelineState);
 				if (!pipelineState) throw std::runtime_error("Could not create shader program pipelines");
+				if (skinShader)
+				{
+					skinInfo.PSODesc.ResourceLayout.ImmutableSamplers = immutableSamplers;
+					skinInfo.PSODesc.ResourceLayout.NumImmutableSamplers = _countof(immutableSamplers);
+					auto& skinState = program.skinPipelineStates[
+					    DiligentDX12Resources::GetSamplerVariantIndex(filterMode, addressMode)];
+					shared.device->CreateGraphicsPipelineState(skinInfo, &skinState);
+				}
 			}
 		}
 	}
