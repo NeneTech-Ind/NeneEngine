@@ -104,6 +104,7 @@ namespace NeneEngine
 		m_frameGeometry.Clear();
 		m_debugLines.clear();
 		m_drawPreparation.ClearSortedDraws();
+		m_frameSkinPalettes = {};
 		m_submissionStats = {};
 		m_frameActive = false;
 		m_renderTargets.Clear();
@@ -301,7 +302,7 @@ namespace NeneEngine
 		                                 m_submissionStats.height))
 			return;
 
-		DiligentDX12DrawExecutor::Execute(*m_shared, m_frameGeometry, m_drawPreparation,
+		DiligentDX12DrawExecutor::Execute(*m_shared, m_frameGeometry, m_frameSkinPalettes, m_drawPreparation,
 		                                 {m_renderQueue.data(), m_renderQueue.size()},
 		                                 {m_debugLines.data(), m_debugLines.size()}, m_sortRenderItems,
 		                                 m_submissionStats, *this);

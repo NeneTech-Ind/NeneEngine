@@ -1,5 +1,8 @@
 #include "Graphics/Loaders/SkinnedModelLoader.h"
 
+#include <ozz/animation/offline/raw_skeleton.h>
+#include <ozz/animation/offline/skeleton_builder.h>
+
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
@@ -28,6 +31,7 @@
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -398,6 +402,17 @@ namespace
 		        "One geometry must render in two positions using distinct palettes in the same frame");
 	}
 
+	void FinishSkinUploads(ResourceLoadQueue& loads)
+	{
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+		while (loads.GetPendingCount() != 0)
+		{
+			Require(std::chrono::steady_clock::now() < deadline, "Timed out uploading skin geometry");
+			loads.Pump();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+
 	void CheckSkinGeometryUploads(DiligentDX12Adapter& renderer,
 	                              const eastl::shared_ptr<DiligentDX12SharedDevice>& shared,
 	                              ResourceLoadQueue& loads, Diligent::ADAPTER_TYPE adapterType)
@@ -409,16 +424,6 @@ namespace
 			const auto model = resources.Load<ImportedSkinnedModel>(path);
 			Require(model && model->GetData().GetPackedGeometry(), "Expected an imported skin geometry version");
 			return eastl::shared_ptr<const PackedSkinnedGeometry>(model, &*model->GetData().GetPackedGeometry());
-		};
-		const auto finishUploads = [&]
-		{
-			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-			while (loads.GetPendingCount() != 0)
-			{
-				Require(std::chrono::steady_clock::now() < deadline, "Timed out uploading skin geometry");
-				loads.Pump();
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
 		};
 		const auto requireReady = [&](DiligentDX12Adapter& adapter,
 		                              const eastl::shared_ptr<const PackedSkinnedGeometry>& version)
@@ -462,7 +467,7 @@ namespace
 			        "Pending requests must not expose a partial skin geometry handle");
 		}
 		Require(loads.GetPendingCount() == 1, "Twenty requests in one DX12 domain must queue only one upload");
-		finishUploads();
+		FinishSkinUploads(loads);
 		auto first = requireReady(renderer, version);
 		Require(requireReady(sameDomain, version) == first && loads.GetPendingCount() == 0,
 		        "Renderers sharing a device must receive the same immutable buffers");
@@ -479,7 +484,7 @@ namespace
 			const auto pending = separate.ResolveSkinGeometry(version, loads);
 			Require(pending.state == ResourceLoadState::Loading && !pending.geometry && loads.GetPendingCount() == 1,
 			        "Each new DX12 device must queue its own upload");
-			finishUploads();
+			FinishSkinUploads(loads);
 			const auto independent = requireReady(separate, version);
 			Require(independent != first && independent != previousDomain, "A new device must not reuse stale GPU buffers");
 			previousDomain = independent;
@@ -503,9 +508,141 @@ namespace
 		Require(renderer.ResolveSkinGeometry(version, loads).state == ResourceLoadState::Loading &&
 		            loads.GetPendingCount() == 1,
 		        "The new model version at the same path must request a new upload");
-		finishUploads();
+		FinishSkinUploads(loads);
 		(void)requireReady(renderer, version);
 		resources.Invalidate<ImportedSkinnedModel>(path);
+	}
+
+	void CheckSkinSubmission(DiligentDX12Adapter& renderer, ResourceLoadQueue& loads, const fs::path& output)
+	{
+		SkinnedMeshPart part;
+		part.geometry.data.vertices = {
+		    {{-0.21f, -0.23f, 0.4f}}, {{0.19f, -0.17f, 0.4f}},
+		    {{0.08f, 0.27f, 0.4f}}, {{-0.16f, 0.12f, 0.4f}}};
+		part.geometry.data.indices = {0, 1, 2, 0, 2, 3};
+		part.influenceOffsets = {0, 1, 3, 4, 4};
+		part.influences = {{0, 1.0f}, {0, 0.25f}, {1, 0.75f}, {1, 1.0f}};
+		const auto staticMesh = renderer.UploadMesh(part.geometry.data);
+		Require(staticMesh.IsValid(), "Expected an uploaded static mesh in the mixed frame");
+
+		ozz::animation::offline::RawSkeleton raw;
+		raw.roots.resize(2);
+		raw.roots[0].name = "first";
+		raw.roots[1].name = "second";
+		auto skeleton = ozz::animation::offline::SkeletonBuilder{}(raw);
+		Require(static_cast<bool>(skeleton), "Expected a two-joint skeleton");
+		const auto model = eastl::make_shared<ImportedSkinnedModel>(
+		    ImportedSkeleton(std::move(*skeleton), {{0, {{0}, {1}}}}), eastl::vector<SkinnedMeshPart>{std::move(part)},
+		    eastl::vector<SkinnedModelNode>{});
+		const auto& packed = model->GetPackedGeometry();
+		Require(packed.has_value(), "Expected packed synthetic skin geometry");
+		const eastl::shared_ptr<const PackedSkinnedGeometry> version(model, &*packed);
+		Require(renderer.ResolveSkinGeometry(version, loads).state == ResourceLoadState::Loading,
+		        "Expected an asynchronous skin geometry upload");
+		FinishSkinUploads(loads);
+		const auto geometry = renderer.ResolveSkinGeometry(version, loads).geometry;
+		Require(static_cast<bool>(geometry), "Expected ready synthetic skin geometry");
+
+		const auto shaderPath = ResolveAssetPath("assets/engine/shaders/textured_mesh.shader");
+		const auto shader = renderer.CreateShaderProgram(LoadShaderProgramResourceFromFile(GenericPathToUtf8(shaderPath)));
+		Require(shader.IsValid(), "Expected the textured skin shader");
+		struct PoseItems
+		{
+			RenderItem cpu;
+			RenderItem gpu;
+		};
+		const auto makeItems = [&](float angle, float x, const glm::vec4& color)
+		{
+			const std::array transforms{
+			    glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 0, 1)),
+			    glm::translate(glm::mat4(1.0f), {0.02f, angle * 0.13f, 0.0f})};
+			std::array<ozz::math::Float4x4, 2> pose;
+			for (size_t joint = 0; joint < pose.size(); ++joint)
+				for (glm::length_t col = 0; col < 4; ++col)
+					pose[joint].cols[col] = ozz::math::simd_float4::LoadPtrU(&transforms[joint][col].x);
+			const ozz::span<const ozz::math::Float4x4> matrices{pose.data(), pose.size()};
+			auto cpu = eastl::make_shared<MeshData>();
+			eastl::vector<glm::mat4> palette;
+			Require(DeformSkinnedModel(*model, matrices, *cpu) && packed->BuildPalette(matrices, palette),
+			        "Expected matching independent CPU mesh and GPU palette data");
+
+			RenderItem item;
+			item.modelMatrix = glm::translate(glm::mat4(1.0f), {x, -0.23f, 0.0f});
+			item.modelViewProjectionMatrix = item.modelMatrix;
+			item.tint = color;
+			item.shaderId = shader.shaderId;
+			PoseItems result{item, item};
+			result.cpu.frameMesh = std::move(cpu);
+			result.gpu.skin = SkinDraw{geometry, eastl::make_shared<eastl::vector<glm::mat4>>(std::move(palette))};
+			return result;
+		};
+		const auto left = makeItems(0.52f, -0.47f, {0.95f, 0.2f, 0.3f, 1.0f});
+		const auto right = makeItems(-0.74f, 0.49f, {0.3f, 0.95f, 0.2f, 1.0f});
+		const auto changed = makeItems(-1.1f, -0.47f, left.gpu.tint);
+		RenderItem staticItem;
+		staticItem.meshId = staticMesh.meshId;
+		staticItem.modelMatrix = glm::translate(glm::mat4(1.0f), {0.0f, 0.57f, 0.0f});
+		staticItem.modelViewProjectionMatrix = staticItem.modelMatrix;
+
+		const auto original = renderer.GetRenderTarget();
+		const auto target = renderer.CreateRenderTarget(256, 144);
+		Require(target.IsValid(), "Expected a skin submission test target");
+		renderer.SetRenderTarget(target.id);
+		renderer.SetClearColor({0.02f, 0.03f, 0.04f, 1.0f});
+		const auto render = [&](eastl::span<const RenderItem> items, bool sorted, uint32_t skinDraws,
+		                        uint32_t uploads, uint32_t skipped)
+		{
+			renderer.SetRenderSortingEnabled(sorted);
+			renderer.BeginFrame();
+			renderer.SubmitRenderItems(items);
+			renderer.EndFrame();
+			const auto stats = renderer.GetRenderSubmissionStats();
+			Require(stats.completed && stats.drawCalls + skipped == items.size() && stats.skippedObjects == skipped &&
+			            stats.gpuSkinDrawCalls == skinDraws && stats.frameMeshUploads == uploads &&
+			            stats.debugDrawCalls == 0,
+			        "Submission must use the expected skin draws and CPU mesh uploads without primitive fallback");
+			auto image = renderer.ReadRenderTarget(target.id);
+			renderer.Present(0);
+			return image;
+		};
+
+		fs::create_directories(output);
+		Json report = Json::array();
+		const RenderItem cpuUnsorted[] = {left.cpu, staticItem, right.cpu};
+		const RenderItem cpuReordered[] = {right.cpu, staticItem, left.cpu};
+		const RenderItem cpuNext[] = {right.cpu, staticItem, changed.cpu};
+		const auto expectedUnsorted = render(cpuUnsorted, false, 0, 2, 0);
+		const auto expectedReordered = render(cpuReordered, true, 0, 2, 0);
+		const auto expectedNext = render(cpuNext, true, 0, 2, 0);
+		const auto compare = [&](const char* name, const PoseItems& first, const PoseItems& last, bool sorted,
+		                         const RenderTargetImage& expected)
+		{
+			const RenderItem gpu[] = {first.gpu, staticItem, last.gpu};
+			auto actual = render(gpu, sorted, 2, 0, 0);
+			const auto result = Compare(actual, expected, 2, 0.001);
+			WritePng(output / (std::string(name) + "-cpu.png"), expected);
+			WritePng(output / (std::string(name) + "-gpu.png"), actual);
+			WritePng(output / (std::string(name) + "-difference.png"), result.difference);
+			report.push_back({{"case", name}, {"badPixels", result.badPixels}, {"gpuSkinDrawCalls", 2},
+			                  {"gpuFrameMeshUploads", 0}, {"passed", result.passed}});
+			Require(result.passed, std::string("GPU skinning differs from the CPU reference: ") + name);
+			return actual;
+		};
+		const auto unsorted = compare("unsorted", left, right, false, expectedUnsorted);
+		const auto sorted = compare("reordered", right, left, true, expectedReordered);
+		Require(Compare(sorted, unsorted, 0, 0).passed, "Draw ordering must preserve the palette for each instance");
+		const auto next = compare("next-pose", right, changed, true, expectedNext);
+		Require(!Compare(next, sorted, 2, 0).passed, "The changed palette must produce a visibly different frame");
+
+		RenderItem conflicting = left.gpu;
+		conflicting.frameMesh = left.cpu.frameMesh;
+		RenderItem missing = right.gpu;
+		missing.skin->palette.reset();
+		const RenderItem invalid[] = {conflicting, missing};
+		(void)render(invalid, true, 0, 0, 2);
+		WriteJson(output / "report.json", report);
+		renderer.SetRenderTarget(original);
+		renderer.DestroyRenderTarget(target.id);
 	}
 
 	void CheckUnicodeTexture(const fs::path& output, SceneAssetResolver& assets, DiligentDX12Adapter& renderer,
@@ -588,6 +725,7 @@ namespace
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
 		CheckSkinGeometryUploads(renderer, shared, loads,
 		                         options.hardware ? Diligent::ADAPTER_TYPE_UNKNOWN : Diligent::ADAPTER_TYPE_SOFTWARE);
+		CheckSkinSubmission(renderer, loads, options.output / "skin-submission");
 		CheckUnicodeTexture(options.output, assets, renderer, loads);
 		ECS::World world;
 		SceneSerializer::Deserialize(sceneJson, world, false);

@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 namespace NeneEngine
 {
@@ -24,6 +25,9 @@ namespace NeneEngine
 		              const DiligentDX12DrawPreparation::PreparedDraw& right)
 		{
 			if (left.pipeline != right.pipeline) return std::less<Diligent::IPipelineState*>{}(left.pipeline, right.pipeline);
+			if (left.skinGeometry != right.skinGeometry)
+				return std::less<const DiligentDX12Resources::UploadedSkinGeometry*>{}(left.skinGeometry,
+				                                                                     right.skinGeometry);
 			const MeshId leftMesh = left.mesh != nullptr ? left.item->meshId : MeshId{};
 			const MeshId rightMesh = right.mesh != nullptr ? right.item->meshId : MeshId{};
 			return std::tie(leftMesh, left.textureId, left.depth, left.submissionIndex) <
@@ -42,11 +46,26 @@ namespace NeneEngine
 
 	DiligentDX12DrawPreparation::PreparedDraw DiligentDX12DrawPreparation::PrepareDraw(
 	    DiligentDX12SharedDevice& shared, const RenderItem& item, const DiligentDX12FrameGeometry& frameGeometry,
-	    size_t index)
+	    size_t index, const DiligentDX12FrameSkinPalettes* palettes)
 	{
 		PreparedDraw draw{.item = &item};
+		if (item.skin)
+		{
+			if (item.meshId.IsValid() || item.frameMesh || !palettes) return draw;
+			const auto* skin =
+			    dynamic_cast<const DiligentDX12Resources::UploadedSkinGeometry*>(item.skin->geometry.get());
+			if (!skin) return draw;
+			draw.skinMaterial = PrepareSkinMaterial(shared, item, *skin, *palettes, index);
+			if (!draw.skinMaterial.binding) return draw;
+			draw.skinGeometry = skin;
+			draw.pipeline = draw.skinMaterial.pipeline;
+			draw.shaderResourceBinding = draw.skinMaterial.binding;
+			draw.textureId = draw.skinMaterial.textureId;
+			return draw;
+		}
 		if (item.frameMesh)
 		{
+			if (item.meshId.IsValid()) return draw;
 			draw.frameMesh = frameGeometry.GetRange(index);
 			if (draw.frameMesh.indexCount == 0) return draw;
 		}
@@ -124,12 +143,14 @@ namespace NeneEngine
 			textureVariable->Set(texture->shaderResourceView);
 		}
 		material.paletteBase = range.first;
+		material.textureId = ordinary.textureId;
 		return material;
 	}
 
 	float DiligentDX12DrawPreparation::PrepareSortedDraws(DiligentDX12SharedDevice& shared,
 	                                                       eastl::span<const RenderItem> items,
-	                                                       const DiligentDX12FrameGeometry& frameGeometry)
+	                                                       const DiligentDX12FrameGeometry& frameGeometry,
+	                                                       const DiligentDX12FrameSkinPalettes* palettes)
 	{
 		const auto started = std::chrono::steady_clock::now();
 		m_preparedDraws.clear();
@@ -137,11 +158,11 @@ namespace NeneEngine
 		for (size_t index = 0; index < items.size(); ++index)
 		{
 			const auto& item = items[index];
-			auto draw = PrepareDraw(shared, item, frameGeometry, index);
+			auto draw = PrepareDraw(shared, item, frameGeometry, index, palettes);
 			const float depth = -(item.viewMatrix * item.modelMatrix[3]).z;
 			draw.depth = std::isfinite(depth) ? depth : (std::numeric_limits<float>::max)();
 			draw.submissionIndex = m_preparedDraws.size();
-			m_preparedDraws.push_back(draw);
+			m_preparedDraws.push_back(std::move(draw));
 		}
 
 		// Preserve draws that depend on the current contents of the target as ordering boundaries.

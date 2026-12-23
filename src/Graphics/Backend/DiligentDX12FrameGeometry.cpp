@@ -26,9 +26,17 @@ namespace NeneEngine
 				buffer = DiligentDX12PipelineFactory::CreateDynamicBuffer(
 				    device, name, bindFlags, (eastl::max)(requiredSize, size + size / 2));
 		}
+
+		const MeshData* GetFrameMesh(const RenderItem& item)
+		{
+			const auto* mesh = item.frameMesh.get();
+			if (item.skin || item.meshId.IsValid() || !mesh || mesh->vertices.empty() || mesh->indices.empty())
+				return nullptr;
+			return mesh;
+		}
 	} // namespace
 
-	void DiligentDX12FrameGeometry::Upload(IRenderDevice& device, IDeviceContext& context,
+	uint32_t DiligentDX12FrameGeometry::Upload(IRenderDevice& device, IDeviceContext& context,
 	                                        eastl::span<const RenderItem> items)
 	{
 		m_frameMeshRanges.clear();
@@ -36,29 +44,30 @@ namespace NeneEngine
 		uint64_t indexBytes = 0;
 		for (const auto& item : items)
 		{
-			const auto& mesh = item.frameMesh;
-			if (!mesh || mesh->vertices.empty() || mesh->indices.empty()) continue;
+			const auto* mesh = GetFrameMesh(item);
+			if (!mesh) continue;
 			vertexBytes += mesh->vertices.size() * sizeof(Vertex);
 			indexBytes += mesh->indices.size() * sizeof(uint32_t);
 		}
-		if (indexBytes == 0) return;
+		if (indexBytes == 0) return 0;
 
 		NENE_PROFILE_SCOPE("Upload Frame Meshes");
 		EnsureFrameBuffer(device, m_frameVertices, "Frame Mesh Vertices", BIND_VERTEX_BUFFER, vertexBytes);
 		EnsureFrameBuffer(device, m_frameIndices, "Frame Mesh Indices", BIND_INDEX_BUFFER, indexBytes);
-		if (!m_frameVertices || !m_frameIndices) return;
+		if (!m_frameVertices || !m_frameIndices) return 0;
 
 		MapHelper<uint8_t> vertices(&context, m_frameVertices, MAP_WRITE, MAP_FLAG_DISCARD);
 		MapHelper<uint8_t> indices(&context, m_frameIndices, MAP_WRITE, MAP_FLAG_DISCARD);
-		if (vertices == nullptr || indices == nullptr) return;
+		if (vertices == nullptr || indices == nullptr) return 0;
 
 		m_frameMeshRanges.resize(items.size());
 		uint64_t vertexOffset = 0;
 		uint64_t indexOffset = 0;
+		uint32_t uploaded = 0;
 		for (size_t index = 0; index < items.size(); ++index)
 		{
-			const auto& mesh = items[index].frameMesh;
-			if (!mesh || mesh->vertices.empty() || mesh->indices.empty()) continue;
+			const auto* mesh = GetFrameMesh(items[index]);
+			if (!mesh) continue;
 			m_frameMeshRanges[index] = {vertexOffset, indexOffset, static_cast<uint32_t>(mesh->indices.size())};
 			const size_t vertexSize = mesh->vertices.size() * sizeof(Vertex);
 			const size_t indexSize = mesh->indices.size() * sizeof(uint32_t);
@@ -66,7 +75,9 @@ namespace NeneEngine
 			std::memcpy(indices + indexOffset, mesh->indices.data(), indexSize);
 			vertexOffset += vertexSize;
 			indexOffset += indexSize;
+			++uploaded;
 		}
+		return uploaded;
 	}
 
 	void DiligentDX12FrameGeometry::Clear()

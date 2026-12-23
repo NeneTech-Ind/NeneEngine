@@ -20,6 +20,14 @@ namespace NeneEngine
 	class DiligentDX12DrawPreparation
 	{
 	  public:
+		struct SkinMaterial
+		{
+			Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
+			Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> binding;
+			uint32_t paletteBase = 0;
+			TextureId textureId{};
+		};
+
 		struct PreparedDraw
 		{
 			const RenderItem* item = nullptr;
@@ -30,13 +38,8 @@ namespace NeneEngine
 			TextureId textureId{};
 			float depth = 0.0f;
 			size_t submissionIndex = 0;
-		};
-
-		struct SkinMaterial
-		{
-			Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
-			Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> binding;
-			uint32_t paletteBase = 0;
+			const DiligentDX12Resources::UploadedSkinGeometry* skinGeometry = nullptr;
+			SkinMaterial skinMaterial;
 		};
 
 		[[nodiscard]] SkinMaterial PrepareSkinMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item,
@@ -44,10 +47,12 @@ namespace NeneEngine
 		                                               const DiligentDX12FrameSkinPalettes& palettes, size_t index);
 
 		[[nodiscard]] PreparedDraw PrepareDraw(DiligentDX12SharedDevice& shared, const RenderItem& item,
-		                                       const DiligentDX12FrameGeometry& frameGeometry, size_t index);
+		                                       const DiligentDX12FrameGeometry& frameGeometry, size_t index,
+		                                       const DiligentDX12FrameSkinPalettes* palettes = nullptr);
 
 		[[nodiscard]] float PrepareSortedDraws(DiligentDX12SharedDevice& shared, eastl::span<const RenderItem> items,
-		                                       const DiligentDX12FrameGeometry& frameGeometry);
+		                                       const DiligentDX12FrameGeometry& frameGeometry,
+		                                       const DiligentDX12FrameSkinPalettes* palettes = nullptr);
 		[[nodiscard]] eastl::span<const PreparedDraw> GetSortedDraws() const
 		{
 			return {m_preparedDraws.data(), m_preparedDraws.size()};
