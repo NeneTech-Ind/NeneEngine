@@ -9,6 +9,11 @@
 #include <cstdint>
 #include <optional>
 
+namespace NeneEngine
+{
+	class JobSystem;
+}
+
 namespace NeneEngine::ECS
 {
 
@@ -25,11 +30,15 @@ namespace NeneEngine::ECS
 		std::uint32_t nearInstanceCount = 0;
 		std::uint32_t mediumInstanceCount = 0;
 		std::uint32_t farInstanceCount = 0;
+		float poseUpdateMs = 0.0f;
+		bool usedJobSystem = false;
 	};
 
 	class AnimationPlaybackSystem final : public ISystem
 	{
 	  public:
+		explicit AnimationPlaybackSystem(JobSystem* jobs = nullptr) : m_jobs(jobs) {}
+
 		// Called on the main thread between world updates, including while Play is paused.
 		[[nodiscard]] static bool ReloadStateMachine(World& world, Entity entity);
 		void Update(World& world, float deltaTime) override;
@@ -51,6 +60,7 @@ namespace NeneEngine::ECS
 
 		void ResetPlayback(World& world);
 
+		JobSystem* m_jobs;
 		eastl::vector<PoseUpdate> m_poseUpdates;
 		std::uint64_t m_updateIndex = 0;
 	};

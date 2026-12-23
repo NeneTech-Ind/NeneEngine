@@ -2,6 +2,7 @@
 
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 
+#include "Core/JobSystem.h"
 #include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "Core/ResourceManager.h"
@@ -29,6 +30,9 @@ namespace NeneEngine::ECS
 {
 	namespace
 	{
+		constexpr uint32_t kMinPoseJobRange = 4;
+		constexpr uint32_t kMinParallelInstances = 2 * kMinPoseJobRange;
+
 		eastl::shared_ptr<const ozz::animation::Skeleton> ResolvePlaybackSkeleton(
 		    const MeshRendererComponent* renderer, const AnimationSceneClipsComponent& clips,
 		    const ImportedAnimatedModel& model)
@@ -240,7 +244,22 @@ namespace NeneEngine::ECS
 				}
 			}
 		};
-		evaluate(0, static_cast<uint32_t>(m_poseUpdates.size()));
+		const auto poseStartedAt = std::chrono::steady_clock::now();
+		const auto count = static_cast<uint32_t>(m_poseUpdates.size());
+		JobHandle job;
+		if (settings.useJobSystem && m_jobs && count >= kMinParallelInstances && m_jobs->GetComputeWorkerCount() > 0)
+			job = m_jobs->ParallelFor("Animation Pose Evaluation", count, kMinPoseJobRange, evaluate);
+
+		if (job.IsValid())
+		{
+			m_jobs->Wait(job);
+			if (job.HasFailed()) throw std::runtime_error("Animation pose evaluation failed");
+			stats.usedJobSystem = true;
+		}
+		else
+			evaluate(0, count);
+		const auto poseElapsed = std::chrono::steady_clock::now() - poseStartedAt;
+		stats.poseUpdateMs = std::chrono::duration<float, std::milli>(poseElapsed).count();
 
 		for (const auto& update : m_poseUpdates)
 		{
@@ -293,6 +312,8 @@ namespace NeneEngine::ECS
 		NENE_PROFILE_PLOT("Animation Near Instances", stats.nearInstanceCount);
 		NENE_PROFILE_PLOT("Animation Medium Instances", stats.mediumInstanceCount);
 		NENE_PROFILE_PLOT("Animation Far Instances", stats.farInstanceCount);
+		NENE_PROFILE_PLOT("Animation Pose Update CPU Time (ns)",
+		                  std::chrono::duration_cast<std::chrono::nanoseconds>(poseElapsed).count());
 		NENE_PROFILE_PLOT("Animation Update CPU Time (ns)",
 		                  std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
 		registry.ctx().insert_or_assign(std::move(stats));

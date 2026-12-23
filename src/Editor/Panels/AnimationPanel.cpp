@@ -117,8 +117,11 @@ namespace NeneEngine
 			ImGui::Checkbox("Enable animation LOD", &settings.enableLOD);
 			if (width >= ImGui::GetFontSize() * 19.0f) ImGui::SameLine();
 			DrawLODSettings(settings);
+			ImGui::Checkbox("Use jobs for animation poses", &settings.useJobSystem);
 			if (stats)
 			{
+				ImGui::Text("Pose update  %.3f ms (%s)", stats->poseUpdateMs,
+				            stats->usedJobSystem ? "jobs" : "serial");
 				ImGui::TextWrapped("Poses  %u    Skipped  %u    Skinned  %u    Near  %u    Medium  %u    Far  %u",
 				                   stats->evaluatedPoseCount, stats->skippedPoseCount, stats->skinnedMeshCount,
 				                   stats->nearInstanceCount, stats->mediumInstanceCount, stats->farInstanceCount);

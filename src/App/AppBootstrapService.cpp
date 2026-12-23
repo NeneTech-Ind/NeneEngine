@@ -88,7 +88,7 @@ namespace NeneEngine
 		world.AddSystem(eastl::make_unique<ECS::PlayerControllerSystem>(app.GetInputManager()));
 		world.AddSystem(eastl::make_unique<ECS::PrimitiveControlSystem>(app.GetInputManager()));
 		world.AddSystem(eastl::make_unique<ECS::ScriptSystem>(app.GetScriptEngine(), world));
-		world.AddSystem(eastl::make_unique<ECS::AnimationPlaybackSystem>());
+		world.AddSystem(eastl::make_unique<ECS::AnimationPlaybackSystem>(&jobSystem));
 		world.AddSystem(eastl::make_unique<ECS::PhysicsSystem>(jobSystem));
 		SubscribeCollisionLogger(world);
 		DemoScene::LoadOrCreate(world, app.GetResourceLoads(), width, height);
