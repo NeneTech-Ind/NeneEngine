@@ -16,7 +16,9 @@
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <format>
+#include <string_view>
 
 namespace NeneEngine
 {
@@ -39,6 +41,8 @@ namespace NeneEngine
 	{
 		Shutdown();
 		m_world = &world;
+		const char* forceCpu = std::getenv("NENE_FORCE_CPU_SKINNING");
+		m_forceCpuSkinning = forceCpu && std::string_view(forceCpu) == "1";
 
 		if (config.windows.empty())
 		{
@@ -267,7 +271,10 @@ namespace NeneEngine
 
 	void AppWindowRuntimeService::PrepareSkinning(bool finalize)
 	{
-		const auto* settings = m_world->GetRegistry().ctx().find<ECS::SkinningSettings>();
+		auto& context = m_world->GetRegistry().ctx();
+		auto* settings = context.find<ECS::SkinningSettings>();
+		if (!settings && !m_forceCpuSkinning)
+			settings = &context.emplace<ECS::SkinningSettings>(ECS::SkinningSettings{ECS::SkinningMode::Auto});
 		if (!settings || (settings->mode == ECS::SkinningMode::ForceCPU && !settings->hasGpuSelection)) return;
 		m_skinRenderers.clear();
 		for (const auto& context : m_windows)

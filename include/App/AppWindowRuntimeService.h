@@ -75,6 +75,7 @@ namespace NeneEngine
 		AppWindowContextFactory m_windowContextFactory;
 		eastl::vector<AppWindowContext> m_windows;
 		bool m_vsync = true;
+		bool m_forceCpuSkinning = false;
 		const IWindow::SizeMoveHandler* m_sizeMoveHandler = nullptr;
 		eastl::vector<eastl::unique_ptr<ECS::ISystem>> m_appSystems;
 	};
