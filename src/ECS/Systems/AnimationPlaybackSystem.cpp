@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 
@@ -32,6 +33,12 @@ namespace NeneEngine::ECS
 	{
 		constexpr uint32_t kMinPoseJobRange = 4;
 		constexpr uint32_t kMinParallelInstances = 2 * kMinPoseJobRange;
+		constexpr std::size_t kMinParallelSoaTracks = 1024;
+
+		bool IsPoseScheduled(std::uint64_t frame, Entity entity, uint32_t interval)
+		{
+			return (frame + entt::to_integral(entity)) % interval == 0;
+		}
 
 		eastl::shared_ptr<const ozz::animation::Skeleton> ResolvePlaybackSkeleton(
 		    const MeshRendererComponent* renderer, const AnimationSceneClipsComponent& clips,
@@ -212,12 +219,20 @@ namespace NeneEngine::ECS
 		const auto camera = FindLODCamera(registry, settings);
 
 		m_poseUpdates.clear();
-		for (auto [entity, playback] : registry.view<AnimationPlaybackComponent>().each())
+		const auto instances = registry.view<AnimationPlaybackComponent>();
+		const bool allowJobs = settings.useJobSystem && m_jobs && instances.size() >= kMinParallelInstances &&
+		                       m_jobs->GetComputeWorkerCount() > 0;
+		std::size_t scheduledSoaTracks = 0;
+		for (auto [entity, playback] : instances.each())
 		{
 			const auto* skin = VisibleSkin(registry, entity);
 			const bool appeared = skin && (!playback.m_skinVisible || !skin->geometry);
 			m_poseUpdates.push_back(
 			    {entity, &playback, skin, DistanceSquared(registry, entity, camera), playback.GetState(), appeared});
+			if (allowJobs && scheduledSoaTracks < kMinParallelSoaTracks && playback.m_clip &&
+			    (appeared || playback.m_forcePoseUpdate ||
+			     IsPoseScheduled(m_updateIndex, entity, playback.m_lod.updateInterval)))
+				scheduledSoaTracks += playback.GetLocalPose().size();
 		}
 
 		const auto evaluate = [this, &settings, deltaTime](uint32_t begin, uint32_t end)
@@ -234,7 +249,7 @@ namespace NeneEngine::ECS
 				playback.m_skinVisible = update.skin != nullptr;
 
 				// Stagger work by entity so distant meshes do not all deform in the same frame.
-				const bool scheduled = (m_updateIndex + entt::to_integral(update.entity)) % lod.updateInterval == 0;
+				const bool scheduled = IsPoseScheduled(m_updateIndex, update.entity, lod.updateInterval);
 				if (scheduled || changed || update.skinAppeared || playback.m_forcePoseUpdate)
 				{
 					if (!enteredState) playback.EvaluatePose();
@@ -247,7 +262,7 @@ namespace NeneEngine::ECS
 		const auto poseStartedAt = std::chrono::steady_clock::now();
 		const auto count = static_cast<uint32_t>(m_poseUpdates.size());
 		JobHandle job;
-		if (settings.useJobSystem && m_jobs && count >= kMinParallelInstances && m_jobs->GetComputeWorkerCount() > 0)
+		if (allowJobs && scheduledSoaTracks >= kMinParallelSoaTracks)
 			job = m_jobs->ParallelFor("Animation Pose Evaluation", count, kMinPoseJobRange, evaluate);
 
 		if (job.IsValid())

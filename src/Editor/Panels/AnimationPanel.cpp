@@ -118,6 +118,7 @@ namespace NeneEngine
 			if (width >= ImGui::GetFontSize() * 19.0f) ImGui::SameLine();
 			DrawLODSettings(settings);
 			ImGui::Checkbox("Use jobs for animation poses", &settings.useJobSystem);
+			ImGui::SetItemTooltip("Small pose workloads stay serial even with jobs enabled");
 			if (stats)
 			{
 				ImGui::Text("Pose update  %.3f ms (%s)", stats->poseUpdateMs,
