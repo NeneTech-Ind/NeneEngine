@@ -15,6 +15,7 @@
 #include "Graphics/Loaders/AnimatedModelLoader.h"
 #include "Graphics/Loaders/AnimationStateMachineLoader.h"
 #include "Graphics/Loaders/SkeletonLoader.h"
+#include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/GeometryBounds.h"
 #include "Graphics/Runtime/MeshSkinning.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
@@ -98,12 +99,12 @@ namespace NeneEngine::ECS
 		{
 			// Classify a new instance at the exact thresholds, then use a small dead band to avoid flicker.
 			const double margin = previous.distanceSquared
-			                          ? std::min(0.25f, (settings.farDistance - settings.mediumDistance) * 0.25f)
+			                          ? (std::min)(0.25f, (settings.farDistance - settings.mediumDistance) * 0.25f)
 			                          : 0.0;
-			const double far = settings.farDistance + (previous.level == AnimationLOD::Far ? -margin : margin);
+			const double farThreshold = settings.farDistance + (previous.level == AnimationLOD::Far ? -margin : margin);
 			const double medium =
-			    std::max(0.0, settings.mediumDistance + (previous.level == AnimationLOD::Near ? margin : -margin));
-			if (distanceSquared >= far * far) return AnimationLOD::Far;
+			    (std::max)(0.0, settings.mediumDistance + (previous.level == AnimationLOD::Near ? margin : -margin));
+			if (distanceSquared >= farThreshold * farThreshold) return AnimationLOD::Far;
 			if (distanceSquared >= medium * medium) return AnimationLOD::Medium;
 			return AnimationLOD::Near;
 		}
@@ -134,11 +135,11 @@ namespace NeneEngine::ECS
 				break;
 			case AnimationLOD::Medium:
 				++stats.mediumInstanceCount;
-				interval = std::max(1u, settings.mediumUpdateInterval);
+				interval = (std::max)(1u, settings.mediumUpdateInterval);
 				break;
 			case AnimationLOD::Far:
 				++stats.farInstanceCount;
-				interval = std::max(1u, settings.farUpdateInterval);
+				interval = (std::max)(1u, settings.farUpdateInterval);
 				break;
 			}
 			const bool changed = info.level != level || info.updateInterval != interval;
@@ -155,11 +156,11 @@ namespace NeneEngine::ECS
 			return skin && renderer && renderer->visible && skin->Matches(*renderer) ? skin : nullptr;
 		}
 
-		bool UpdateSkinnedMesh(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
-		                       const AnimationPlaybackComponent& playback)
+		bool PublishCpuSkin(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
+		                    ozz::span<const ozz::math::Float4x4> pose)
 		{
 			auto geometry = eastl::make_shared<MeshData>();
-			const bool deformed = DeformSkinnedModel(*skin.model, playback.GetModelSpacePose(), *geometry);
+			const bool deformed = DeformSkinnedModel(*skin.model, pose, *geometry);
 			registry.patch<SkinnedMeshComponent>(entity,
 			                                     [&](SkinnedMeshComponent& mesh)
 			                                     {
@@ -169,7 +170,102 @@ namespace NeneEngine::ECS
 			                                     });
 			return deformed;
 		}
+
+		bool UpdateSkinnedMesh(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
+		                       const AnimationPlaybackComponent& playback)
+		{
+			const auto pose = playback.GetModelSpacePose();
+			if (const auto* settings = registry.ctx().find<SkinningSettings>();
+			    settings && settings->mode == SkinningMode::Auto)
+			{
+				auto snapshot = eastl::make_shared<SkinPose>();
+				snapshot->matrices.assign(pose.begin(), pose.end());
+				registry.get<SkinnedMeshComponent>(entity).lastPose = std::move(snapshot);
+			}
+			return PublishCpuSkin(registry, entity, skin, pose);
+		}
+
+		bool SkinResourcesReady(IRenderAdapter& renderer, SceneAssetResolver* assets, ResourceLoadQueue& loads,
+		                        const MeshRendererComponent& material,
+		                        const eastl::shared_ptr<const PackedSkinnedGeometry>& geometry)
+		{
+			const auto binding = renderer.ResolveSkinGeometry(geometry, loads);
+			if (binding.state != ResourceLoadState::Ready || !binding.geometry) return false;
+			ShaderId shader{};
+			TextureId texture{};
+			if (!material.shaderPath.empty())
+			{
+				if (!assets || assets->GetShaderState(material.shaderPath, renderer) != ResourceLoadState::Ready)
+					return false;
+				shader = assets->Shader(material.shaderPath, renderer).shaderId;
+			}
+			if (!material.texturePath.empty())
+			{
+				if (!assets || assets->GetTextureState(material.texturePath, renderer) != ResourceLoadState::Ready)
+					return false;
+				texture = assets->Texture(material.texturePath, renderer).textureId;
+			}
+			return renderer.SupportsSkinMaterial(shader, texture);
+		}
 	} // namespace
+
+	void AnimationPlaybackSystem::PrepareSkinning(World& world, SceneAssetResolver* assets, ResourceLoadQueue* loads,
+	                                              eastl::span<IRenderAdapter* const> renderers)
+	{
+		auto& registry = world.GetRegistry();
+		auto* settings = registry.ctx().find<SkinningSettings>();
+		if (!settings || (settings->mode == SkinningMode::ForceCPU && !settings->hasGpuSelection)) return;
+		const bool useGpu = settings->mode == SkinningMode::Auto && loads && !renderers.empty() &&
+		                    std::ranges::all_of(renderers, [](auto* renderer)
+		                                        { return renderer && renderer->SupportsSkinGeometry(); });
+		const auto selectCpu = [&](Entity entity, SkinnedMeshComponent& skin)
+		{
+			if (skin.selectedSource == SkinGeometrySource::CPU) return;
+			skin.selectedSource = SkinGeometrySource::CPU;
+			if (skin.lastPose && VisibleSkin(registry, entity))
+			{
+				const auto& pose = skin.lastPose->matrices;
+				PublishCpuSkin(registry, entity, skin, {pose.data(), pose.size()});
+			}
+		};
+
+		eastl::vector<Entity> candidates;
+		size_t paletteCount = 0;
+		for (auto [entity, skin] : registry.view<SkinnedMeshComponent>().each())
+		{
+			const auto* material = registry.try_get<MeshRendererComponent>(entity);
+			if (!useGpu || !material || !material->visible || !skin.Matches(*material) ||
+			    !skin.model || !skin.model->GetPackedGeometry())
+			{
+				selectCpu(entity, skin);
+				continue;
+			}
+			const auto& packed = *skin.model->GetPackedGeometry();
+			const eastl::shared_ptr<const PackedSkinnedGeometry> geometry(skin.model, &packed);
+			bool ready = packed.GetPaletteSize() != 0 && packed.GetPaletteSize() <= SIZE_MAX - paletteCount;
+			for (auto* renderer : renderers)
+				ready = SkinResourcesReady(*renderer, assets, *loads, *material, geometry) && ready;
+			if (!ready)
+			{
+				selectCpu(entity, skin);
+				continue;
+			}
+			paletteCount += packed.GetPaletteSize();
+			candidates.push_back(entity);
+		}
+
+		const bool reserved = !candidates.empty() && std::ranges::all_of(renderers, [paletteCount](auto* renderer)
+		                                                               { return renderer->ReserveSkinPalettes(paletteCount); });
+		for (Entity entity : candidates)
+		{
+			auto& skin = registry.get<SkinnedMeshComponent>(entity);
+			if (reserved)
+				skin.selectedSource = SkinGeometrySource::GPU;
+			else
+				selectCpu(entity, skin);
+		}
+		settings->hasGpuSelection = reserved;
+	}
 
 	bool AnimationPlaybackSystem::ReloadStateMachine(World& world, Entity entity)
 	{

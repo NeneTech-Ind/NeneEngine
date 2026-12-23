@@ -11,12 +11,42 @@
 namespace NeneEngine
 {
 	using namespace Diligent;
+	namespace
+	{
+		constexpr uint32_t maxElements = 1u << 27;
+	}
+
+	bool DiligentDX12FrameSkinPalettes::Reserve(IRenderDevice& device, size_t count)
+	{
+		if (count > maxElements) return false;
+		const uint64_t capacity = m_buffer ? m_buffer->GetDesc().Size / sizeof(MatrixColumns) : 0;
+		if (capacity >= count) return true;
+		if (m_failedCapacity != 0 && count >= m_failedCapacity) return false;
+
+		BufferDesc desc{};
+		desc.Name = "Frame Skin Palettes";
+		const auto grown = (std::min)(capacity + capacity / 2, uint64_t{maxElements});
+		desc.Size = (std::max)(uint64_t{count}, grown) * sizeof(MatrixColumns);
+		desc.Usage = USAGE_DEFAULT;
+		desc.BindFlags = BIND_SHADER_RESOURCE;
+		desc.Mode = BUFFER_MODE_STRUCTURED;
+		desc.ElementByteStride = sizeof(MatrixColumns);
+		RefCntAutoPtr<IBuffer> buffer;
+		device.CreateBuffer(desc, nullptr, &buffer);
+		if (!buffer || !buffer->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE))
+		{
+			m_failedCapacity = count;
+			return false;
+		}
+		m_buffer = std::move(buffer);
+		m_ranges.clear();
+		return true;
+	}
 
 	bool DiligentDX12FrameSkinPalettes::Upload(IRenderDevice& device, IDeviceContext& context,
 	                                          eastl::span<const std::span<const glm::mat4>> poses)
 	{
 		m_ranges.clear();
-		constexpr uint32_t maxElements = 1u << 27;
 		uint32_t count = 0;
 		for (const auto pose : poses)
 		{
@@ -27,23 +57,7 @@ namespace NeneEngine
 
 		NENE_PROFILE_SCOPE("Upload Skin Palettes");
 		const uint64_t size = count * uint64_t{sizeof(MatrixColumns)};
-		const uint64_t capacity = m_buffer ? m_buffer->GetDesc().Size : 0;
-		if (capacity < size)
-		{
-			BufferDesc desc{};
-			desc.Name = "Frame Skin Palettes";
-			const uint64_t capacityElements = capacity / sizeof(MatrixColumns);
-			const auto grown = (std::min)(capacityElements + capacityElements / 2, uint64_t{maxElements});
-			desc.Size = (std::max)(uint64_t{count}, grown) * sizeof(MatrixColumns);
-			desc.Usage = USAGE_DEFAULT;
-			desc.BindFlags = BIND_SHADER_RESOURCE;
-			desc.Mode = BUFFER_MODE_STRUCTURED;
-			desc.ElementByteStride = sizeof(MatrixColumns);
-			RefCntAutoPtr<IBuffer> buffer;
-			device.CreateBuffer(desc, nullptr, &buffer);
-			if (!buffer || !buffer->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE)) return false;
-			m_buffer = std::move(buffer);
-		}
+		if (!Reserve(device, count)) return false;
 
 		m_matrices.clear();
 		m_matrices.reserve(count);

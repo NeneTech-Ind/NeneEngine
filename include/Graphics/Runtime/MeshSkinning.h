@@ -14,6 +14,10 @@ namespace NeneEngine
 {
 	class ImportedSkinnedModel;
 	struct SkinnedMeshPart;
+	struct SkinPose
+	{
+		eastl::vector<ozz::math::Float4x4> matrices;
+	};
 
 	struct SkinInfluenceRange
 	{

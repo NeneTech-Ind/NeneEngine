@@ -4,7 +4,15 @@
 
 #include "ECS/Systems/ISystem.h"
 
+#include <EASTL/span.h>
 #include <cstdint>
+
+namespace NeneEngine
+{
+	class IRenderAdapter;
+	class ResourceLoadQueue;
+	class SceneAssetResolver;
+}
 
 namespace NeneEngine::ECS
 {
@@ -26,6 +34,8 @@ namespace NeneEngine::ECS
 	  public:
 		// Called on the main thread between world updates, including while Play is paused.
 		[[nodiscard]] static bool ReloadStateMachine(World& world, Entity entity);
+		static void PrepareSkinning(World& world, SceneAssetResolver* assets, ResourceLoadQueue* loads,
+		                            eastl::span<IRenderAdapter* const> renderers);
 		void Update(World& world, float deltaTime) override;
 		void OnPlayStarted(World& world) override;
 		void OnPlayStopping(World& world) override;

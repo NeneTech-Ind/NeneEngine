@@ -307,6 +307,12 @@ namespace
 		Require(shader.IsValid() && custom.IsValid() && resource, "Expected the stock and custom materials");
 		const auto texture = renderer.CreateTexture2D(resource->GetData());
 		Require(texture.IsValid(), "Expected the character texture");
+		Require(renderer.SupportsSkinMaterial(shader.shaderId, texture.textureId) &&
+		            renderer.SupportsSkinMaterial(shader.shaderId, {}) &&
+		            !renderer.SupportsSkinMaterial(custom.shaderId, texture.textureId),
+		        "Skinning preflight must agree with the selected stock, white and custom material pipelines");
+		Require(!renderer.ReserveSkinPalettes(size_t{1} << 28) && renderer.ReserveSkinPalettes(geometry.paletteCount),
+		        "Invalid palette capacity must fail without preventing a valid reservation");
 
 		const auto original = renderer.GetRenderTarget();
 		const auto target = renderer.CreateRenderTarget(128, 80);

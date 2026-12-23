@@ -45,6 +45,7 @@ namespace NeneEngine
 		[[nodiscard]] SkinMaterial PrepareSkinMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item,
 		                                               const DiligentDX12Resources::UploadedSkinGeometry& geometry,
 		                                               const DiligentDX12FrameSkinPalettes& palettes, size_t index);
+		[[nodiscard]] bool SupportsSkinMaterial(DiligentDX12SharedDevice& shared, ShaderId shader, TextureId texture);
 
 		[[nodiscard]] PreparedDraw PrepareDraw(DiligentDX12SharedDevice& shared, const RenderItem& item,
 		                                       const DiligentDX12FrameGeometry& frameGeometry, size_t index,
@@ -61,6 +62,8 @@ namespace NeneEngine
 
 	  private:
 		void ResolveMeshMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& draw);
+		[[nodiscard]] Diligent::IPipelineState* ResolveSkinPipeline(
+		    DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& ordinary);
 
 		eastl::vector<PreparedDraw> m_preparedDraws;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;

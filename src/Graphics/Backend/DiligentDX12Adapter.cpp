@@ -157,6 +157,16 @@ namespace NeneEngine
 		return m_shared && m_shared->device && m_shared->immediateContext;
 	}
 
+	bool DiligentDX12Adapter::SupportsSkinMaterial(ShaderId shader, TextureId texture)
+	{
+		return SupportsSkinGeometry() && m_drawPreparation.SupportsSkinMaterial(*m_shared, shader, texture);
+	}
+
+	bool DiligentDX12Adapter::ReserveSkinPalettes(size_t count)
+	{
+		return SupportsSkinGeometry() && m_frameSkinPalettes.Reserve(*m_shared->device, count);
+	}
+
 	SkinGeometryBinding DiligentDX12Adapter::ResolveSkinGeometry(
 	    const eastl::shared_ptr<const PackedSkinnedGeometry>& model, ResourceLoadQueue& loads)
 	{
