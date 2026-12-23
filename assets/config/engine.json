@@ -33,6 +33,7 @@
       "AnimationToggleMovementTransition": ["G"],
       "AnimationSlowPlayback": ["D1"],
       "AnimationFastPlayback": ["D2"],
+      "CycleAnimationSocket": ["H"],
       "PlayerJump": ["Enter"],
       "DuelAttack": ["J"],
       "DuelFire": ["K"],

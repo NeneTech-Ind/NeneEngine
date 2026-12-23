@@ -19,6 +19,7 @@ namespace NeneEngine::ECS
 	{
 		eastl::vector<AnimationSocket> sockets;
 		std::size_t initialSocket = 0;
+		bool cycleOnInput = false;
 	};
 
 	struct SocketAttachmentPose

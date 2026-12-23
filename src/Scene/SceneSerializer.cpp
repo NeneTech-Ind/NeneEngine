@@ -15,6 +15,7 @@
 #include "ECS/Components/PrimitiveControlComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/SocketAttachmentComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
@@ -91,7 +92,8 @@ namespace NeneEngine
 			CopyComponents<ECS::TagComponent, ECS::TransformComponent, ECS::CameraComponent,
 			               ECS::CameraControllerComponent, ECS::MeshRendererComponent, ECS::MovementComponent,
 			               ECS::PlayerControllerComponent, ECS::PrimitiveControlComponent, ECS::RigidbodyComponent,
-			               ECS::ColliderComponent, ECS::ScriptComponent, ECS::AnimationSceneClipsComponent>(
+			               ECS::ColliderComponent, ECS::ScriptComponent, ECS::AnimationSceneClipsComponent,
+			               ECS::SocketAttachmentComponent>(
 			    source, target, from, to, replace);
 		}
 

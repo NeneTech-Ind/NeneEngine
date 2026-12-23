@@ -4,6 +4,8 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/SocketAttachmentComponent.h"
 #include "ECS/World.h"
+#include "Input/IInputHandler.h"
+#include "Input/InputActions.h"
 
 namespace NeneEngine::ECS
 {
@@ -30,6 +32,11 @@ namespace NeneEngine::ECS
 
 	void SocketAttachmentSystem::Update(World& world, float)
 	{
+		UpdateAttachments(world, m_input && m_input->IsActionPressed(InputActions::CycleAnimationSocket));
+	}
+
+	void SocketAttachmentSystem::UpdateAttachments(World& world, bool cyclePressed)
+	{
 		auto& registry = world.GetRegistry();
 		for (Entity item : registry.view<SocketAttachmentPose>(entt::exclude<SocketAttachmentComponent>))
 			registry.remove<SocketAttachmentPose>(item);
@@ -38,13 +45,29 @@ namespace NeneEngine::ECS
 		{
 			const auto* pose = registry.try_get<SocketAttachmentPose>(item);
 			const auto active = pose ? pose->activeSocket : attachment.initialSocket;
-			if (!SetActiveSocket(world, item, active)) registry.remove<SocketAttachmentPose>(item);
+			const auto count = attachment.sockets.size();
+			bool switched = false;
+			if (cyclePressed && attachment.cycleOnInput && active < count)
+			{
+				for (std::size_t step = 1; step < count; ++step)
+				{
+					const auto candidate = (active + step) % count;
+					if (SetActiveSocket(world, item, candidate))
+					{
+						switched = true;
+						break;
+					}
+				}
+			}
+			if (!switched && !SetActiveSocket(world, item, active) &&
+			    (active == attachment.initialSocket || !SetActiveSocket(world, item, attachment.initialSocket)))
+				registry.remove<SocketAttachmentPose>(item);
 		}
 	}
 
 	void SocketAttachmentSystem::OnPlayStarted(World& world)
 	{
-		Update(world, 0.0f);
+		UpdateAttachments(world, false);
 	}
 
 	void SocketAttachmentSystem::OnPlayStopping(World& world)

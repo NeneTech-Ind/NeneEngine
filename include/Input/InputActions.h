@@ -30,6 +30,7 @@ namespace NeneEngine::InputActions
 	inline constexpr std::string_view AnimationToggleMovementTransition = "AnimationToggleMovementTransition";
 	inline constexpr std::string_view AnimationSlowPlayback = "AnimationSlowPlayback";
 	inline constexpr std::string_view AnimationFastPlayback = "AnimationFastPlayback";
+	inline constexpr std::string_view CycleAnimationSocket = "CycleAnimationSocket";
 	inline constexpr std::string_view PlayerJump = "PlayerJump";
 	inline constexpr std::string_view ToggleDebugDraw = "ToggleDebugDraw";
 } // namespace NeneEngine::InputActions

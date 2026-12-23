@@ -11,6 +11,7 @@
 #include "ECS/Components/PrimitiveControlComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/SocketAttachmentComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
@@ -209,6 +210,15 @@ namespace NeneEngine
 			        {"scale", ToJson(transform.scale)}};
 		}
 
+		nlohmann::json SerializeSocketAttachment(const ECS::SocketAttachmentComponent& attachment)
+		{
+			auto sockets = nlohmann::json::array();
+			for (const auto& socket : attachment.sockets)
+				sockets.push_back({{"joint", socket.joint}, {"offset", SerializeTransform(socket.offset)}});
+			return {{"sockets", std::move(sockets)}, {"initialSocket", attachment.initialSocket},
+			        {"cycleOnInput", attachment.cycleOnInput}};
+		}
+
 		nlohmann::json SerializeCamera(const ECS::CameraComponent& camera)
 		{
 			return {{"forward", ToJson(camera.forward)}, {"up", ToJson(camera.up)},
@@ -326,12 +336,40 @@ namespace NeneEngine
 			tag = std::move(parsed);
 		}
 
+		ECS::TransformComponent ReadTransform(const nlohmann::json& value)
+		{
+			return {ReadVec3(value.at("position")), ReadQuat(value.at("rotation")), ReadVec3(value.at("scale"))};
+		}
+
 		void DeserializeTransform(const nlohmann::json& value, ECS::World& world, ECS::Entity entity)
 		{
-			auto& transform = world.AddComponent<ECS::TransformComponent>(entity);
-			transform.position = ReadVec3(value.at("position"));
-			transform.rotation = ReadQuat(value.at("rotation"));
-			transform.scale = ReadVec3(value.at("scale"));
+			world.AddComponent<ECS::TransformComponent>(entity, ReadTransform(value));
+		}
+
+		void DeserializeSocketAttachment(const nlohmann::json& value, ECS::World& world, ECS::Entity entity)
+		{
+			const auto& sockets = value.at("sockets");
+			if (!sockets.is_array() || sockets.empty())
+				throw std::runtime_error("Socket attachment requires a nonempty array of sockets");
+
+			ECS::SocketAttachmentComponent attachment;
+			if (const auto initial = value.find("initialSocket"); initial != value.end())
+			{
+				if (!initial->is_number_integer() || initial->get<std::size_t>() >= sockets.size())
+					throw std::runtime_error("Socket attachment initial index is out of range");
+				attachment.initialSocket = initial->get<std::size_t>();
+			}
+			attachment.cycleOnInput = value.value("cycleOnInput", false);
+			for (const auto& entry : sockets)
+			{
+				ECS::AnimationSocket socket;
+				socket.joint = entry.at("joint").get<std::string>();
+				if (socket.joint.empty()) throw std::runtime_error("Socket attachment joint name must not be empty");
+				if (const auto offset = entry.find("offset"); offset != entry.end())
+					socket.offset = ReadTransform(*offset);
+				attachment.sockets.push_back(std::move(socket));
+			}
+			world.AddComponent<ECS::SocketAttachmentComponent>(entity, std::move(attachment));
 		}
 
 		void DeserializeCamera(const nlohmann::json& value, ECS::World& world, ECS::Entity entity)
@@ -527,6 +565,9 @@ namespace NeneEngine
 		const auto* transform = world.GetRegistry().try_get<ECS::TransformComponent>(entity);
 		if (transform != nullptr) entityJson["components"]["Transform"] = SerializeTransform(*transform);
 
+		if (const auto* attachment = world.GetRegistry().try_get<ECS::SocketAttachmentComponent>(entity))
+			entityJson["components"]["SocketAttachmentComponent"] = SerializeSocketAttachment(*attachment);
+
 		const auto* camera = world.GetRegistry().try_get<ECS::CameraComponent>(entity);
 		if (camera != nullptr) entityJson["components"]["CameraComponent"] = SerializeCamera(*camera);
 
@@ -615,6 +656,8 @@ namespace NeneEngine
 
 		if (components.contains("Tag")) DeserializeTag(components.at("Tag"), world, entity);
 		if (components.contains("Transform")) DeserializeTransform(components.at("Transform"), world, entity);
+		if (components.contains("SocketAttachmentComponent"))
+			DeserializeSocketAttachment(components.at("SocketAttachmentComponent"), world, entity);
 		if (components.contains("CameraComponent")) DeserializeCamera(components.at("CameraComponent"), world, entity);
 		if (components.contains("CameraControllerComponent"))
 			DeserializeCameraController(components.at("CameraControllerComponent"), world, entity);
