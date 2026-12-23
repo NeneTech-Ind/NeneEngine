@@ -122,25 +122,14 @@ namespace NeneEngine::ECS
 			return squared;
 		}
 
-		bool UpdateLOD(std::optional<double> distanceSquared, const AnimationSettings& settings, AnimationLODInfo& info,
-		               AnimationPlaybackStats& stats)
+		bool UpdateLOD(std::optional<double> distanceSquared, const AnimationSettings& settings, AnimationLODInfo& info)
 		{
 			const auto level = distanceSquared ? SelectLOD(*distanceSquared, settings, info) : AnimationLOD::Near;
 			std::uint32_t interval = 1;
-			switch (level)
-			{
-			case AnimationLOD::Near:
-				++stats.nearInstanceCount;
-				break;
-			case AnimationLOD::Medium:
-				++stats.mediumInstanceCount;
+			if (level == AnimationLOD::Medium)
 				interval = std::max(1u, settings.mediumUpdateInterval);
-				break;
-			case AnimationLOD::Far:
-				++stats.farInstanceCount;
+			else if (level == AnimationLOD::Far)
 				interval = std::max(1u, settings.farUpdateInterval);
-				break;
-			}
 			const bool changed = info.level != level || info.updateInterval != interval;
 			info.level = level;
 			info.updateInterval = interval;
@@ -214,32 +203,68 @@ namespace NeneEngine::ECS
 	{
 		auto& registry = world.GetRegistry();
 		AnimationPlaybackStats stats;
-		auto view = registry.view<AnimationPlaybackComponent>();
 		const auto startedAt = std::chrono::steady_clock::now();
 		const auto settings = registry.ctx().emplace<AnimationSettings>();
 		const auto camera = FindLODCamera(registry, settings);
-		for (auto [entity, playback] : view.each())
-		{
-			const auto previousState = playback.GetState();
-			const bool enteredState = playback.UpdatePlayback(deltaTime);
-			if (!playback.m_clip) continue;
-			++stats.activeInstanceCount;
 
-			auto& lod = playback.m_lod;
-			const bool changed = UpdateLOD(DistanceSquared(registry, entity, camera), settings, lod, stats);
+		m_poseUpdates.clear();
+		for (auto [entity, playback] : registry.view<AnimationPlaybackComponent>().each())
+		{
 			const auto* skin = VisibleSkin(registry, entity);
 			const bool appeared = skin && (!playback.m_skinVisible || !skin->geometry);
-			playback.m_skinVisible = skin != nullptr;
+			m_poseUpdates.push_back(
+			    {entity, &playback, skin, DistanceSquared(registry, entity, camera), playback.GetState(), appeared});
+		}
 
-			// Stagger work by entity so distant meshes do not all deform in the same frame.
-			const bool scheduled = (m_updateIndex + entt::to_integral(entity)) % lod.updateInterval == 0;
-			if (scheduled || changed || appeared || playback.m_forcePoseUpdate)
+		const auto evaluate = [this, &settings, deltaTime](uint32_t begin, uint32_t end)
+		{
+			for (uint32_t index = begin; index < end; ++index)
 			{
-				if (!enteredState) playback.EvaluatePose();
-				playback.m_forcePoseUpdate = false;
-				++lod.poseEvaluations;
+				auto& update = m_poseUpdates[index];
+				auto& playback = *update.playback;
+				const bool enteredState = playback.UpdatePlayback(deltaTime);
+				if (!playback.m_clip) continue;
+
+				auto& lod = playback.m_lod;
+				const bool changed = UpdateLOD(update.distanceSquared, settings, lod);
+				playback.m_skinVisible = update.skin != nullptr;
+
+				// Stagger work by entity so distant meshes do not all deform in the same frame.
+				const bool scheduled = (m_updateIndex + entt::to_integral(update.entity)) % lod.updateInterval == 0;
+				if (scheduled || changed || update.skinAppeared || playback.m_forcePoseUpdate)
+				{
+					if (!enteredState) playback.EvaluatePose();
+					playback.m_forcePoseUpdate = false;
+					++lod.poseEvaluations;
+					update.evaluated = true;
+				}
+			}
+		};
+		evaluate(0, static_cast<uint32_t>(m_poseUpdates.size()));
+
+		for (const auto& update : m_poseUpdates)
+		{
+			const auto entity = update.entity;
+			auto& playback = *update.playback;
+			if (!playback.m_clip) continue;
+			++stats.activeInstanceCount;
+			switch (playback.m_lod.level)
+			{
+			case AnimationLOD::Near:
+				++stats.nearInstanceCount;
+				break;
+			case AnimationLOD::Medium:
+				++stats.mediumInstanceCount;
+				break;
+			case AnimationLOD::Far:
+				++stats.farInstanceCount;
+				break;
+			}
+
+			if (update.evaluated)
+			{
 				++stats.evaluatedPoseCount;
-				if (skin && UpdateSkinnedMesh(registry, entity, *skin, playback)) ++stats.skinnedMeshCount;
+				if (update.skin && UpdateSkinnedMesh(registry, entity, *update.skin, playback)) ++stats.skinnedMeshCount;
 			}
 			else
 				++stats.skippedPoseCount;
@@ -247,7 +272,7 @@ namespace NeneEngine::ECS
 			const auto* clips = registry.try_get<AnimationSceneClipsComponent>(entity);
 			if (!clips) continue;
 			const auto state = playback.GetState();
-			if (clips->liveControls && state && state != previousState)
+			if (clips->liveControls && state && state != update.previousState)
 			{
 				NENE_LOG_INFO("Animation state: {}", AnimationStateMachine::StateName(*state));
 			}
@@ -363,6 +388,7 @@ namespace NeneEngine::ECS
 	{
 		auto& registry = world.GetRegistry();
 		m_updateIndex = 0;
+		m_poseUpdates.clear();
 		registry.ctx().erase<AnimationPlaybackStats>();
 		registry.clear<SkinnedMeshComponent>();
 		auto view = registry.view<AnimationPlaybackComponent>();

@@ -3,11 +3,17 @@
 #pragma once
 
 #include "ECS/Systems/ISystem.h"
+#include "Graphics/Runtime/AnimationStateMachine.h"
 
+#include <EASTL/vector.h>
 #include <cstdint>
+#include <optional>
 
 namespace NeneEngine::ECS
 {
+
+	struct AnimationPlaybackComponent;
+	struct SkinnedMeshComponent;
 
 	struct AnimationPlaybackStats
 	{
@@ -32,8 +38,20 @@ namespace NeneEngine::ECS
 		void OnSceneRestored(World& world) override;
 
 	  private:
+		struct PoseUpdate
+		{
+			Entity entity;
+			AnimationPlaybackComponent* playback;
+			const SkinnedMeshComponent* skin;
+			std::optional<double> distanceSquared;
+			std::optional<AnimationStateMachine::State> previousState;
+			bool skinAppeared;
+			bool evaluated = false;
+		};
+
 		void ResetPlayback(World& world);
 
+		eastl::vector<PoseUpdate> m_poseUpdates;
 		std::uint64_t m_updateIndex = 0;
 	};
 
