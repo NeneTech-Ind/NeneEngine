@@ -344,6 +344,9 @@ namespace
 
 		Require(palettes.Upload(*shared.device, context, poses) && palettes.GetView() != firstView,
 		        "Two palettes must grow the frame buffer and expose a new SRV");
+		const auto grownTextured = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		Require(grownTextured.binding && grownTextured.binding != textured.binding,
+		        "A palette buffer replacement must invalidate the old binding key");
 		item.textureId = {0xfffffffeu};
 		const auto fallback = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
 		Require(fallback.pipeline && fallback.binding && std::string_view(fallback.pipeline->GetDesc().Name) == "Skin Mesh PSO",
@@ -355,6 +358,15 @@ namespace
 		item.shaderId = shader.shaderId;
 		Require(!preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 1).binding,
 		        "An absent palette must not produce a draw binding");
+		const auto firstBinding = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		const auto secondBinding = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 2);
+		Require(firstBinding.binding && firstBinding.binding == secondBinding.binding &&
+		            firstBinding.paletteBase != secondBinding.paletteBase,
+		        "Instances must share one binding for the current palette buffer");
+		Require(!preparation.BeginFrame(), "A binding used in the previous frame must remain cached");
+		Require(preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0).binding == firstBinding.binding,
+		        "An unchanged mesh, texture and palette buffer must reuse its binding across frames");
+		Require(preparation.BeginFrame(), "Unused variants must be evicted");
 
 		Viewport viewport{};
 		viewport.Width = static_cast<float>(target.width);

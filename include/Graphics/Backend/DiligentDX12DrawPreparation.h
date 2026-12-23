@@ -8,6 +8,7 @@
 #include "../external/DiligentEngine/DiligentCore/Graphics/GraphicsEngine/interface/ShaderResourceBinding.h"
 
 #include <EASTL/span.h>
+#include <EASTL/unordered_map.h>
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
 
@@ -58,14 +59,36 @@ namespace NeneEngine
 		{
 			return {m_preparedDraws.data(), m_preparedDraws.size()};
 		}
-		void ClearSortedDraws() { m_preparedDraws.clear(); }
+		bool BeginFrame();
+		bool Clear();
 
 	  private:
+		struct SkinBindingKey
+		{
+			Diligent::IPipelineState* pipeline;
+			Diligent::IBufferView* influences;
+			Diligent::IBufferView* palettes;
+			TextureId texture;
+			bool operator==(const SkinBindingKey&) const = default;
+		};
+
+		struct SkinBindingHash
+		{
+			size_t operator()(const SkinBindingKey& key) const noexcept;
+		};
+
+		struct CachedSkinBinding
+		{
+			Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> binding;
+			bool used = true;
+		};
+
 		void ResolveMeshMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& draw);
 		[[nodiscard]] Diligent::IPipelineState* ResolveSkinPipeline(
 		    DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& ordinary);
 
 		eastl::vector<PreparedDraw> m_preparedDraws;
+		eastl::unordered_map<SkinBindingKey, CachedSkinBinding, SkinBindingHash> m_skinBindings;
 		eastl::unordered_set<uint64_t> m_reportedTextureFallbacks;
 	};
 

@@ -46,6 +46,7 @@ namespace NeneEngine
 		[[nodiscard]] bool IsDeviceReady(const char* operation) const;
 		void SetTransferQueueEnabled(bool enabled);
 		void RunOnTransferQueue(const eastl::function<void()>& record);
+		void RetireTransferResources();
 		[[nodiscard]] bool UsesTransferQueue() const;
 
 		Diligent::RefCntAutoPtr<Diligent::IRenderDevice> device;

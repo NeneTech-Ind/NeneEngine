@@ -142,6 +142,13 @@ namespace NeneEngine
 		transferEnabled.store(enabled, std::memory_order_relaxed);
 	}
 
+	void DiligentDX12SharedDevice::RetireTransferResources()
+	{
+		if (!transferContext) return;
+		std::scoped_lock lock(transferMutex);
+		transferContext->WaitForIdle();
+	}
+
 	bool DiligentDX12SharedDevice::UsesTransferQueue() const
 	{
 		return device && transferContext && transferEnabled.load(std::memory_order_relaxed);

@@ -103,7 +103,7 @@ namespace NeneEngine
 		m_renderQueue.clear();
 		m_frameGeometry.Clear();
 		m_debugLines.clear();
-		m_drawPreparation.ClearSortedDraws();
+		if (m_drawPreparation.Clear() && m_shared) m_shared->RetireTransferResources();
 		m_frameSkinPalettes = {};
 		m_submissionStats = {};
 		m_frameActive = false;
@@ -276,7 +276,7 @@ namespace NeneEngine
 		m_frameActive = false;
 		m_renderQueue.clear();
 		m_debugLines.clear();
-		m_drawPreparation.ClearSortedDraws();
+		if (m_drawPreparation.BeginFrame() && m_shared) m_shared->RetireTransferResources();
 		m_submissionStats = {};
 		if (!m_shared || !m_shared->immediateContext) return;
 		m_shared->resources.PruneSkinGeometry();

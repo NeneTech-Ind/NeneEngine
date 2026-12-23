@@ -9,6 +9,7 @@
 #include "Graphics/Backend/DiligentDX12SharedDevice.h"
 
 #include <EASTL/sort.h>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -18,6 +19,41 @@
 
 namespace NeneEngine
 {
+	size_t DiligentDX12DrawPreparation::SkinBindingHash::operator()(const SkinBindingKey& key) const noexcept
+	{
+		const std::hash<const void*> hash;
+		return hash(key.pipeline) ^ std::rotl(hash(key.influences), 7) ^
+		       std::rotl(hash(key.palettes), 17) ^ std::rotl(std::hash<uint32_t>{}(key.texture.value), 23);
+	}
+
+	bool DiligentDX12DrawPreparation::BeginFrame()
+	{
+		m_preparedDraws.clear();
+		bool released = false;
+		for (auto it = m_skinBindings.begin(); it != m_skinBindings.end();)
+		{
+			if (it->second.used)
+			{
+				it->second.used = false;
+				++it;
+			}
+			else
+			{
+				it = m_skinBindings.erase(it);
+				released = true;
+			}
+		}
+		return released;
+	}
+
+	bool DiligentDX12DrawPreparation::Clear()
+	{
+		m_preparedDraws.clear();
+		const bool released = !m_skinBindings.empty();
+		m_skinBindings.clear();
+		m_reportedTextureFallbacks.clear();
+		return released;
+	}
 
 	namespace
 	{
@@ -145,13 +181,23 @@ namespace NeneEngine
 
 		SkinMaterial material{};
 		material.pipeline = pipeline;
+		material.paletteBase = range.first;
+		material.textureId = ordinary.textureId;
+		const SkinBindingKey key{pipeline, geometry.influenceBuffer->GetDefaultView(Diligent::BUFFER_VIEW_SHADER_RESOURCE),
+		                         palettes.GetView(), ordinary.textureId};
+		if (const auto cached = m_skinBindings.find(key); cached != m_skinBindings.end())
+		{
+			cached->second.used = true;
+			material.binding = cached->second.binding;
+			return material;
+		}
 		pipeline->CreateShaderResourceBinding(&material.binding, true);
 		if (!material.binding) return {};
 		auto* influences = material.binding->GetVariableByName(Diligent::SHADER_TYPE_VERTEX, "SkinInfluences");
 		auto* matrices = material.binding->GetVariableByName(Diligent::SHADER_TYPE_VERTEX, "SkinPalettes");
 		if (!influences || !matrices) return {};
-		influences->Set(geometry.influenceBuffer->GetDefaultView(Diligent::BUFFER_VIEW_SHADER_RESOURCE));
-		matrices->Set(palettes.GetView());
+		influences->Set(key.influences);
+		matrices->Set(key.palettes);
 		if (ordinary.textureId.IsValid())
 		{
 			auto* textureVariable = material.binding->GetVariableByName(Diligent::SHADER_TYPE_PIXEL, "g_Texture");
@@ -159,8 +205,7 @@ namespace NeneEngine
 			if (!textureVariable || !texture) return {};
 			textureVariable->Set(texture->shaderResourceView);
 		}
-		material.paletteBase = range.first;
-		material.textureId = ordinary.textureId;
+		m_skinBindings.emplace(key, CachedSkinBinding{material.binding});
 		return material;
 	}
 
