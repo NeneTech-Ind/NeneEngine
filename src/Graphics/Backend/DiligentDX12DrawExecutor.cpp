@@ -211,8 +211,11 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 		               DrawExecutionState& state)
 		{
 			if (items.empty()) return;
-			stats.frameMeshUploads = frameGeometry.Upload(*shared.device, *shared.immediateContext, items);
+			const auto uploads = frameGeometry.Upload(*shared.device, *shared.immediateContext, items);
+			stats.frameMeshUploads = uploads.meshes;
+			stats.frameMeshUploadBytes = uploads.bytes;
 			const auto* palettes = UploadSkinPalettes(shared, frameSkinPalettes, items);
+			if (palettes) stats.skinPaletteUploadBytes = palettes->GetUploadedBytes();
 			const bool sorted = sortRenderItems && items.size() >= 2;
 			if (sorted)
 			{

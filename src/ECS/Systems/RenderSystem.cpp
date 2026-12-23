@@ -385,9 +385,19 @@ namespace NeneEngine::ECS
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
 			const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
-			if (skin != nullptr && skin->geometry && skin->Matches(meshRenderer))
+			if (skin != nullptr && skin->Matches(meshRenderer) &&
+			    (skin->HasPoseGeometry() || skin->selectedSource == SkinGeometrySource::GPU))
 			{
-				record.frameMesh = skin->geometry;
+				if (skin->selectedSource == SkinGeometrySource::GPU && skin->palette)
+				{
+					const auto geometry = skin->gpuGeometry.find(m_renderer->GetResourceDomainKey());
+					if (geometry == skin->gpuGeometry.end()) continue;
+					record.skin = SkinDraw{geometry->second, skin->palette};
+				}
+				else if (skin->geometry)
+					record.frameMesh = skin->geometry;
+				else
+					continue;
 				record.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
 				record.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
 				m_drawRecords.push_back(std::move(record));
@@ -441,6 +451,7 @@ namespace NeneEngine::ECS
 				             item.shaderId = record.shaderId;
 				             item.textureId = record.textureId;
 				             item.frameMesh = record.frameMesh;
+				             item.skin = record.skin;
 				             item.objectCount = 1;
 			             }
 		             });

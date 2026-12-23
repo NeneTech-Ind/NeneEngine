@@ -43,6 +43,8 @@ namespace NeneEngine
 		eastl::shared_ptr<IMeshUploadData> PrepareMesh(const MeshData& meshData) const override;
 		GPUMesh UploadMesh(const IMeshUploadData& data) override;
 		[[nodiscard]] bool SupportsSkinGeometry() const override;
+		[[nodiscard]] bool SupportsSkinMaterial(ShaderId shader, TextureId texture) override;
+		[[nodiscard]] bool ReserveSkinPalettes(size_t count) override;
 		[[nodiscard]] SkinGeometryBinding ResolveSkinGeometry(const eastl::shared_ptr<const PackedSkinnedGeometry>& model,
 		                                                      ResourceLoadQueue& loads) override;
 		GPUTexture CreateTexture2D(const TextureResource& texture) override;

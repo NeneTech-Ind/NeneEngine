@@ -36,6 +36,8 @@ namespace NeneEngine
 		virtual eastl::shared_ptr<IMeshUploadData> PrepareMesh(const MeshData& meshData) const = 0;
 		virtual GPUMesh UploadMesh(const IMeshUploadData& data) = 0;
 		[[nodiscard]] virtual bool SupportsSkinGeometry() const { return false; }
+		[[nodiscard]] virtual bool SupportsSkinMaterial(ShaderId, TextureId) { return false; }
+		[[nodiscard]] virtual bool ReserveSkinPalettes(size_t) { return false; }
 		[[nodiscard]] virtual SkinGeometryBinding ResolveSkinGeometry(
 		    const eastl::shared_ptr<const PackedSkinnedGeometry>& /*model*/, ResourceLoadQueue& /*loads*/)
 		{

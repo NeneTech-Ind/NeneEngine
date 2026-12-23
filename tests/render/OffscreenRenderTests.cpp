@@ -307,6 +307,12 @@ namespace
 		Require(shader.IsValid() && custom.IsValid() && resource, "Expected the stock and custom materials");
 		const auto texture = renderer.CreateTexture2D(resource->GetData());
 		Require(texture.IsValid(), "Expected the character texture");
+		Require(renderer.SupportsSkinMaterial(shader.shaderId, texture.textureId) &&
+		            renderer.SupportsSkinMaterial(shader.shaderId, {}) &&
+		            !renderer.SupportsSkinMaterial(custom.shaderId, texture.textureId),
+		        "Skinning preflight must agree with the selected stock, white and custom material pipelines");
+		Require(!renderer.ReserveSkinPalettes(size_t{1} << 28) && renderer.ReserveSkinPalettes(geometry.paletteCount),
+		        "Invalid palette capacity must fail without preventing a valid reservation");
 
 		const auto original = renderer.GetRenderTarget();
 		const auto target = renderer.CreateRenderTarget(128, 80);
@@ -601,6 +607,9 @@ namespace
 			            stats.gpuSkinDrawCalls == skinDraws && stats.frameMeshUploads == uploads &&
 			            stats.debugDrawCalls == 0,
 			        "Submission must use the expected skin draws and CPU mesh uploads without primitive fallback");
+			Require((stats.frameMeshUploadBytes > 0) == (uploads > 0) &&
+			            (stats.skinPaletteUploadBytes > 0) == (skinDraws > 0),
+			        "CPU mesh uploads and GPU palette uploads must be counted separately");
 			auto image = renderer.ReadRenderTarget(target.id);
 			renderer.Present(0);
 			return image;

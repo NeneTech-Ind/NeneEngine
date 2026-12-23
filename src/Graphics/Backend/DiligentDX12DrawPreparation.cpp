@@ -110,6 +110,26 @@ namespace NeneEngine
 		}
 	}
 
+	Diligent::IPipelineState* DiligentDX12DrawPreparation::ResolveSkinPipeline(
+	    DiligentDX12SharedDevice& shared, const RenderItem& item, PreparedDraw& ordinary)
+	{
+		ResolveMeshMaterial(shared, item, ordinary);
+		if (!ordinary.shaderResourceBinding) return nullptr;
+		return ordinary.pipeline == shared.meshPipeline.pipelineState.RawPtr()
+		           ? shared.skinMeshPipeline.pipelineState.RawPtr()
+		           : shared.resources.FindSkinPipeline(item.shaderId, ordinary.textureId, ordinary.pipeline);
+	}
+
+	bool DiligentDX12DrawPreparation::SupportsSkinMaterial(DiligentDX12SharedDevice& shared, ShaderId shader,
+	                                                      TextureId texture)
+	{
+		RenderItem item;
+		item.shaderId = shader;
+		item.textureId = texture;
+		PreparedDraw ordinary{};
+		return ResolveSkinPipeline(shared, item, ordinary) != nullptr;
+	}
+
 	DiligentDX12DrawPreparation::SkinMaterial DiligentDX12DrawPreparation::PrepareSkinMaterial(
 	    DiligentDX12SharedDevice& shared, const RenderItem& item,
 	    const DiligentDX12Resources::UploadedSkinGeometry& geometry, const DiligentDX12FrameSkinPalettes& palettes,
@@ -120,11 +140,8 @@ namespace NeneEngine
 			return {};
 
 		PreparedDraw ordinary{};
-		ResolveMeshMaterial(shared, item, ordinary);
-		auto* pipeline = ordinary.pipeline == shared.meshPipeline.pipelineState.RawPtr()
-		                     ? shared.skinMeshPipeline.pipelineState.RawPtr()
-		                     : shared.resources.FindSkinPipeline(item.shaderId, ordinary.textureId, ordinary.pipeline);
-		if (!pipeline || !ordinary.shaderResourceBinding) return {};
+		auto* pipeline = ResolveSkinPipeline(shared, item, ordinary);
+		if (!pipeline) return {};
 
 		SkinMaterial material{};
 		material.pipeline = pipeline;

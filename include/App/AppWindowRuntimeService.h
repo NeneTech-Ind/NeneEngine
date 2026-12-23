@@ -22,9 +22,10 @@ namespace NeneEngine
 	class AppWindowRuntimeService final
 	{
 	  public:
-		void SetAssetResolver(SceneAssetResolver& assets)
+		void SetAssetResolver(SceneAssetResolver& assets, ResourceLoadQueue& loads)
 		{
 			m_assets = &assets;
+			m_loads = &loads;
 			m_windowContextFactory.SetAssetResolver(assets);
 		}
 		void SetJobSystem(JobSystem& jobs) { m_windowContextFactory.SetJobSystem(jobs); }
@@ -62,15 +63,19 @@ namespace NeneEngine
 		                         bool isMain);
 		void AddAppSystem(eastl::unique_ptr<ECS::ISystem> system);
 		void HandleWindowResize(size_t windowIndex, uint32_t width, uint32_t height);
+		void PrepareSkinning(bool finalize);
 		[[nodiscard]] AppWindowContext* FindMainWindow();
 
 		ECS::World* m_world = nullptr;
 		SceneAssetResolver* m_assets = nullptr;
+		ResourceLoadQueue* m_loads = nullptr;
 		eastl::vector<IRenderAdapter*> m_visibilityRenderers;
+		eastl::vector<IRenderAdapter*> m_skinRenderers;
 		AppSecondaryCameraFactory m_secondaryCameraFactory;
 		AppWindowContextFactory m_windowContextFactory;
 		eastl::vector<AppWindowContext> m_windows;
 		bool m_vsync = true;
+		bool m_forceCpuSkinning = false;
 		const IWindow::SizeMoveHandler* m_sizeMoveHandler = nullptr;
 		eastl::vector<eastl::unique_ptr<ECS::ISystem>> m_appSystems;
 	};

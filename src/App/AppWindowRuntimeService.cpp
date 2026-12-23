@@ -6,18 +6,31 @@
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
 #include "ECS/Components/CameraComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/RenderSettings.h"
 #include "ECS/Systems/CameraControllerSystem.h"
+#include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/Systems/DebugDrawControlSystem.h"
 #include "ECS/World.h"
 #include "Graphics/Backend/ScopedRenderDebugGroup.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <format>
+#include <string_view>
 
 namespace NeneEngine
 {
+	namespace
+	{
+		bool CanRender(const AppWindowContext& context)
+		{
+			return context.window && !context.window->ShouldClose() && !context.window->IsMinimized() &&
+			       context.renderer && context.renderSystem;
+		}
+	}
+
 	AppWindowRuntimeService::~AppWindowRuntimeService()
 	{
 		Shutdown();
@@ -28,6 +41,8 @@ namespace NeneEngine
 	{
 		Shutdown();
 		m_world = &world;
+		const char* forceCpu = std::getenv("NENE_FORCE_CPU_SKINNING");
+		m_forceCpuSkinning = forceCpu && std::string_view(forceCpu) == "1";
 
 		if (config.windows.empty())
 		{
@@ -251,6 +266,21 @@ namespace NeneEngine
 	{
 		if (m_world == nullptr) return;
 		for (auto& system : m_appSystems) system->Update(*m_world, deltaTime);
+		PrepareSkinning(false);
+	}
+
+	void AppWindowRuntimeService::PrepareSkinning(bool finalize)
+	{
+		auto& context = m_world->GetRegistry().ctx();
+		auto* settings = context.find<ECS::SkinningSettings>();
+		if (!settings && !m_forceCpuSkinning)
+			settings = &context.emplace<ECS::SkinningSettings>(ECS::SkinningSettings{ECS::SkinningMode::Auto});
+		if (!settings || (settings->mode == ECS::SkinningMode::ForceCPU && !settings->hasGpuSelection)) return;
+		m_skinRenderers.clear();
+		for (const auto& context : m_windows)
+			if (CanRender(context)) m_skinRenderers.push_back(context.renderer.get());
+		ECS::AnimationPlaybackSystem::PrepareSkinning(
+		    *m_world, m_assets, m_loads, {m_skinRenderers.data(), m_skinRenderers.size()}, finalize);
 	}
 
 	void AppWindowRuntimeService::UpdateAssetPathContext()
@@ -261,6 +291,8 @@ namespace NeneEngine
 	void AppWindowRuntimeService::SyncSceneVisibility()
 	{
 		if (m_world == nullptr) return;
+		// Window configuration and material readiness may have changed after the world update.
+		PrepareSkinning(true);
 
 		m_visibilityRenderers.clear();
 		for (const auto& window : m_windows)
@@ -273,16 +305,10 @@ namespace NeneEngine
 	{
 		if (m_world == nullptr) return;
 
-		const auto canRender = [](const AppWindowContext& windowContext)
-		{
-			return windowContext.window && !windowContext.window->ShouldClose() &&
-			       !windowContext.window->IsMinimized() && windowContext.renderer && windowContext.renderSystem;
-		};
-
 		size_t lastRenderedIndex = m_windows.size();
 		for (size_t index = 0; index < m_windows.size(); ++index)
 		{
-			if (canRender(m_windows[index])) lastRenderedIndex = index;
+			if (CanRender(m_windows[index])) lastRenderedIndex = index;
 		}
 
 		auto& diagnostics = m_world->GetRegistry().ctx().emplace<ECS::RenderFrameStats>();
@@ -309,7 +335,7 @@ namespace NeneEngine
 				view.state = ECS::RenderViewState::Minimized;
 				continue;
 			}
-			if (!canRender(windowContext)) continue;
+			if (!CanRender(windowContext)) continue;
 
 			NENE_PROFILE_SCOPE("Render Camera");
 			const std::string markerName = std::format(

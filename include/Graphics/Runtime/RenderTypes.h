@@ -236,6 +236,8 @@ namespace NeneEngine
 		uint32_t debugDrawCalls = 0;
 		uint32_t gpuSkinDrawCalls = 0;
 		uint32_t frameMeshUploads = 0;
+		uint64_t frameMeshUploadBytes = 0;
+		uint64_t skinPaletteUploadBytes = 0;
 		uint32_t skippedObjects = 0;
 		uint32_t width = 0;
 		uint32_t height = 0;
