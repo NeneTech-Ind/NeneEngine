@@ -28,6 +28,12 @@ namespace NeneEngine::ECS
 		eastl::optional<LocalAabb> localBounds;
 		eastl::shared_ptr<const SkinPose> lastPose;
 		SkinGeometrySource selectedSource = SkinGeometrySource::CPU;
+		eastl::shared_ptr<const eastl::vector<glm::mat4>> palette;
+		eastl::unordered_map<uintptr_t, eastl::shared_ptr<const IGPUSkinGeometry>> gpuGeometry;
+		bool needsCpuFallback = false;
+		bool paletteFailed = false;
+
+		[[nodiscard]] bool HasPoseGeometry() const { return geometry || palette; }
 
 		[[nodiscard]] bool Matches(const MeshRendererComponent& renderer) const
 		{

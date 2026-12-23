@@ -262,10 +262,10 @@ namespace NeneEngine
 	{
 		if (m_world == nullptr) return;
 		for (auto& system : m_appSystems) system->Update(*m_world, deltaTime);
-		PrepareSkinning();
+		PrepareSkinning(false);
 	}
 
-	void AppWindowRuntimeService::PrepareSkinning()
+	void AppWindowRuntimeService::PrepareSkinning(bool finalize)
 	{
 		const auto* settings = m_world->GetRegistry().ctx().find<ECS::SkinningSettings>();
 		if (!settings || (settings->mode == ECS::SkinningMode::ForceCPU && !settings->hasGpuSelection)) return;
@@ -273,7 +273,7 @@ namespace NeneEngine
 		for (const auto& context : m_windows)
 			if (CanRender(context)) m_skinRenderers.push_back(context.renderer.get());
 		ECS::AnimationPlaybackSystem::PrepareSkinning(
-		    *m_world, m_assets, m_loads, {m_skinRenderers.data(), m_skinRenderers.size()});
+		    *m_world, m_assets, m_loads, {m_skinRenderers.data(), m_skinRenderers.size()}, finalize);
 	}
 
 	void AppWindowRuntimeService::UpdateAssetPathContext()
@@ -285,7 +285,7 @@ namespace NeneEngine
 	{
 		if (m_world == nullptr) return;
 		// Window configuration and material readiness may have changed after the world update.
-		PrepareSkinning();
+		PrepareSkinning(true);
 
 		m_visibilityRenderers.clear();
 		for (const auto& window : m_windows)

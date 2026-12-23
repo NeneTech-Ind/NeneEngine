@@ -6,6 +6,7 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/AnimationPlaybackComponent.h"
 #include "ECS/Components/AnimationSceneClipsComponent.h"
+#include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/SkinnedMeshComponent.h"
@@ -13,6 +14,7 @@
 #include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/PlayerControllerSystem.h"
+#include "ECS/Systems/RenderSystem.h"
 #include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
@@ -879,9 +881,11 @@ namespace
 				ResourceLoadState state = ResourceLoadState::Ready;
 				size_t reserved = 0;
 				size_t requests = 0;
+				eastl::vector<RenderItem> submitted;
 				eastl::shared_ptr<const IGPUSkinGeometry> handle = eastl::make_shared<IGPUSkinGeometry>();
 
 				bool SupportsSkinGeometry() const override { return true; }
+				void SubmitRenderItem(const RenderItem& item) override { submitted.push_back(item); }
 				bool SupportsSkinMaterial(ShaderId, TextureId) override { return supportsMaterial; }
 				bool ReserveSkinPalettes(size_t count) override
 				{
@@ -935,6 +939,43 @@ namespace
 			           first.reserved == imported.GetPackedGeometry()->GetPaletteSize() && first.reserved == second.reserved,
 			       "Both windows must reserve palette storage before selecting GPU");
 
+			auto& playback = selectionWorld.AddComponent<AnimationPlaybackComponent>(entity);
+			const auto* loop = model->GetData().FindClip("Idle");
+			Expect(loop && playback.BindSkeleton(imported.GetSkeleton().GetSharedSkeleton()) &&
+			           playback.Play(eastl::shared_ptr<const AnimationClip>(model, loop), Mode::Loop),
+			       "Expected playback on the same model for both paths");
+			AnimationPlaybackSystem animation;
+			animation.Update(selectionWorld, 0.125f);
+			const auto& gpuWork = selectionWorld.GetRegistry().ctx().get<SkinningWorkStats>();
+			Expect(skin.palette && !skin.geometry && gpuWork.cpuDeformations == 0 && gpuWork.palettesBuilt == 1,
+			       "GPU pose updates must not deform the CPU mesh");
+			MeshData gpuReference;
+			Expect(DeformSkinnedModel(imported, playback.GetModelSpacePose(), gpuReference),
+			       "Expected an independent CPU reference for the GPU pose");
+			ExpectConservativeBounds(*imported.GetPackedGeometry(), *skin.palette, gpuReference);
+			const auto retained = skin.palette;
+			prepare(2);
+			Expect(skin.palette == retained && selectionWorld.GetRegistry().ctx().get<SkinningWorkStats>().palettesBuilt == 1,
+			       "Render preflight must reuse the prepared pose on consecutive frames");
+			selectionWorld.AddComponent<TransformComponent>(entity);
+			const auto camera = selectionWorld.CreateEntity("Skin camera");
+			selectionWorld.AddComponent<CameraComponent>(camera);
+			selectionWorld.AddComponent<TransformComponent>(camera);
+			selectionWorld.SyncVisibility(nullptr, {});
+			const auto* worldBounds = selectionWorld.GetVisibilityRegistry().FindBounds(entity);
+			Expect(worldBounds && worldBounds->has_value(), "GPU poses must publish their bounds to visibility");
+			const Entity candidates[] = {entity};
+			const eastl::span<const Entity> visible(candidates);
+			RenderSystem firstRender(&first, camera);
+			RenderSystem secondRender(&second, camera);
+			firstRender.Render(selectionWorld, visible);
+			secondRender.Render(selectionWorld, visible);
+			Expect(first.submitted.size() == 1 && second.submitted.size() == 1 && first.submitted.front().skin &&
+			           second.submitted.front().skin && first.submitted.front().skin->geometry == first.handle &&
+			           second.submitted.front().skin->geometry == second.handle && !first.submitted.front().frameMesh &&
+			           first.submitted.front().skin->palette == retained,
+			       "Both renderers must receive the same immutable pose with their own GPU geometry");
+
 			auto pose = eastl::make_shared<SkinPose>();
 			pose->matrices.resize(imported.GetSkeleton().GetSkeleton().num_joints(), ozz::math::Float4x4::identity());
 			for (auto& matrix : pose->matrices)
@@ -946,9 +987,18 @@ namespace
 			skin.geometry = eastl::make_shared<MeshData>(imported.GetPackedGeometry()->GetGeometry());
 			second.reserveSucceeds = false;
 			prepare(2);
-			Expect(skin.selectedSource == SkinGeometrySource::CPU && skin.geometry && skin.localBounds &&
+			Expect(skin.selectedSource == SkinGeometrySource::CPU && skin.geometry && !skin.palette && skin.localBounds &&
 			           skin.geometry->vertices.front().position == expected.vertices.front().position,
 			       "A late allocation failure must restore CPU geometry from the saved pose");
+			first.submitted.clear();
+			second.submitted.clear();
+			firstRender.Render(selectionWorld, visible);
+			secondRender.Render(selectionWorld, visible);
+			const auto& cpuWork = selectionWorld.GetRegistry().ctx().get<SkinningWorkStats>();
+			Expect(first.submitted.size() == 1 && second.submitted.size() == 1 &&
+			           first.submitted.front().frameMesh == skin.geometry && second.submitted.front().frameMesh == skin.geometry &&
+			           !first.submitted.front().skin && cpuWork.cpuDeformations == 1 && cpuWork.cpuFallbacks == 1,
+			       "A late failure must submit only the shared CPU fallback to both windows");
 		}
 		const auto* idle = model ? model->GetData().FindClip("Idle") : nullptr;
 		Expect(idle && idle->GetDurationSeconds() > 0.0, "Expected a looping Idle clip for the stress scene");

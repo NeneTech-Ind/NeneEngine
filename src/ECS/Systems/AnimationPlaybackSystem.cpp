@@ -161,18 +161,50 @@ namespace NeneEngine::ECS
 		{
 			auto geometry = eastl::make_shared<MeshData>();
 			const bool deformed = DeformSkinnedModel(*skin.model, pose, *geometry);
+			auto& work = registry.ctx().emplace<SkinningWorkStats>();
+			++work.cpuDeformations;
+			if (const auto* settings = registry.ctx().find<SkinningSettings>();
+			    settings && settings->mode == SkinningMode::Auto)
+				++work.cpuFallbacks;
 			registry.patch<SkinnedMeshComponent>(entity,
 			                                     [&](SkinnedMeshComponent& mesh)
 			                                     {
 				                                     mesh.localBounds =
 				                                         deformed ? ComputeLocalBounds(*geometry) : eastl::nullopt;
 				                                     mesh.geometry = deformed ? std::move(geometry) : nullptr;
+				                                     mesh.palette.reset();
+				                                     mesh.needsCpuFallback = false;
 			                                     });
 			return deformed;
 		}
 
-		bool UpdateSkinnedMesh(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
-		                       const AnimationPlaybackComponent& playback)
+		bool PublishSkinPose(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
+		                     ozz::span<const ozz::math::Float4x4> pose)
+		{
+			if (skin.selectedSource == SkinGeometrySource::GPU)
+			{
+				const auto& packed = *skin.model->GetPackedGeometry();
+				auto palette = eastl::make_shared<eastl::vector<glm::mat4>>();
+				if (packed.BuildPalette(pose, *palette))
+				{
+					const auto bounds = packed.ComputeLocalBounds({palette->data(), palette->size()});
+					registry.patch<SkinnedMeshComponent>(entity, [&](auto& mesh)
+					                                     {
+						                                     mesh.palette = std::move(palette);
+						                                     mesh.geometry.reset();
+						                                     mesh.localBounds = bounds;
+						                                     mesh.paletteFailed = false;
+					                                     });
+					++registry.ctx().emplace<SkinningWorkStats>().palettesBuilt;
+					return true;
+				}
+				registry.get<SkinnedMeshComponent>(entity).paletteFailed = true;
+			}
+			return PublishCpuSkin(registry, entity, skin, pose);
+		}
+
+		bool UpdateSkinPose(entt::registry& registry, Entity entity, const SkinnedMeshComponent& skin,
+		                    const AnimationPlaybackComponent& playback)
 		{
 			const auto pose = playback.GetModelSpacePose();
 			if (const auto* settings = registry.ctx().find<SkinningSettings>();
@@ -182,35 +214,38 @@ namespace NeneEngine::ECS
 				snapshot->matrices.assign(pose.begin(), pose.end());
 				registry.get<SkinnedMeshComponent>(entity).lastPose = std::move(snapshot);
 			}
-			return PublishCpuSkin(registry, entity, skin, pose);
+			else if (skin.lastPose)
+				registry.get<SkinnedMeshComponent>(entity).lastPose.reset();
+			return PublishSkinPose(registry, entity, skin, pose);
 		}
 
-		bool SkinResourcesReady(IRenderAdapter& renderer, SceneAssetResolver* assets, ResourceLoadQueue& loads,
-		                        const MeshRendererComponent& material,
-		                        const eastl::shared_ptr<const PackedSkinnedGeometry>& geometry)
+		eastl::shared_ptr<const IGPUSkinGeometry> ResolveSkinResources(
+		    IRenderAdapter& renderer, SceneAssetResolver* assets, ResourceLoadQueue& loads,
+		    const MeshRendererComponent& material, const eastl::shared_ptr<const PackedSkinnedGeometry>& geometry)
 		{
 			const auto binding = renderer.ResolveSkinGeometry(geometry, loads);
-			if (binding.state != ResourceLoadState::Ready || !binding.geometry) return false;
+			if (binding.state != ResourceLoadState::Ready || !binding.geometry) return {};
 			ShaderId shader{};
 			TextureId texture{};
 			if (!material.shaderPath.empty())
 			{
 				if (!assets || assets->GetShaderState(material.shaderPath, renderer) != ResourceLoadState::Ready)
-					return false;
+					return {};
 				shader = assets->Shader(material.shaderPath, renderer).shaderId;
 			}
 			if (!material.texturePath.empty())
 			{
 				if (!assets || assets->GetTextureState(material.texturePath, renderer) != ResourceLoadState::Ready)
-					return false;
+					return {};
 				texture = assets->Texture(material.texturePath, renderer).textureId;
 			}
-			return renderer.SupportsSkinMaterial(shader, texture);
+			if (!renderer.SupportsSkinMaterial(shader, texture)) return {};
+			return binding.geometry;
 		}
 	} // namespace
 
 	void AnimationPlaybackSystem::PrepareSkinning(World& world, SceneAssetResolver* assets, ResourceLoadQueue* loads,
-	                                              eastl::span<IRenderAdapter* const> renderers)
+	                                              eastl::span<IRenderAdapter* const> renderers, bool finalize)
 	{
 		auto& registry = world.GetRegistry();
 		auto* settings = registry.ctx().find<SkinningSettings>();
@@ -218,15 +253,19 @@ namespace NeneEngine::ECS
 		const bool useGpu = settings->mode == SkinningMode::Auto && loads && !renderers.empty() &&
 		                    std::ranges::all_of(renderers, [](auto* renderer)
 		                                        { return renderer && renderer->SupportsSkinGeometry(); });
+		bool pendingFallback = false;
 		const auto selectCpu = [&](Entity entity, SkinnedMeshComponent& skin)
 		{
-			if (skin.selectedSource == SkinGeometrySource::CPU) return;
+			skin.gpuGeometry.clear();
+			if (skin.selectedSource == SkinGeometrySource::GPU) skin.needsCpuFallback = true;
 			skin.selectedSource = SkinGeometrySource::CPU;
-			if (skin.lastPose && VisibleSkin(registry, entity))
+			skin.paletteFailed = false;
+			if (finalize && skin.needsCpuFallback && skin.lastPose && VisibleSkin(registry, entity))
 			{
 				const auto& pose = skin.lastPose->matrices;
 				PublishCpuSkin(registry, entity, skin, {pose.data(), pose.size()});
 			}
+			pendingFallback |= skin.needsCpuFallback;
 		};
 
 		eastl::vector<Entity> candidates;
@@ -243,8 +282,15 @@ namespace NeneEngine::ECS
 			const auto& packed = *skin.model->GetPackedGeometry();
 			const eastl::shared_ptr<const PackedSkinnedGeometry> geometry(skin.model, &packed);
 			bool ready = packed.GetPaletteSize() != 0 && packed.GetPaletteSize() <= SIZE_MAX - paletteCount;
+			skin.gpuGeometry.clear();
 			for (auto* renderer : renderers)
-				ready = SkinResourcesReady(*renderer, assets, *loads, *material, geometry) && ready;
+			{
+				auto handle = ResolveSkinResources(*renderer, assets, *loads, *material, geometry);
+				if (handle)
+					skin.gpuGeometry.insert_or_assign(renderer->GetResourceDomainKey(), std::move(handle));
+				else
+					ready = false;
+			}
 			if (!ready)
 			{
 				selectCpu(entity, skin);
@@ -259,12 +305,23 @@ namespace NeneEngine::ECS
 		for (Entity entity : candidates)
 		{
 			auto& skin = registry.get<SkinnedMeshComponent>(entity);
-			if (reserved)
-				skin.selectedSource = SkinGeometrySource::GPU;
-			else
+			if (!reserved)
+			{
 				selectCpu(entity, skin);
+				continue;
+			}
+			skin.selectedSource = SkinGeometrySource::GPU;
+			skin.needsCpuFallback = false;
+			if (!finalize || skin.palette || skin.paletteFailed) continue;
+			if (skin.lastPose)
+			{
+				const auto& pose = skin.lastPose->matrices;
+				PublishSkinPose(registry, entity, skin, {pose.data(), pose.size()});
+			}
+			else if (const auto* playback = registry.try_get<AnimationPlaybackComponent>(entity))
+				UpdateSkinPose(registry, entity, skin, *playback);
 		}
-		settings->hasGpuSelection = reserved;
+		registry.ctx().get<SkinningSettings>().hasGpuSelection = reserved || pendingFallback;
 	}
 
 	bool AnimationPlaybackSystem::ReloadStateMachine(World& world, Entity entity)
@@ -300,7 +357,7 @@ namespace NeneEngine::ECS
 		playback->EvaluatePose();
 		++playback->m_lod.poseEvaluations;
 		playback->m_forcePoseUpdate = true;
-		if (const auto* skin = VisibleSkin(registry, entity)) UpdateSkinnedMesh(registry, entity, *skin, *playback);
+		if (const auto* skin = VisibleSkin(registry, entity)) UpdateSkinPose(registry, entity, *skin, *playback);
 		NENE_LOG_INFO("Reloaded animation state machine '{}' in state '{}'", clips->stateMachinePath,
 		              AnimationStateMachine::StateName(*playback->GetState()));
 		return true;
@@ -324,7 +381,7 @@ namespace NeneEngine::ECS
 			auto& lod = playback.m_lod;
 			const bool changed = UpdateLOD(DistanceSquared(registry, entity, camera), settings, lod, stats);
 			const auto* skin = VisibleSkin(registry, entity);
-			const bool appeared = skin && (!playback.m_skinVisible || !skin->geometry);
+			const bool appeared = skin && (!playback.m_skinVisible || !skin->HasPoseGeometry());
 			playback.m_skinVisible = skin != nullptr;
 
 			// Stagger work by entity so distant meshes do not all deform in the same frame.
@@ -335,7 +392,7 @@ namespace NeneEngine::ECS
 				playback.m_forcePoseUpdate = false;
 				++lod.poseEvaluations;
 				++stats.evaluatedPoseCount;
-				if (skin && UpdateSkinnedMesh(registry, entity, *skin, playback)) ++stats.skinnedMeshCount;
+				if (skin && UpdateSkinPose(registry, entity, *skin, playback)) ++stats.skinnedMeshCount;
 			}
 			else
 				++stats.skippedPoseCount;
@@ -361,6 +418,12 @@ namespace NeneEngine::ECS
 		NENE_PROFILE_PLOT("Animation Evaluated Poses", stats.evaluatedPoseCount);
 		NENE_PROFILE_PLOT("Animation Skipped Poses", stats.skippedPoseCount);
 		NENE_PROFILE_PLOT("Animation Skinned Meshes", stats.skinnedMeshCount);
+		if (const auto* work = registry.ctx().find<SkinningWorkStats>())
+		{
+			NENE_PROFILE_PLOT("CPU Skin Deformations", work->cpuDeformations);
+			NENE_PROFILE_PLOT("Skin Palettes Built", work->palettesBuilt);
+			NENE_PROFILE_PLOT("CPU Skin Fallbacks", work->cpuFallbacks);
+		}
 		NENE_PROFILE_PLOT("Animation Near Instances", stats.nearInstanceCount);
 		NENE_PROFILE_PLOT("Animation Medium Instances", stats.mediumInstanceCount);
 		NENE_PROFILE_PLOT("Animation Far Instances", stats.farInstanceCount);
@@ -437,7 +500,7 @@ namespace NeneEngine::ECS
 				    entity, SkinnedMeshComponent{eastl::shared_ptr<const ImportedSkinnedModel>(model, &skin),
 				                                 renderer->meshPath, renderer->meshPart});
 				if (const auto* visible = VisibleSkin(registry, entity))
-					UpdateSkinnedMesh(registry, entity, *visible, instance);
+					UpdateSkinPose(registry, entity, *visible, instance);
 			}
 		}
 	}
@@ -460,6 +523,7 @@ namespace NeneEngine::ECS
 		auto& registry = world.GetRegistry();
 		m_updateIndex = 0;
 		registry.ctx().erase<AnimationPlaybackStats>();
+		registry.ctx().erase<SkinningWorkStats>();
 		registry.clear<SkinnedMeshComponent>();
 		auto view = registry.view<AnimationPlaybackComponent>();
 		for (auto [entity, playback] : view.each())

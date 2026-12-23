@@ -36,7 +36,7 @@ namespace NeneEngine
 		}
 	} // namespace
 
-	uint32_t DiligentDX12FrameGeometry::Upload(IRenderDevice& device, IDeviceContext& context,
+	DiligentDX12FrameGeometry::UploadStats DiligentDX12FrameGeometry::Upload(IRenderDevice& device, IDeviceContext& context,
 	                                        eastl::span<const RenderItem> items)
 	{
 		m_frameMeshRanges.clear();
@@ -49,16 +49,16 @@ namespace NeneEngine
 			vertexBytes += mesh->vertices.size() * sizeof(Vertex);
 			indexBytes += mesh->indices.size() * sizeof(uint32_t);
 		}
-		if (indexBytes == 0) return 0;
+		if (indexBytes == 0) return {};
 
 		NENE_PROFILE_SCOPE("Upload Frame Meshes");
 		EnsureFrameBuffer(device, m_frameVertices, "Frame Mesh Vertices", BIND_VERTEX_BUFFER, vertexBytes);
 		EnsureFrameBuffer(device, m_frameIndices, "Frame Mesh Indices", BIND_INDEX_BUFFER, indexBytes);
-		if (!m_frameVertices || !m_frameIndices) return 0;
+		if (!m_frameVertices || !m_frameIndices) return {};
 
 		MapHelper<uint8_t> vertices(&context, m_frameVertices, MAP_WRITE, MAP_FLAG_DISCARD);
 		MapHelper<uint8_t> indices(&context, m_frameIndices, MAP_WRITE, MAP_FLAG_DISCARD);
-		if (vertices == nullptr || indices == nullptr) return 0;
+		if (vertices == nullptr || indices == nullptr) return {};
 
 		m_frameMeshRanges.resize(items.size());
 		uint64_t vertexOffset = 0;
@@ -77,7 +77,7 @@ namespace NeneEngine
 			indexOffset += indexSize;
 			++uploaded;
 		}
-		return uploaded;
+		return {uploaded, vertexBytes + indexBytes};
 	}
 
 	void DiligentDX12FrameGeometry::Clear()

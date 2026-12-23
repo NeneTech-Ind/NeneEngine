@@ -63,7 +63,7 @@ namespace NeneEngine
 		                         bool isMain);
 		void AddAppSystem(eastl::unique_ptr<ECS::ISystem> system);
 		void HandleWindowResize(size_t windowIndex, uint32_t width, uint32_t height);
-		void PrepareSkinning();
+		void PrepareSkinning(bool finalize);
 		[[nodiscard]] AppWindowContext* FindMainWindow();
 
 		ECS::World* m_world = nullptr;

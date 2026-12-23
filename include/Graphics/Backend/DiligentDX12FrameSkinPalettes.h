@@ -30,6 +30,10 @@ namespace NeneEngine
 		[[nodiscard]] bool Reserve(Diligent::IRenderDevice& device, size_t count);
 		[[nodiscard]] Range GetRange(size_t index) const;
 		[[nodiscard]] Diligent::IBufferView* GetView() const;
+		[[nodiscard]] uint64_t GetUploadedBytes() const
+		{
+			return m_ranges.empty() ? 0 : m_matrices.size() * sizeof(MatrixColumns);
+		}
 
 	  private:
 		struct MatrixColumns

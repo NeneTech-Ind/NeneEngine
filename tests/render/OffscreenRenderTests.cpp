@@ -607,6 +607,9 @@ namespace
 			            stats.gpuSkinDrawCalls == skinDraws && stats.frameMeshUploads == uploads &&
 			            stats.debugDrawCalls == 0,
 			        "Submission must use the expected skin draws and CPU mesh uploads without primitive fallback");
+			Require((stats.frameMeshUploadBytes > 0) == (uploads > 0) &&
+			            (stats.skinPaletteUploadBytes > 0) == (skinDraws > 0),
+			        "CPU mesh uploads and GPU palette uploads must be counted separately");
 			auto image = renderer.ReadRenderTarget(target.id);
 			renderer.Present(0);
 			return image;

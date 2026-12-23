@@ -351,7 +351,7 @@ namespace NeneEngine::ECS
 
 		(void)m_visibilityRegistry.Register(entity);
 		const auto* skin = m_registry.try_get<SkinnedMeshComponent>(entity);
-		if (skin != nullptr && skin->geometry && skin->Matches(*mesh))
+		if (skin != nullptr && skin->HasPoseGeometry() && skin->Matches(*mesh))
 		{
 			if (m_visibilityGeometry) m_visibilityGeometry->Forget(entity);
 			UpdateVisibilityBounds(entity, skin->localBounds, matrices);
