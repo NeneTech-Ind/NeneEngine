@@ -19,6 +19,7 @@ namespace NeneEngine::ECS
 
 	class World;
 	struct ColliderComponent;
+	struct SocketAttachmentPose;
 	struct TransformComponent;
 
 	class RenderSystem final
@@ -78,6 +79,7 @@ namespace NeneEngine::ECS
 
 		eastl::vector<Entity> m_entities;
 		eastl::vector<const TransformComponent*> m_transforms;
+		eastl::vector<const SocketAttachmentPose*> m_socketPoses;
 		eastl::vector<uint32_t> m_parents;
 		eastl::vector<uint32_t> m_indexByEntity;
 		eastl::vector<uint32_t> m_depths;

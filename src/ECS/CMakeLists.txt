@@ -26,6 +26,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/RigidbodyComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/ScriptComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/SkinnedMeshComponent.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/SocketAttachmentComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/TagComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Components/TransformComponent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/AnimationPlaybackSystem.h"
@@ -38,6 +39,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/PrimitiveControlSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/RenderSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/ScriptSystem.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/SocketAttachmentSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/VisibilityRegistry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/World.cpp"
@@ -51,4 +53,5 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/PrimitiveControlSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/RenderSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/ScriptSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Systems/SocketAttachmentSystem.cpp"
 )

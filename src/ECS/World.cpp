@@ -4,6 +4,7 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/SkinnedMeshComponent.h"
+#include "ECS/Components/SocketAttachmentComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
@@ -51,7 +52,8 @@ namespace NeneEngine::ECS
 
 			for (auto it = m_path.rbegin(); it != m_path.rend(); ++it)
 			{
-				if (worldMatrix) *worldMatrix *= m_registry.get<TransformComponent>(*it).GetModelMatrix();
+				if (worldMatrix)
+					*worldMatrix *= GetLocalTransformMatrix(m_registry, *it, m_registry.get<TransformComponent>(*it));
 				m_matrices.find(*it)->second = worldMatrix;
 			}
 			return worldMatrix;
@@ -222,6 +224,9 @@ namespace NeneEngine::ECS
 		    m_registry.on_construct<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		    m_registry.on_update<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		    m_registry.on_destroy<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_construct<SocketAttachmentPose>().connect<&World::OnVisibilityTransformChanged>(*this),
+		    m_registry.on_update<SocketAttachmentPose>().connect<&World::OnVisibilityTransformChanged>(*this),
+		    m_registry.on_destroy<SocketAttachmentPose>().connect<&World::OnVisibilityTransformChanged>(*this),
 		};
 	}
 

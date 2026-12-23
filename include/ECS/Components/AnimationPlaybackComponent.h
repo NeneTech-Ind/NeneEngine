@@ -12,6 +12,7 @@
 #include <glm/vec4.hpp>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace NeneEngine::ECS
@@ -54,6 +55,7 @@ namespace NeneEngine::ECS
 		{
 			return {m_modelSpacePose.data(), m_modelSpacePose.size()};
 		}
+		[[nodiscard]] std::optional<glm::mat4> FindJointModelMatrix(std::string_view joint) const noexcept;
 
 	  private:
 		friend class AnimationPlaybackSystem;

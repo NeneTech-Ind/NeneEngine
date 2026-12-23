@@ -10,6 +10,7 @@
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/SkinnedMeshComponent.h"
+#include "ECS/Components/SocketAttachmentComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
 #include "ECS/RenderSettings.h"
@@ -237,6 +238,18 @@ namespace NeneEngine::ECS
 		m_indexByEntity.assign(count == 0 ? 0 : maxSlot + 1, kNoIndex);
 		for (uint32_t index = 0; index < count; ++index) m_indexByEntity[ToEntitySlot(m_entities[index])] = index;
 
+		m_socketPoses.clear();
+		const auto sockets = registry.view<const SocketAttachmentPose>();
+		if (!sockets.empty())
+		{
+			m_socketPoses.assign(count, nullptr);
+			for (const auto [entity, socket] : sockets.each())
+			{
+				const auto index = FindTransformIndex(entity);
+				if (index != kNoIndex) m_socketPoses[index] = &socket;
+			}
+		}
+
 		m_parents.assign(count, kNoIndex);
 		for (const auto [entity, transform, hierarchy] :
 		     registry.view<const TransformComponent, const HierarchyComponent>().each())
@@ -302,7 +315,8 @@ namespace NeneEngine::ECS
 				for (uint32_t position = levelBegin + begin; position < levelBegin + end; ++position)
 				{
 					const uint32_t index = m_levelOrder[position];
-					const glm::mat4 localMatrix = m_transforms[index]->GetModelMatrix();
+					const auto* socket = m_socketPoses.empty() ? nullptr : m_socketPoses[index];
+					const glm::mat4 localMatrix = GetLocalTransformMatrix(*m_transforms[index], socket);
 					const uint32_t parent = m_parents[index];
 					m_worldMatrices[index] = parent == kNoIndex ? localMatrix : m_worldMatrices[parent] * localMatrix;
 				}
