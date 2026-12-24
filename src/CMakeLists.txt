@@ -515,10 +515,30 @@ endif()
 add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
     "${CMAKE_SOURCE_DIR}/assets/engine/editor/about_banner.jpg")
 
+add_executable(NeneResourceManagerTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/core/ResourceManagerTests.cpp"
+    Core/EASTLAllocator.cpp
+    Core/LogHistorySink.cpp
+    Core/NeneLogger.cpp
+    Core/PathResolver.cpp
+    Core/ResourceManager.cpp
+)
+target_include_directories(NeneResourceManagerTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(NeneResourceManagerTests PRIVATE EASTL spdlog::spdlog)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneResourceManagerTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneResourceManagerTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
+
 add_custom_target(check-tests
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
         -R "^(core|editor|ecs|scripting|render)[.]" --output-on-failure --no-tests=error
-    DEPENDS NeneRuntimeLibraryTests NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
+    DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests
+        NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL VERBATIM
 )

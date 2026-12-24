@@ -40,7 +40,7 @@ namespace NeneEngine
 		{
 			NENE_PROFILE_SCOPE("Resource Load");
 			NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
+			const auto key = MakeResourceKey(path);
 
 			LoaderFn<T> loader;
 			eastl::shared_ptr<std::mutex> resourceMutex;
@@ -90,13 +90,18 @@ namespace NeneEngine
 
 		template <typename T> void Invalidate(const std::string& path)
 		{
-			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
+			const auto key = MakeResourceKey(path);
 			std::scoped_lock lock(m_mutex);
 			GetOrCreateCache<T>().erase(key);
 		}
 
 	  private:
 		ResourceManager() = default;
+
+		static std::string MakeResourceKey(const std::string& path)
+		{
+			return GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
+		}
 
 		template <typename T> using CacheMap = eastl::unordered_map<std::string, ResourcePtr<T>>;
 
