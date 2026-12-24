@@ -1,4 +1,4 @@
-﻿# NeneEngine/CMakeList.txt : Top-level CMake project file, do global configuration
+# NeneEngine/CMakeList.txt : Top-level CMake project file, do global configuration
 
 cmake_minimum_required(VERSION 3.30)
 
@@ -15,7 +15,7 @@ endif()
 
 project(
     NeneEngine
-    VERSION 1.2.1
+    VERSION 1.3.0
     DESCRIPTION "Game engine"
     LANGUAGES CXX C
 )
