@@ -40,7 +40,7 @@ namespace NeneEngine
 			float depth = 0.0f;
 			size_t submissionIndex = 0;
 			const DiligentDX12Resources::UploadedSkinGeometry* skinGeometry = nullptr;
-			SkinMaterial skinMaterial;
+			uint32_t paletteBase = 0;
 		};
 
 		[[nodiscard]] SkinMaterial PrepareSkinMaterial(DiligentDX12SharedDevice& shared, const RenderItem& item,

@@ -57,13 +57,17 @@ namespace NeneEngine
 
 	namespace
 	{
+		template <bool HasSkinDraws>
 		bool DrawLess(const DiligentDX12DrawPreparation::PreparedDraw& left,
 		              const DiligentDX12DrawPreparation::PreparedDraw& right)
 		{
 			if (left.pipeline != right.pipeline) return std::less<Diligent::IPipelineState*>{}(left.pipeline, right.pipeline);
-			if (left.skinGeometry != right.skinGeometry)
-				return std::less<const DiligentDX12Resources::UploadedSkinGeometry*>{}(left.skinGeometry,
-				                                                                     right.skinGeometry);
+			if constexpr (HasSkinDraws)
+			{
+				if (left.skinGeometry != right.skinGeometry)
+					return std::less<const DiligentDX12Resources::UploadedSkinGeometry*>{}(left.skinGeometry,
+					                                                                     right.skinGeometry);
+			}
 			const MeshId leftMesh = left.mesh != nullptr ? left.item->meshId : MeshId{};
 			const MeshId rightMesh = right.mesh != nullptr ? right.item->meshId : MeshId{};
 			return std::tie(leftMesh, left.textureId, left.depth, left.submissionIndex) <
@@ -91,12 +95,13 @@ namespace NeneEngine
 			const auto* skin =
 			    dynamic_cast<const DiligentDX12Resources::UploadedSkinGeometry*>(item.skin->geometry.get());
 			if (!skin) return draw;
-			draw.skinMaterial = PrepareSkinMaterial(shared, item, *skin, *palettes, index);
-			if (!draw.skinMaterial.binding) return draw;
+			const auto material = PrepareSkinMaterial(shared, item, *skin, *palettes, index);
+			if (!material.binding) return draw;
 			draw.skinGeometry = skin;
-			draw.pipeline = draw.skinMaterial.pipeline;
-			draw.shaderResourceBinding = draw.skinMaterial.binding;
-			draw.textureId = draw.skinMaterial.textureId;
+			draw.paletteBase = material.paletteBase;
+			draw.pipeline = material.pipeline;
+			draw.shaderResourceBinding = material.binding;
+			draw.textureId = material.textureId;
 			return draw;
 		}
 		if (item.frameMesh)
@@ -228,14 +233,21 @@ namespace NeneEngine
 		}
 
 		// Preserve draws that depend on the current contents of the target as ordering boundaries.
-		auto first = m_preparedDraws.begin();
-		for (auto current = first; current != m_preparedDraws.end(); ++current)
+		const auto sortDraws = [this]<bool HasSkinDraws>()
 		{
-			if (CanReorder(*current)) continue;
-			eastl::sort(first, current, DrawLess);
-			first = current + 1;
-		}
-		eastl::sort(first, m_preparedDraws.end(), DrawLess);
+			auto first = m_preparedDraws.begin();
+			for (auto current = first; current != m_preparedDraws.end(); ++current)
+			{
+				if (CanReorder(*current)) continue;
+				eastl::sort(first, current, DrawLess<HasSkinDraws>);
+				first = current + 1;
+			}
+			eastl::sort(first, m_preparedDraws.end(), DrawLess<HasSkinDraws>);
+		};
+		if (palettes)
+			sortDraws.operator()<true>();
+		else
+			sortDraws.operator()<false>();
 		return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 	}
 

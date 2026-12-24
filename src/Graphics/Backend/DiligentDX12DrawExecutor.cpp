@@ -97,7 +97,7 @@ namespace NeneEngine::DiligentDX12DrawExecutor
 			const DiligentDX12PipelineFactory::DrawConstants constants{item.modelViewProjectionMatrix, item.tint};
 			if (skin)
 			{
-				const DiligentDX12PipelineFactory::SkinDrawConstants skinned{constants, draw.skinMaterial.paletteBase};
+				const DiligentDX12PipelineFactory::SkinDrawConstants skinned{constants, draw.paletteBase};
 				if (!WriteDrawConstants(context, constantBuffer, skinned)) return;
 			}
 			else if (!WriteDrawConstants(context, constantBuffer, constants))

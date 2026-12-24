@@ -392,7 +392,7 @@ namespace NeneEngine::ECS
 				{
 					const auto geometry = skin->gpuGeometry.find(m_renderer->GetResourceDomainKey());
 					if (geometry == skin->gpuGeometry.end()) continue;
-					record.skin = SkinDraw{geometry->second, skin->palette};
+					record.skin = eastl::make_shared<SkinDraw>(SkinDraw{geometry->second, skin->palette});
 				}
 				else if (skin->geometry)
 					record.frameMesh = skin->geometry;

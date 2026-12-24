@@ -218,7 +218,7 @@ namespace NeneEngine
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
 		uint32_t objectCount = 1;
 		eastl::shared_ptr<const MeshData> frameMesh;
-		eastl::optional<SkinDraw> skin;
+		eastl::shared_ptr<const SkinDraw> skin;
 	};
 
 	struct RenderTargetImage

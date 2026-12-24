@@ -591,7 +591,8 @@ namespace
 			item.shaderId = shader.shaderId;
 			PoseItems result{item, item};
 			result.cpu.frameMesh = std::move(cpu);
-			result.gpu.skin = SkinDraw{geometry, eastl::make_shared<eastl::vector<glm::mat4>>(std::move(palette))};
+			result.gpu.skin = eastl::make_shared<SkinDraw>(
+			    SkinDraw{geometry, eastl::make_shared<eastl::vector<glm::mat4>>(std::move(palette))});
 			return result;
 		};
 		const auto left = makeItems(0.52f, -0.47f, {0.95f, 0.2f, 0.3f, 1.0f});
@@ -658,7 +659,7 @@ namespace
 		RenderItem conflicting = left.gpu;
 		conflicting.frameMesh = left.cpu.frameMesh;
 		RenderItem missing = right.gpu;
-		missing.skin->palette.reset();
+		missing.skin = eastl::make_shared<SkinDraw>(SkinDraw{right.gpu.skin->geometry, {}});
 		const RenderItem invalid[] = {conflicting, missing};
 		(void)render(invalid, true, 0, 0, 2);
 		WriteJson(output / "report.json", report);
