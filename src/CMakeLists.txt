@@ -534,10 +534,19 @@ if(NENEENGINE_VCPKG_RUNTIME_DLLS)
 endif()
 add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
 
+add_executable(NeneInputTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/input/InputDeviceTests.cpp"
+    Core/EASTLAllocator.cpp
+    Input/InputDevice.cpp
+)
+target_include_directories(NeneInputTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(NeneInputTests PRIVATE EASTL glm::glm)
+add_test(NAME input.device COMMAND NeneInputTests)
+
 add_custom_target(check-tests
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
-        -R "^(core|editor|ecs|scripting|render)[.]" --output-on-failure --no-tests=error
-    DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests
+        -R "^(core|editor|ecs|scripting|render|input)[.]" --output-on-failure --no-tests=error
+    DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests NeneInputTests
         NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL VERBATIM
