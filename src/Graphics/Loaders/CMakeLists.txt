@@ -17,5 +17,6 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/ShaderLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/SkeletonLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/SkinnedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/StbImage.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/TextureLoader.cpp"
 )

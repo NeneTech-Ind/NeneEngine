@@ -401,6 +401,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
     "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/StbImage.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"

@@ -8,7 +8,6 @@
 #include "Core/ResourceManager.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
-#define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
 #include <atomic>
