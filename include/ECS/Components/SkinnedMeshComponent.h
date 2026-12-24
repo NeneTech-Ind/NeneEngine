@@ -2,6 +2,8 @@
 
 #include "ECS/Components/MeshRendererComponent.h"
 
+#include <EASTL/unordered_map.h>
+
 namespace NeneEngine
 {
 	class ImportedSkinnedModel;
