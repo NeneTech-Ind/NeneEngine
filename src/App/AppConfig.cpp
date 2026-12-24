@@ -42,6 +42,10 @@ namespace NeneEngine
 			config.actions[std::string(InputActions::PlayerMoveBackward)] = {KeyCode::Down};
 			config.actions[std::string(InputActions::PlayerMoveLeft)] = {KeyCode::Left};
 			config.actions[std::string(InputActions::PlayerMoveRight)] = {KeyCode::Right};
+			config.actions[std::string(InputActions::PlayerAction)] = {KeyCode::F};
+			config.actions[std::string(InputActions::AnimationToggleMovementTransition)] = {KeyCode::G};
+			config.actions[std::string(InputActions::AnimationSlowPlayback)] = {KeyCode::D1};
+			config.actions[std::string(InputActions::AnimationFastPlayback)] = {KeyCode::D2};
 			config.actions[std::string(InputActions::PlayerJump)] = {KeyCode::Enter};
 			config.actions[std::string(InputActions::ToggleDebugDraw)] = {KeyCode::F3};
 			return config;

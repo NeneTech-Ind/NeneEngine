@@ -2,9 +2,10 @@
   "models": [
     {
       "entityName": "LoadedObjModel",
-      "meshPath": "assets/models/momosuzu_nene_posed/momosuzu_nene_posed.obj",
+      "meshPath": "assets/models/momosuzu_nene_posed/momosuzu_nene.gltf",
       "instanceConfigPath": "assets/models/momosuzu_nene_posed/model.instance.json",
-      "splitByMeshParts": false
+      "splitByMeshParts": false,
+      "loadAnimations": true
     },
     {
       "entityName": "LoadedPaRappaModel",

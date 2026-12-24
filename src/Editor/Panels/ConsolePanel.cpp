@@ -103,8 +103,9 @@ namespace NeneEngine
 			m_historyPosition = m_commandHistory.size();
 			m_commandDraft.clear();
 
-			const auto* selectedScript = context.world.GetRegistry().valid(context.selectedEntity)
-			                                 ? context.world.GetComponent<ECS::ScriptComponent>(context.selectedEntity)
+			const ECS::Entity entity = context.selection.GetActiveEntity();
+			const auto* selectedScript = context.world.GetRegistry().valid(entity)
+			                                 ? context.world.GetComponent<ECS::ScriptComponent>(entity)
 			                                 : nullptr;
 			m_scriptEngine.ExecuteConsoleCommand(m_command, selectedScript);
 			m_command.clear();

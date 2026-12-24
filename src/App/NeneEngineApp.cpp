@@ -35,7 +35,7 @@ namespace NeneEngine
 
 		try
 		{
-			m_windowRuntimeService.SetAssetResolver(m_sceneAssets);
+			m_windowRuntimeService.SetAssetResolver(m_sceneAssets, m_resourceLoads);
 			m_windowRuntimeService.SetJobSystem(m_jobSystem);
 			if (!m_bootstrapService.Initialize(
 			        *this, m_jobSystem, m_gameStateMachine, m_world, m_runtimeConfigService, m_windowRuntimeService,
@@ -56,7 +56,8 @@ namespace NeneEngine
 			}
 
 			m_editorLayer.Initialize(
-			    m_world, m_scriptEngine, m_runtimeLevelLoader, m_windowRuntimeService.GetMainImGuiBackend(),
+			    m_world, m_scriptEngine, m_runtimeLevelLoader, m_gameStateMachine,
+			    m_windowRuntimeService.GetMainImGuiBackend(),
 			    m_windowRuntimeService.GetMainWindowInput(),
 			    m_windowRuntimeService.GetMainCameraEntity(), [this]() { RequestShutdown(); },
 			    [this](EditorMode mode) { OnEditorModeChanged(mode); });

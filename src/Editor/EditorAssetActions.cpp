@@ -7,6 +7,7 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "Editor/Commands/CreatePrefabCommand.h"
@@ -17,6 +18,7 @@
 #include "Scene/Prefab/PrefabLibrary.h"
 
 #include <EASTL/vector.h>
+#include <stdexcept>
 
 namespace NeneEngine
 {
@@ -71,6 +73,85 @@ namespace NeneEngine
 		};
 	} // namespace
 
+	std::string SetMaterialAsset(EditorContext& context, ECS::Entity entity, const std::string& path, bool texture)
+	{
+		if (!context.CanEdit() || !context.renderer) return {};
+		auto* material = context.world.GetComponent<ECS::MeshRendererComponent>(entity);
+		if (material == nullptr) return {};
+		if (!path.empty())
+		{
+			if (texture)
+				context.assetResolver.Texture(path, *context.renderer);
+			else
+				context.assetResolver.Shader(path, *context.renderer);
+			const auto state = texture ? context.assetResolver.GetTextureState(path, *context.renderer)
+			                           : context.assetResolver.GetShaderState(path, *context.renderer);
+			if (state == ResourceLoadState::Failed)
+				return texture ? "Could not load texture" : "Could not compile shader";
+		}
+		const auto before = *material;
+		(texture ? material->texturePath : material->shaderPath) = path;
+		if (texture && !path.empty() && material->shaderPath.empty())
+			material->shaderPath = kTexturedMeshShaderPath;
+		const bool usedMeshPrimitive = !before.texturePath.empty() || !before.shaderPath.empty();
+		const bool usesMeshPrimitive = !material->texturePath.empty() || !material->shaderPath.empty();
+		if (material->meshPath.empty() && usedMeshPrimitive != usesMeshPrimitive)
+			context.world.GetRegistry().patch<ECS::MeshRendererComponent>(entity);
+		context.history.RecordComponentChange("Edit Material", entity, before, *material);
+		return {};
+	}
+
+	bool CanCreatePrefabFromEntity(const EditorContext& context, ECS::Entity entity, std::uint64_t sceneGeneration)
+	{
+		return context.CanEdit() && context.prefabs != nullptr && sceneGeneration == context.sceneGeneration &&
+		       context.world.GetRegistry().valid(entity);
+	}
+
+	std::string CreatePrefabFromEntity(EditorContext& context, ECS::Entity entity, std::uint64_t sceneGeneration,
+	                                   const std::string& name)
+	{
+		if (!CanCreatePrefabFromEntity(context, entity, sceneGeneration))
+			return "The entity is no longer available for prefab creation";
+
+		const auto first = name.find_first_not_of(" \t");
+		if (first == std::string::npos) return "Enter a prefab name";
+
+		try
+		{
+			const auto trimmedName = name.substr(first, name.find_last_not_of(" \t") - first + 1);
+			const auto path = context.prefabs->CreateFromEntity(trimmedName, entity);
+			context.assets.Refresh();
+			context.SetStatus(EditorStatusKind::Success, "Created prefab: " + trimmedName,
+			                  GenericPathToUtf8("assets/prefabs" / path));
+			return {};
+		}
+		catch (const std::exception& exception)
+		{
+			return exception.what();
+		}
+	}
+
+	void SaveScriptFieldsToPrefab(EditorContext& context, ECS::Entity entity, const std::string& name,
+	                              const ScriptFieldSchema& schema)
+	{
+		if (!context.CanEdit() || !context.prefabs) throw std::runtime_error("Prefab editing is unavailable");
+
+		const auto* script = context.world.GetComponent<ECS::ScriptComponent>(entity);
+		if (script == nullptr) throw std::runtime_error("The entity has no script fields to save");
+
+		ECS::ScriptComponent saved{script->scriptPath, {}};
+		for (const auto& field : schema)
+		{
+			const auto override = script->fields.find(field.name);
+			const auto& value = override == script->fields.end() ? field.defaultValue : override->second;
+			if (!IsValidScriptFieldValue(field, value))
+				throw std::runtime_error("Invalid script field: " + field.name);
+			saved.fields.emplace(field.name, value);
+		}
+		context.prefabs->SaveScriptFields(name, saved);
+		context.SetStatus(EditorStatusKind::Success, "Script fields saved to " + name);
+	}
+
 	bool CreateScenePrefab(EditorContext& context, const std::string& path, const glm::vec3& position)
 	{
 		if (!context.CanEdit() || !context.prefabs) return false;
@@ -82,7 +163,7 @@ namespace NeneEngine
 			root = context.prefabs->Instantiate(name, position);
 			auto command = eastl::make_unique<CreatePrefabCommand>(context.world, root);
 			context.history.Record(std::move(command));
-			context.selectedEntity = root;
+			context.selection.Select(root);
 			context.SetStatus(EditorStatusKind::Success, "Created prefab: " + GenericPathToUtf8(assetPath.filename()));
 			return true;
 		}
@@ -107,11 +188,11 @@ namespace NeneEngine
 		if (isTexture)
 		{
 			rootEntry.mesh.texturePath = path;
-			rootEntry.mesh.shaderPath = "assets/engine/shaders/textured_mesh.shader";
+			rootEntry.mesh.shaderPath = kTexturedMeshShaderPath;
 		}
 		created->push_back(rootEntry);
 		context.history.Execute(eastl::make_unique<CreateAssetCommand>(created), context.world);
-		context.selectedEntity = root;
+		context.selection.Select(root);
 		if (isTexture)
 		{
 			context.assetResolver.Texture(path, *context.renderer);
@@ -159,7 +240,7 @@ namespace NeneEngine
 						    entry.mesh.meshPath = path;
 						    entry.mesh.meshPart = static_cast<int>(index);
 						    entry.mesh.texturePath = PortableAssetPath(parts[index].diffuseTexturePath);
-						    entry.mesh.shaderPath = "assets/engine/shaders/textured_mesh.shader";
+						    entry.mesh.shaderPath = kTexturedMeshShaderPath;
 						    if (const auto* part = FindPartOverride(config, parts[index].name))
 						    {
 							    entry.transform.position = part->positionOffset;

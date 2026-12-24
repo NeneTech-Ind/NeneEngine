@@ -14,7 +14,6 @@
 #include "ECS/Components/PrimitiveControlComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/TransformComponent.h"
-#include "Scene/SceneConfig.h"
 #include "Scene/SceneSerializer.h"
 
 #include <chrono>
@@ -99,12 +98,7 @@ namespace NeneEngine::DemoScene
 
 	std::filesystem::path GetDefaultScenePath()
 	{
-		return std::filesystem::path{"assets"} / "scenes" / "demo_scene.json";
-	}
-
-	std::filesystem::path GetDefaultSceneConfigPath()
-	{
-		return std::filesystem::path{"assets"} / "scenes" / "demo_scene.config.json";
+		return std::filesystem::path{"assets"} / "scenes" / "demo.json";
 	}
 
 	void Create(ECS::World& world, uint32_t width, uint32_t height)
@@ -165,7 +159,6 @@ namespace NeneEngine::DemoScene
 		    [&world, &completed, width, height]() -> ResourceLoadQueue::Completion
 		    {
 			    const auto path = ResolveFromExecutionRoots(GetDefaultScenePath(), true);
-			    const auto config = LoadSceneConfig(ResolveFromExecutionRoots(GetDefaultSceneConfigPath(), true));
 			    PreparedScene scene;
 			    std::string error;
 			    const bool exists = !path.empty() && std::filesystem::exists(path);
@@ -180,7 +173,7 @@ namespace NeneEngine::DemoScene
 					    error = exception.what();
 				    }
 			    }
-			    return [&world, &completed, width, height, path, config, scene = std::move(scene), error, exists]()
+			    return [&world, &completed, width, height, path, scene = std::move(scene), error, exists]()
 			    {
 				    if (!exists)
 					    SaveDefaultScene(world, width, height, path.empty() ? GetDefaultScenePath() : path);
@@ -197,7 +190,6 @@ namespace NeneEngine::DemoScene
 						    Create(world, width, height);
 					    }
 				    }
-				    ApplySceneConfig(world, config);
 				    completed = true;
 			    };
 		    },

@@ -37,7 +37,14 @@ namespace NeneEngine
 
 	namespace
 	{
-		std::string AssetPath(const std::string& path)
+		constexpr size_t kMaxResolvedPaths = 4096;
+
+		bool IsBuiltinMeshPath(const std::string& path)
+		{
+			return path == "@quad" || path == "@triangle" || path == "@cube";
+		}
+
+		std::string ResolvePathUncached(const std::string& path)
 		{
 			const auto resolved = ResolveAssetPath(path);
 			return GenericPathToUtf8(
@@ -101,14 +108,57 @@ namespace NeneEngine
 
 	struct SceneAssetResolver::Impl
 	{
+		std::string ResolvePath(const std::string& path);
+		void UpdatePathContext();
+		void InvalidatePaths();
+		eastl::shared_ptr<const ModelAsset> ModelFromResolvedPath(const std::string& resolved);
+
 		ResourceLoadQueue* loads = nullptr;
 		uint64_t retryRevision = 0;
+		uint64_t pathRevision = 0;
+		bool hasPathContext = false;
+		std::filesystem::path workingDirectory;
+		eastl::unordered_map<std::string, std::string> resolvedPaths;
 		eastl::unordered_map<std::string, eastl::shared_ptr<ModelAsset>> models;
 		eastl::unordered_map<std::string, eastl::shared_ptr<AssetEntry<GPUMesh>>> meshes;
 		eastl::unordered_map<std::string, eastl::shared_ptr<AssetEntry<GPUTexture>>> textures;
 		eastl::unordered_map<std::string, eastl::shared_ptr<AssetEntry<GPUShaderProgram>>> shaders;
 		eastl::unordered_map<uintptr_t, GPUTexture> placeholders;
 	};
+
+	std::string SceneAssetResolver::Impl::ResolvePath(const std::string& path)
+	{
+		if (const auto it = resolvedPaths.find(path); it != resolvedPaths.end()) return it->second;
+		if (path.empty()) return ResolvePathUncached(path);
+		const auto input = PathFromUtf8(path);
+		if (input.is_absolute()) return GenericPathToUtf8(input.lexically_normal());
+		if (!hasPathContext) UpdatePathContext();
+
+		auto resolved = ResolvePathUncached(path);
+		if (!workingDirectory.empty() && resolvedPaths.size() < kMaxResolvedPaths)
+		{
+			const auto candidate = PathFromUtf8(resolved);
+			std::error_code error;
+			if (candidate.is_absolute() && std::filesystem::is_regular_file(candidate, error))
+				resolvedPaths.emplace(path, resolved);
+		}
+		return resolved;
+	}
+
+	void SceneAssetResolver::Impl::UpdatePathContext()
+	{
+		std::error_code error;
+		auto current = std::filesystem::current_path(error);
+		if (hasPathContext && !workingDirectory.empty() && current != workingDirectory) InvalidatePaths();
+		workingDirectory = std::move(current);
+		hasPathContext = true;
+	}
+
+	void SceneAssetResolver::Impl::InvalidatePaths()
+	{
+		resolvedPaths.clear();
+		++pathRevision;
+	}
 
 	SceneAssetResolver::SceneAssetResolver(ResourceLoadQueue* loads) : m_impl(eastl::make_shared<Impl>())
 	{
@@ -117,18 +167,22 @@ namespace NeneEngine
 
 	eastl::shared_ptr<const ModelAsset> SceneAssetResolver::Model(const std::string& path)
 	{
-		const auto resolved = AssetPath(path);
-		if (const auto it = m_impl->models.find(resolved); it != m_impl->models.end()) return it->second;
-		if (!m_impl->loads) throw std::logic_error("Asset resolver has no resource loading queue");
+		return m_impl->ModelFromResolvedPath(m_impl->ResolvePath(path));
+	}
+
+	eastl::shared_ptr<const ModelAsset> SceneAssetResolver::Impl::ModelFromResolvedPath(const std::string& resolved)
+	{
+		if (const auto it = models.find(resolved); it != models.end()) return it->second;
+		if (!loads) throw std::logic_error("Asset resolver has no resource loading queue");
 		auto asset = eastl::make_shared<ModelAsset>();
-		m_impl->models.emplace(resolved, asset);
+		models.emplace(resolved, asset);
 		const auto fail = [asset](const std::string& error)
 		{
 			asset->state = ResourceLoadState::Failed;
 			asset->error = error;
 			NENE_LOG_ERROR("Model loading failed: {}", error);
 		};
-		if (!m_impl->loads->Request(
+		if (!loads->Request(
 		        resolved,
 		        [asset, resolved]() -> ResourceLoadQueue::Completion
 		        {
@@ -154,8 +208,8 @@ namespace NeneEngine
 			placeholder.localBounds.reset();
 			return MeshGeometryBinding{placeholder, ResourceLoadState::Loading};
 		};
-		const bool builtin = path == "@quad" || path == "@triangle" || path == "@cube";
-		const auto resolved = builtin ? path : AssetPath(path);
+		const bool builtin = IsBuiltinMeshPath(path);
+		const auto resolved = builtin ? path : m_impl->ResolvePath(path);
 		const auto key = CacheKey(resolved, renderer) + ":" + std::to_string(part);
 		if (const auto it = m_impl->meshes.find(key); it != m_impl->meshes.end())
 		{
@@ -172,7 +226,7 @@ namespace NeneEngine
 			m_impl->meshes.emplace(key, entry);
 			return {entry->data, entry->state};
 		}
-		const auto model = Model(resolved);
+		const auto model = m_impl->ModelFromResolvedPath(resolved);
 		if (model->state == ResourceLoadState::Failed) return failed;
 		if (model->state != ResourceLoadState::Ready) return loading();
 		auto entry = eastl::make_shared<AssetEntry<GPUMesh>>();
@@ -234,7 +288,7 @@ namespace NeneEngine
 	GPUTexture SceneAssetResolver::Texture(const std::string& path, IRenderAdapter& renderer)
 	{
 		if (path.empty()) return {};
-		const auto resolved = AssetPath(path);
+		const auto resolved = m_impl->ResolvePath(path);
 		const auto key = CacheKey(resolved, renderer);
 		auto it = m_impl->textures.find(key);
 		if (it == m_impl->textures.end())
@@ -276,7 +330,7 @@ namespace NeneEngine
 	GPUShaderProgram SceneAssetResolver::Shader(const std::string& path, IRenderAdapter& renderer, JobPriority priority)
 	{
 		if (path.empty()) return {};
-		const auto resolved = AssetPath(path);
+		const auto resolved = m_impl->ResolvePath(path);
 		const auto key = CacheKey(resolved, renderer);
 		if (const auto it = m_impl->shaders.find(key); it != m_impl->shaders.end()) return it->second->data;
 		if (!m_impl->loads) throw std::logic_error("Asset resolver has no resource loading queue");
@@ -310,13 +364,13 @@ namespace NeneEngine
 
 	ResourceLoadState SceneAssetResolver::GetTextureState(const std::string& path, const IRenderAdapter& renderer) const
 	{
-		const auto it = m_impl->textures.find(CacheKey(AssetPath(path), renderer));
+		const auto it = m_impl->textures.find(CacheKey(m_impl->ResolvePath(path), renderer));
 		return it == m_impl->textures.end() ? ResourceLoadState::Loading : it->second->state;
 	}
 
 	ResourceLoadState SceneAssetResolver::GetShaderState(const std::string& path, const IRenderAdapter& renderer) const
 	{
-		const auto it = m_impl->shaders.find(CacheKey(AssetPath(path), renderer));
+		const auto it = m_impl->shaders.find(CacheKey(m_impl->ResolvePath(path), renderer));
 		return it == m_impl->shaders.end() ? ResourceLoadState::Loading : it->second->state;
 	}
 
@@ -328,11 +382,33 @@ namespace NeneEngine
 		eastl::erase_if(m_impl->textures, failed);
 		eastl::erase_if(m_impl->shaders, failed);
 		++m_impl->retryRevision;
+		InvalidatePaths();
 	}
 
 	uint64_t SceneAssetResolver::GetRetryRevision() const
 	{
 		return m_impl->retryRevision;
+	}
+
+	void SceneAssetResolver::InvalidatePaths()
+	{
+		m_impl->InvalidatePaths();
+	}
+
+	uint64_t SceneAssetResolver::GetPathRevision() const
+	{
+		return m_impl->pathRevision;
+	}
+
+	void SceneAssetResolver::UpdatePathContext()
+	{
+		m_impl->UpdatePathContext();
+	}
+
+	bool SceneAssetResolver::IsMeshPathStable(const std::string& path) const
+	{
+		return IsBuiltinMeshPath(path) || m_impl->resolvedPaths.find(path) != m_impl->resolvedPaths.end() ||
+		       PathFromUtf8(path).is_absolute();
 	}
 
 	MeshGeometryBinding SceneAssetResolver::ResolveGeometry(const std::string& meshPath, int meshPart,

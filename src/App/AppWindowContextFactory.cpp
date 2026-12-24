@@ -5,6 +5,7 @@
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
+#include "Graphics/Backend/DiligentDX12SharedDevice.h"
 #include "Graphics/Backend/DiligentImGuiBackend.h"
 #include "Platform/Win32/Win32Window.h"
 

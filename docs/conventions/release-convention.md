@@ -1,6 +1,6 @@
 # Release Convention
 
-As release maintainer, build and test the Windows x64 runtime and symbols packages from the local tag. When you push the tag, the [Windows build and release workflow](../../.github/workflows/windows-release.yml) builds a fresh pair and publishes both ZIPs after they pass its checks.
+As release maintainer, build and test the Windows x64 runtime and symbols packages from the local tag. When you push the tag, the [Windows build and release workflow](../../.github/workflows/windows-release.yml) builds a fresh pair and attaches both verified ZIPs to a draft release.
 
 ## Prepare the release
 
@@ -46,9 +46,11 @@ git push origin main vX.Y.Z
 
 Open the **Windows build and release** run for the tag under **Actions**. The workflow checks out the tagged commit and its submodules, then builds `x64-relwithdebinfo` and checks both ZIPs. Pushes to `release/**` run those same checks.
 
-The tag run creates a draft titled `NeneEngine vX.Y.Z` and uploads both ZIPs to **Assets**. It checks their SHA-256 digests before publishing. The description includes the `buildId`, full commit SHA, and a link to the run.
+The tag run creates a draft titled `NeneEngine vX.Y.Z`, uploads both ZIPs to **Assets**, and checks their SHA-256 digests. The description includes the `buildId`, full commit SHA, and a link to the run.
 
-If publication fails after the build passes, check the error and inspect the draft. While the verified artifact is still available, rerun the failed job in the same run. It picks up a matching draft and uploads any missing ZIP. A mismatch in the release details or assets stops the job. If a pushed tag needs a code or package fix, follow the [hotfix process](git-convention.md#hotfixes) and publish a new patch version.
+If the draft job fails after the build passes, check the error and inspect any existing draft. While the verified artifact is still available, rerun the failed job in the same run. It picks up a matching draft and uploads any missing ZIP. A mismatch in the release details or assets stops the job. If a pushed tag needs a code or package fix, follow the [hotfix process](git-convention.md#hotfixes) and publish a new patch version.
+
+After the tag run succeeds, open the draft under **Releases**. Review the tag, description, and both ZIPs, then select **Publish release**.
 
 ## Verify the published release
 

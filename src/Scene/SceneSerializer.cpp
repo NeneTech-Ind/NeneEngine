@@ -4,6 +4,7 @@
 #include "Core/Profiler.h"
 #include "Scene/EntitySerializer.h"
 
+#include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/CameraControllerComponent.h"
 #include "ECS/Components/ColliderComponent.h"
@@ -90,7 +91,8 @@ namespace NeneEngine
 			CopyComponents<ECS::TagComponent, ECS::TransformComponent, ECS::CameraComponent,
 			               ECS::CameraControllerComponent, ECS::MeshRendererComponent, ECS::MovementComponent,
 			               ECS::PlayerControllerComponent, ECS::PrimitiveControlComponent, ECS::RigidbodyComponent,
-			               ECS::ColliderComponent, ECS::ScriptComponent>(source, target, from, to, replace);
+			               ECS::ColliderComponent, ECS::ScriptComponent, ECS::AnimationSceneClipsComponent>(
+			    source, target, from, to, replace);
 		}
 
 		void RemapScriptEntityReferences(ECS::ScriptComponent& script,

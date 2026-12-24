@@ -1,0 +1,16 @@
+{
+  "initialState": "Idle",
+  "transitionDuration": 0.25,
+  "states": [
+    { "name": "Idle", "loop": true },
+    { "name": "Move", "loop": true },
+    { "name": "Action", "loop": false }
+  ],
+  "transitions": [
+    { "from": "Idle", "to": "Move", "condition": "Moving" },
+    { "from": "Move", "to": "Action", "condition": "ActionRequested" },
+    { "from": "Move", "to": "Idle", "condition": "NotMoving" },
+    { "from": "Action", "to": "Move", "condition": "FinishedAndMoving" },
+    { "from": "Action", "to": "Idle", "condition": "FinishedAndNotMoving" }
+  ]
+}

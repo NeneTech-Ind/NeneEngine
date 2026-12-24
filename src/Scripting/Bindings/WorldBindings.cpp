@@ -1,17 +1,15 @@
 #include "Scripting/Bindings/WorldBindings.h"
 
 #include "Core/NeneLogger.h"
-#include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
+#include "ECS/WorldPosition.h"
 #include "Scene/Prefab/PrefabLibrary.h"
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/ScriptExecutionContext.h"
 
-#include <EASTL/optional.h>
 #include <cmath>
-#include <cstddef>
 #include <optional>
 #include <sol/sol.hpp>
 #include <stdexcept>
@@ -19,34 +17,6 @@
 
 namespace NeneEngine
 {
-	namespace
-	{
-		eastl::optional<glm::dvec3> FindWorldPosition(const entt::registry& registry, ECS::Entity entity,
-		                                             const ECS::TransformComponent& transform)
-		{
-			glm::dvec4 position(glm::dvec3(transform.position), 1.0);
-			// Brent's cycle detection follows the same parent chain without allocating a visited set.
-			ECS::Entity checkpoint = entity;
-			std::size_t interval = 1;
-			std::size_t steps = 0;
-			while (const auto* hierarchy = registry.try_get<ECS::HierarchyComponent>(entity))
-			{
-				entity = hierarchy->parent;
-				if (!registry.valid(entity)) break;
-				if (entity == checkpoint) return eastl::nullopt;
-				if (++steps == interval)
-				{
-					checkpoint = entity;
-					interval *= 2;
-					steps = 0;
-				}
-				if (const auto* parent = registry.try_get<ECS::TransformComponent>(entity))
-					position = glm::dmat4(parent->GetModelMatrix()) * position;
-			}
-			return glm::dvec3(position);
-		}
-	}
-
 	void BindWorldApi(sol::table& nene, ECS::World& world, PrefabLibrary& prefabs,
 	                  const ScriptExecutionContext& execution,
 	                  eastl::function<bool(std::string_view)> requestLevelLoad)
@@ -116,7 +86,7 @@ namespace NeneEngine
 			int index = 1;
 			for (const auto [entity, transform] : registry.view<const ECS::TransformComponent>().each())
 			{
-				const auto position = FindWorldPosition(registry, entity, transform);
+				const auto position = ECS::FindWorldPosition(registry, entity, transform);
 				if (!position) continue;
 				const auto offset = *position - origin;
 				if (std::hypot(offset.x, offset.y, offset.z) <= radius)

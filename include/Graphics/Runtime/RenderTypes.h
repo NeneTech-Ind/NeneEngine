@@ -6,7 +6,6 @@
 
 #include <EASTL/optional.h>
 #include <EASTL/shared_ptr.h>
-#include <EASTL/unordered_map.h>
 #include <EASTL/vector.h>
 #include <compare>
 #include <cstdint>
@@ -94,6 +93,12 @@ namespace NeneEngine
 		eastl::vector<uint32_t> indices;
 	};
 
+	class IGPUSkinGeometry
+	{
+	  public:
+		virtual ~IGPUSkinGeometry() = default;
+	};
+
 	struct GPUMesh
 	{
 		MeshId meshId{};
@@ -177,18 +182,18 @@ namespace NeneEngine
 		constexpr bool IsValid() const noexcept { return shaderId.IsValid(); }
 	};
 
-	struct Mesh
-	{
-		MeshData data;
-		eastl::unordered_map<uintptr_t, GPUMesh> gpuMeshesByRenderer;
-	};
-
 	struct Material
 	{
 		MaterialId materialId{};
 		ShaderId shaderId{};
 		TextureId textureId{};
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
+	};
+
+	struct SkinDraw
+	{
+		eastl::shared_ptr<const IGPUSkinGeometry> geometry;
+		eastl::shared_ptr<const eastl::vector<glm::mat4>> palette;
 	};
 
 	struct RenderItem
@@ -205,6 +210,8 @@ namespace NeneEngine
 		TextureId textureId{};
 		glm::vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f};
 		uint32_t objectCount = 1;
+		eastl::shared_ptr<const MeshData> frameMesh;
+		eastl::shared_ptr<const SkinDraw> skin;
 	};
 
 	struct RenderTargetImage
@@ -220,6 +227,10 @@ namespace NeneEngine
 		uint32_t drawCalls = 0;
 		uint32_t stateChanges = 0;
 		uint32_t debugDrawCalls = 0;
+		uint32_t gpuSkinDrawCalls = 0;
+		uint32_t frameMeshUploads = 0;
+		uint64_t frameMeshUploadBytes = 0;
+		uint64_t skinPaletteUploadBytes = 0;
 		uint32_t skippedObjects = 0;
 		uint32_t width = 0;
 		uint32_t height = 0;

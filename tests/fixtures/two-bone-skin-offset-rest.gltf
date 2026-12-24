@@ -1,0 +1,35 @@
+{
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [{ "nodes": [0] }],
+  "nodes": [
+    { "name": "root", "translation": [1, 2, 0], "children": [1, 2] },
+    { "name": "tip", "translation": [0, 2, 0], "rotation": [0, 0, 0.7071067811865476, 0.7071067811865476] },
+    { "name": "mesh", "mesh": 0, "skin": 0 }
+  ],
+  "skins": [{ "joints": [1, 0], "skeleton": 0, "inverseBindMatrices": 4 }],
+  "meshes": [{
+    "primitives": [{
+      "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 },
+      "indices": 3
+    }]
+  }],
+  "buffers": [{
+    "byteLength": 232,
+    "uri": "data:application/octet-stream;base64,AACAPwAAAEAAAAAAAAAAQAAAAEAAAAAAAACAPwAAQEAAAAAAAQAAAAAAAAAAAQAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAA/AAAAPwAAAAAAAAAAAAABAAIAAAAAAAAAAACAvwAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAEDAAACAPwAAAAAAAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAACAvwAAAMAAAAAAAACAPw=="
+  }],
+  "bufferViews": [
+    { "buffer": 0, "byteOffset": 0, "byteLength": 36, "target": 34962 },
+    { "buffer": 0, "byteOffset": 36, "byteLength": 12, "target": 34962 },
+    { "buffer": 0, "byteOffset": 48, "byteLength": 48, "target": 34962 },
+    { "buffer": 0, "byteOffset": 96, "byteLength": 6, "target": 34963 },
+    { "buffer": 0, "byteOffset": 104, "byteLength": 128 }
+  ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [1, 2, 0], "max": [2, 3, 0] },
+    { "bufferView": 1, "componentType": 5121, "count": 3, "type": "VEC4" },
+    { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4" },
+    { "bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR" },
+    { "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" }
+  ]
+}

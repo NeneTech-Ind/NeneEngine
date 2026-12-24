@@ -13,7 +13,9 @@
 #include <EASTL/shared_ptr.h>
 #include <EASTL/unordered_map.h>
 #include <filesystem>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <typeindex>
 
@@ -40,25 +42,23 @@ namespace NeneEngine
 		{
 			NENE_PROFILE_SCOPE("Resource Load");
 			NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
+			const auto key = MakeResourceKey(path);
 
 			LoaderFn<T> loader;
-			eastl::shared_ptr<std::mutex> resourceMutex;
+			LoadLockRegistration registration(*this);
 			{
 				std::scoped_lock lock(m_mutex);
 				auto& cache = GetOrCreateCache<T>();
 				if (const auto cached = cache.find(key); cached != cache.end()) return cached->second;
 				if (const auto* registered = GetLoader<T>()) loader = *registered;
-				auto& entry = m_loadMutexes[std::string(typeid(T).name()) + ":" + key];
-				if (!entry) entry = eastl::make_shared<std::mutex>();
-				resourceMutex = entry;
+				if (loader) registration.Register(std::type_index(typeid(T)), key);
 			}
 			if (!loader)
 			{
 				NENE_LOG_ERROR("ResourceManager: no loader registered for '{}' ({})", path, typeid(T).name());
 				return nullptr;
 			}
-			std::scoped_lock resourceLock(*resourceMutex);
+			std::scoped_lock resourceLock(registration.GetMutex());
 			{
 				std::scoped_lock lock(m_mutex);
 				auto& cache = GetOrCreateCache<T>();
@@ -90,13 +90,55 @@ namespace NeneEngine
 
 		template <typename T> void Invalidate(const std::string& path)
 		{
-			const auto key = GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
+			const auto key = MakeResourceKey(path);
 			std::scoped_lock lock(m_mutex);
 			GetOrCreateCache<T>().erase(key);
 		}
 
 	  private:
+		friend struct ResourceManagerTestAccess;
+
 		ResourceManager() = default;
+
+		struct ActiveLoad
+		{
+			std::mutex mutex;
+			size_t participants = 0;
+		};
+
+		using ActiveLoads = std::map<std::pair<std::type_index, std::string>, ActiveLoad>;
+
+		class LoadLockRegistration
+		{
+		  public:
+			explicit LoadLockRegistration(ResourceManager& manager) : m_manager(manager) {}
+			LoadLockRegistration(const LoadLockRegistration&) = delete;
+			LoadLockRegistration& operator=(const LoadLockRegistration&) = delete;
+
+			~LoadLockRegistration()
+			{
+				if (!m_load) return;
+				std::scoped_lock lock(m_manager.m_mutex);
+				if (--(*m_load)->second.participants == 0) m_manager.m_activeLoads.erase(*m_load);
+			}
+
+			void Register(std::type_index type, const std::string& key)
+			{
+				m_load = m_manager.m_activeLoads.try_emplace({type, key}).first;
+				++(*m_load)->second.participants;
+			}
+
+			std::mutex& GetMutex() const { return (*m_load)->second.mutex; }
+
+		  private:
+			ResourceManager& m_manager;
+			std::optional<ActiveLoads::iterator> m_load;
+		};
+
+		static std::string MakeResourceKey(const std::string& path)
+		{
+			return GenericPathToUtf8(std::filesystem::absolute(PathFromUtf8(path)).lexically_normal());
+		}
 
 		template <typename T> using CacheMap = eastl::unordered_map<std::string, ResourcePtr<T>>;
 
@@ -118,7 +160,7 @@ namespace NeneEngine
 		}
 
 		std::mutex m_mutex;
-		eastl::unordered_map<std::string, eastl::shared_ptr<std::mutex>> m_loadMutexes;
+		ActiveLoads m_activeLoads;
 		// Type-erased registries keep the public API templated while storing one typed loader/cache per resource type.
 		eastl::unordered_map<std::type_index, eastl::any> m_loaders;
 		eastl::unordered_map<std::type_index, eastl::any> m_resourceCaches;

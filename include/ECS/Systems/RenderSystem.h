@@ -52,6 +52,8 @@ namespace NeneEngine::ECS
 			MeshId meshId{};
 			ShaderId shaderId{};
 			TextureId textureId{};
+			eastl::shared_ptr<const MeshData> frameMesh;
+			eastl::shared_ptr<const SkinDraw> skin;
 		};
 
 		void BuildTransformSnapshot(World& world);

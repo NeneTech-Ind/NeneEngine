@@ -41,6 +41,7 @@ namespace NeneEngine
 					entry.meshPath = modelValue.value("meshPath", "");
 					entry.instanceConfigPath = modelValue.value("instanceConfigPath", "");
 					entry.splitByMeshParts = modelValue.value("splitByMeshParts", false);
+					entry.loadAnimations = modelValue.value("loadAnimations", false);
 
 					if (!entry.meshPath.empty()) config.models.push_back(std::move(entry));
 				}

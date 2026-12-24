@@ -3,6 +3,7 @@
 #include "ECS/World.h"
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
@@ -68,7 +69,8 @@ namespace NeneEngine::ECS
 		void SetSources(SceneAssetResolver& assets, eastl::span<IRenderAdapter* const> renderers, EntitySet& dirty)
 		{
 			const uint64_t retryRevision = assets.GetRetryRevision();
-			if (m_assets != &assets ||
+			const uint64_t pathRevision = assets.GetPathRevision();
+			if (m_assets != &assets || m_pathRevision != pathRevision ||
 			    !eastl::identical(m_renderers.begin(), m_renderers.end(), renderers.begin(), renderers.end()))
 			{
 				m_assets = &assets;
@@ -87,6 +89,7 @@ namespace NeneEngine::ECS
 				m_failed.clear();
 			}
 			m_retryRevision = retryRevision;
+			m_pathRevision = pathRevision;
 		}
 
 		void Clear()
@@ -148,7 +151,7 @@ namespace NeneEngine::ECS
 					allBoundsKnown &= geometry.state == ResourceLoadState::Ready && geometry.mesh.localBounds.has_value();
 					if (geometry.mesh.localBounds) bounds = geometry.mesh.localBounds;
 				}
-				if (loading)
+				if (loading || !assets.IsMeshPathStable(path))
 				{
 					++it;
 					continue;
@@ -181,6 +184,7 @@ namespace NeneEngine::ECS
 		eastl::vector<IRenderAdapter*> m_renderers;
 		const SceneAssetResolver* m_assets = nullptr;
 		uint64_t m_retryRevision = 0;
+		uint64_t m_pathRevision = 0;
 	};
 
 	World::World() : m_lifetime(eastl::make_shared<WorldLifetime>())
@@ -215,6 +219,9 @@ namespace NeneEngine::ECS
 		    m_registry.on_construct<MeshRendererComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		    m_registry.on_update<MeshRendererComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		    m_registry.on_destroy<MeshRendererComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_construct<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_update<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
+		    m_registry.on_destroy<SkinnedMeshComponent>().connect<&World::OnVisibilityComponentChanged>(*this),
 		};
 	}
 
@@ -343,6 +350,13 @@ namespace NeneEngine::ECS
 		}
 
 		(void)m_visibilityRegistry.Register(entity);
+		const auto* skin = m_registry.try_get<SkinnedMeshComponent>(entity);
+		if (skin != nullptr && skin->HasPoseGeometry() && skin->Matches(*mesh))
+		{
+			if (m_visibilityGeometry) m_visibilityGeometry->Forget(entity);
+			UpdateVisibilityBounds(entity, skin->localBounds, matrices);
+			return;
+		}
 		if (mesh->meshPath.empty())
 		{
 			if (m_visibilityGeometry) m_visibilityGeometry->Forget(entity);

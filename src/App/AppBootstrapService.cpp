@@ -6,7 +6,6 @@
 #include "App/AppWindowRuntimeService.h"
 #include "App/DemoBootstrapRunner.h"
 #include "App/NeneEngineApp.h"
-#include "App/StartupLibraryCheck.h"
 #include "BuildInfo.h"
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
@@ -14,6 +13,7 @@
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Events/CollisionEvent.h"
+#include "ECS/Systems/AnimationPlaybackSystem.h"
 #include "ECS/Systems/MovementSystem.h"
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/PlayerControllerSystem.h"
@@ -74,7 +74,6 @@ namespace NeneEngine
 		                                 [&app](std::string_view path) { return app.RequestLevelLoad(path); });
 		jobSystem.Initialize();
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
-		RunStartupLibraryChecks(jobSystem);
 
 		runtimeConfigService.LoadStartupConfig();
 		const AppConfig& appConfig = runtimeConfigService.GetConfig();
@@ -87,6 +86,7 @@ namespace NeneEngine
 		world.AddSystem(eastl::make_unique<ECS::PlayerControllerSystem>(app.GetInputManager()));
 		world.AddSystem(eastl::make_unique<ECS::PrimitiveControlSystem>(app.GetInputManager()));
 		world.AddSystem(eastl::make_unique<ECS::ScriptSystem>(app.GetScriptEngine(), world));
+		world.AddSystem(eastl::make_unique<ECS::AnimationPlaybackSystem>());
 		world.AddSystem(eastl::make_unique<ECS::PhysicsSystem>(jobSystem));
 		SubscribeCollisionLogger(world);
 		DemoScene::LoadOrCreate(world, app.GetResourceLoads(), width, height);

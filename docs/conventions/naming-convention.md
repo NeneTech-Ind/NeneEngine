@@ -46,7 +46,7 @@ These rules do not apply to:
   - Avoid: `Resource.h`
 - Use lower case `snake_case` for folders and files under `assets/`, and reference them in lower case from code. Windows
   hides case mismatches, but the paths must also resolve on case-sensitive file systems.
-  - Prefer: `assets/models/spawn_manifest.json`, `assets/scenes/demo_scene.json`
+  - Prefer: `assets/models/spawn_manifest.json`, `assets/scenes/demo.json`
   - Avoid: `assets/Models/`, `assets/Shaders/textured_mesh.shader`
 
 ## Module Naming
@@ -114,7 +114,6 @@ Use `*Config` for structured configuration data loaded, stored, or passed around
 
 Prefer:
 - `AppConfig`
-- `SceneConfig`
 - `ModelInstanceConfig`
 
 Use more specific names when the file contains several related config records:

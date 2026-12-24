@@ -6,22 +6,25 @@
 #include "Editor/EditorAboutWindow.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/EditorPanelState.h"
+#include "Editor/EditorSceneLoader.h"
 #include "Editor/EditorSceneSnapshot.h"
-#include "Editor/IEditorPanel.h"
+#include "Editor/EditorScriptReloadFlow.h"
+#include "Editor/EditorUnsavedSceneFlow.h"
 #include "Editor/Theme/EditorThemeService.h"
 #include "Platform/IWindow.h"
 
 #include <EASTL/functional.h>
-#include <EASTL/optional.h>
-#include <EASTL/string.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
-#include <chrono>
 #include <cstdint>
 #include <string>
 
 namespace NeneEngine
 {
+	class EditorDockLayout;
+	class EditorTitleBar;
+	class GameStateMachine;
 	class IImGuiBackend;
 	class InputDevice;
 	class RuntimeLevelLoader;
@@ -38,7 +41,7 @@ namespace NeneEngine
 		~EditorLayer();
 
 		void Initialize(ECS::World& world, ScriptEngine& scriptEngine, RuntimeLevelLoader& runtimeLevelLoader,
-		                IImGuiBackend* imguiBackend, InputDevice* uiInput,
+		                GameStateMachine& gameStateMachine, IImGuiBackend* imguiBackend, InputDevice* uiInput,
 		                ECS::Entity cameraEntity, RequestShutdownCallback requestShutdown,
 		                ModeChangedCallback onModeChanged);
 		void SetRenderer(IRenderAdapter* renderer);
@@ -59,32 +62,11 @@ namespace NeneEngine
 		}
 
 	  private:
-		enum class SceneAction
-		{
-			None,
-			Load,
-			Exit
-		};
-
-		struct TitleBarRect
-		{
-			ImVec2 min;
-			ImVec2 max;
-		};
-
-		struct PanelEntry
-		{
-			eastl::unique_ptr<IEditorPanel> panel;
-			bool isOpenByDefault = true;
-			bool isOpen = isOpenByDefault;
-			eastl::string windowTitle;
-			bool focusRequested = false;
-		};
+		using SceneAction = EditorUnsavedSceneFlow::SceneAction;
 
 		void HandleShortcuts();
 		void CommitPendingEdits();
 		void DrawMainMenuBar();
-		void DrawWorkspacePanelMenu();
 		void ReloadScripts();
 		void DrawStatusBar();
 		void ShowAssetInBrowser(const std::string& path);
@@ -94,21 +76,11 @@ namespace NeneEngine
 		void RunSceneAction(SceneAction action);
 		void DrawSaveChangesDialog();
 		void LoadScene();
-		void DrawHistoryMenuItems();
-		void DrawThemeMenu();
 		void SetTheme(EditorThemeVariant variant);
-		void DrawPlayControls();
-		void DrawWindowButtons();
-		void AddTitleBarInteractiveRect(const ImVec2& min, const ImVec2& max);
-		[[nodiscard]] WindowHitArea HitTestTitleBar(int32_t x, int32_t y) const;
 		void TogglePlayMode();
 		void SetMode(EditorMode mode);
-		void DrawDockSpace();
-		void BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size);
-		bool* GetSideDockVisibility(EditorDockSlot slot);
+		[[nodiscard]] auto CollectDockPanels() const;
 		void DrawPanels();
-		void DrawFocusedPlayPanels();
-		void DrawDockedPanelCorners() const;
 		void ApplyInputCapture();
 		void LoadMascots();
 		void ReleaseMascots();
@@ -118,33 +90,24 @@ namespace NeneEngine
 		IWindow* m_window = nullptr;
 		ScriptEngine* m_scriptEngine = nullptr;
 		RuntimeLevelLoader* m_runtimeLevelLoader = nullptr;
-		std::chrono::steady_clock::time_point m_nextScriptReloadCheck{};
-		eastl::optional<std::uint64_t> m_manualScriptReloadGeneration;
-		EditorStatus m_scriptReloadStatus;
-		TitleBarRect m_titleBar;
-		TitleBarRect m_maximizeButtonRect;
-		eastl::vector<TitleBarRect> m_titleBarInteractiveRects;
+		EditorScriptReloadFlow m_scriptReloadFlow;
 		RequestShutdownCallback m_requestShutdown;
 		ModeChangedCallback m_onModeChanged;
+		GameStateMachine* m_gameStateMachine = nullptr;
 		EditorHistory m_history;
 		EditorSceneSnapshot m_sceneSnapshot;
 		DelegateHandle m_sceneRestoredSubscription;
 		EditorThemeService m_themeService;
 		EditorAboutWindow m_aboutWindow;
 		eastl::unique_ptr<EditorContext> m_context;
-		eastl::vector<PanelEntry> m_panels;
+		EditorPanelState m_panelState;
 		std::filesystem::path m_scenePath;
 		ResourceLoadQueue* m_resourceLoads = nullptr;
-		uint64_t m_sceneLoadGeneration = 0;
-		bool m_layoutInitialized = false;
-		bool m_showLeftDock = true;
-		bool m_showRightDock = true;
-		bool m_focusPlayViewport = false;
-		bool m_showPlayConsole = false;
+		EditorSceneLoader m_sceneLoader;
+		eastl::unique_ptr<EditorDockLayout> m_dockLayout;
+		eastl::unique_ptr<EditorTitleBar> m_titleBar;
 		bool m_exitRequested = false;
-		bool m_playStartPending = false;
-		SceneAction m_pendingSceneAction = SceneAction::None;
-		std::string m_saveChangesError;
+		EditorUnsavedSceneFlow m_unsavedSceneFlow;
 	};
 
 } // namespace NeneEngine

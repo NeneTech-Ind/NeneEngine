@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/ResourceLoadQueue.h"
 #include "Graphics/Runtime/RenderTypes.h"
 
 #include <EASTL/span.h>
@@ -12,6 +13,13 @@
 
 namespace NeneEngine
 {
+	class PackedSkinnedGeometry;
+
+	struct SkinGeometryBinding
+	{
+		eastl::shared_ptr<const IGPUSkinGeometry> geometry;
+		ResourceLoadState state = ResourceLoadState::Failed;
+	};
 
 	class IRenderAdapter
 	{
@@ -27,6 +35,14 @@ namespace NeneEngine
 		virtual GPUMesh UploadMesh(const MeshData& meshData) = 0;
 		virtual eastl::shared_ptr<IMeshUploadData> PrepareMesh(const MeshData& meshData) const = 0;
 		virtual GPUMesh UploadMesh(const IMeshUploadData& data) = 0;
+		[[nodiscard]] virtual bool SupportsSkinGeometry() const { return false; }
+		[[nodiscard]] virtual bool SupportsSkinMaterial(ShaderId, TextureId) { return false; }
+		[[nodiscard]] virtual bool ReserveSkinPalettes(size_t) { return false; }
+		[[nodiscard]] virtual SkinGeometryBinding ResolveSkinGeometry(
+		    const eastl::shared_ptr<const PackedSkinnedGeometry>& /*model*/, ResourceLoadQueue& /*loads*/)
+		{
+			return {};
+		}
 		virtual GPUTexture CreateTexture2D(const TextureResource& texture) = 0;
 		virtual eastl::shared_ptr<ITextureUploadData> PrepareTexture2D(const TextureResource& texture) const = 0;
 		virtual GPUTexture CreateTexture2D(const TextureResource& texture, const ITextureUploadData& data) = 0;

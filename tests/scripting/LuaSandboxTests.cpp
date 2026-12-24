@@ -2,13 +2,27 @@
 #include "Core/PathResolver.h"
 #include "Core/ResourceLoadQueue.h"
 #include "ECS/Components/CameraComponent.h"
+#include "ECS/Components/ColliderComponent.h"
+#include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Events/SceneRestoredEvent.h"
+#include "ECS/PhysicsSettings.h"
 #include "ECS/Systems/ISystem.h"
+#include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/ScriptSystem.h"
 #include "ECS/World.h"
+#include "Editor/EditorContext.h"
+#include "Editor/EditorHistory.h"
+#include "Editor/EditorPlayActions.h"
+#include "Editor/EditorSceneLoader.h"
+#include "Editor/EditorSceneSnapshot.h"
+#include "Editor/EditorScriptActions.h"
+#include "Editor/EditorScriptReloadFlow.h"
+#include "Editor/InspectorScriptEdits.h"
+#include "GameStates/GameStateMachine.h"
+#include "GameStates/PlayState.h"
 #include "Input/IInputHandler.h"
 #include "Scene/Prefab/PrefabLibrary.h"
 #include "Scene/RuntimeLevelLoader.h"
@@ -134,9 +148,8 @@ namespace
 
 		void Tick() { world.Update(1.0f / 60.0f); }
 
-		void Reload()
+		void WaitForReload()
 		{
-			engine.ReloadChangedScripts();
 			const auto deadline = std::chrono::steady_clock::now() + 5s;
 			while (engine.IsReloadPending() && std::chrono::steady_clock::now() < deadline)
 			{
@@ -144,6 +157,12 @@ namespace
 				std::this_thread::sleep_for(1ms);
 			}
 			Check(!engine.IsReloadPending(), "Lua reload did not complete before the test deadline");
+		}
+
+		void Reload()
+		{
+			engine.ReloadChangedScripts();
+			WaitForReload();
 			Tick();
 		}
 	};
@@ -169,6 +188,174 @@ namespace
 			end
 			return Actor
 		)lua";
+	}
+
+	void TestEditorScriptReload()
+	{
+		ScriptTest test;
+		EditorScriptReloadFlow flow;
+		const auto start = std::chrono::steady_clock::time_point{};
+		test.assets.Write("actor.lua", EnvironmentScript(0));
+		const auto actor = test.Actor("Actor", "actor.lua");
+		test.Tick();
+		Check(!test.engine.IsReloadPending(), "The initial script must be loaded before polling");
+
+		test.assets.Write("actor.lua", EnvironmentScript(100));
+		flow.PollChanges(test.engine, false, start);
+		Check(!test.engine.IsReloadPending(), "Background polling must be skipped when editing is unavailable");
+		flow.PollChanges(test.engine, true, start);
+		Check(test.engine.IsReloadPending(), "The first background poll must queue a reload check");
+		test.WaitForReload();
+		test.Tick();
+		Check(test.Position(actor).x == 101.0f, "Background polling must apply the edited script");
+
+		test.assets.Write("actor.lua", EnvironmentScript(200));
+		flow.PollChanges(test.engine, true, start + 499ms);
+		Check(!test.engine.IsReloadPending(), "Background polling must wait for the full 500 ms interval");
+		flow.PollChanges(test.engine, true, start + 500ms);
+		Check(test.engine.IsReloadPending(), "Background polling must resume at the 500 ms boundary");
+		test.WaitForReload();
+		test.Tick();
+		Check(test.Position(actor).x == 201.0f, "The next background poll must apply the new revision");
+
+		const auto revision = test.engine.GetScriptRevision(test.assets.Script("actor.lua"));
+		flow.RequestManualReload(test.engine, EditorMode::Edit);
+		Check(flow.UpdateStatus(test.engine, 1.0).kind == EditorStatusKind::Muted,
+		      "A pending manual reload must not report success");
+		test.WaitForReload();
+		flow.PollChanges(test.engine, true, start + 1s);
+		Check(!test.engine.IsReloadPending(), "Polling must wait until the manual reload result is handled");
+		const auto& success = flow.UpdateStatus(test.engine, 2.0);
+		Check(success.kind == EditorStatusKind::Success && success.time == 2.0 &&
+		          test.engine.GetScriptRevision(test.assets.Script("actor.lua")) > revision,
+		      "Manual reload in Edit must reload even an unchanged script and report success");
+		flow.PollChanges(test.engine, true, start + 1s);
+		Check(test.engine.IsReloadPending(), "Polling must resume after the manual reload result is handled");
+		test.WaitForReload();
+
+		test.assets.Write("actor.lua", "local =");
+		flow.RequestManualReload(test.engine, EditorMode::Play);
+		test.WaitForReload();
+		const auto& error = flow.UpdateStatus(test.engine, 3.0);
+		Check(error.kind == EditorStatusKind::Danger && error.message.find("actor.lua") != std::string::npos,
+		      "A manual reload in Play must report the failed script");
+		Check(flow.UpdateStatus(test.engine, 4.0).time == 3.0, "A repeated error must keep its original timestamp");
+
+		test.assets.Write("actor.lua", EnvironmentScript(300));
+		flow.PollChanges(test.engine, true, start + 1500ms);
+		Check(test.engine.IsReloadPending(), "A failed manual reload must not block recovery by polling");
+		test.WaitForReload();
+		test.Tick();
+		Check(flow.UpdateStatus(test.engine, 5.0).kind == EditorStatusKind::Success &&
+		          test.Position(actor).x == 301.0f,
+		      "Fixing the script must update the running behaviour and replace the error with success");
+	}
+
+	void TestEditorPlayWaitsForScriptReload()
+	{
+		ScriptTest test;
+		EditorScriptReloadFlow flow;
+		Check(flow.PreparePlay(test.engine) && !flow.IsPlayPending() && !flow.ConsumeReadyPlay(test.engine),
+		      "Play must start immediately when there are no scripts to reload");
+
+		test.assets.Write("actor.lua", EnvironmentScript(0));
+		const auto actor = test.Actor("Actor", "actor.lua");
+		test.Tick();
+		test.assets.Write("actor.lua", EnvironmentScript(100));
+		Check(!flow.PreparePlay(test.engine) && flow.IsPlayPending() && !flow.ConsumeReadyPlay(test.engine),
+		      "Play must wait for Lua reload to finish");
+		test.WaitForReload();
+		flow.PollChanges(test.engine, true, std::chrono::steady_clock::time_point{});
+		Check(!test.engine.IsReloadPending(), "Background polling must wait while a Play request is pending");
+		Check(flow.ConsumeReadyPlay(test.engine) && !flow.IsPlayPending() && !flow.ConsumeReadyPlay(test.engine),
+		      "A ready Play request must be consumed exactly once");
+		test.Tick();
+		Check(test.Position(actor).x == 101.0f, "The new script must be active when Play becomes ready");
+
+		test.assets.Write("actor.lua", EnvironmentScript(200));
+		Check(!flow.PreparePlay(test.engine) && flow.IsPlayPending(), "A second Play request must wait for Lua again");
+		flow.CancelPlay();
+		Check(!flow.IsPlayPending() && test.engine.IsReloadPending(),
+		      "Cancelling Play must clear the request while the Lua reload continues");
+		test.WaitForReload();
+		Check(!flow.ConsumeReadyPlay(test.engine), "Reload completion must not start a cancelled Play request");
+	}
+
+	void TestPausedFrameStepping()
+	{
+		ScriptTest test;
+		test.assets.Write("step_counter.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local p = self.entity:get_position()
+				self.entity:set_position(nene.vec3(p.x + 1, p.y, p.z))
+			end
+			function Actor:on_update(dt)
+				local p = self.entity:get_position()
+				self.entity:set_position(nene.vec3(p.x, p.y + 1, dt))
+			end
+			return Actor
+		)lua");
+		const auto actor = test.Actor("Step counter", "step_counter.lua");
+		test.world.GetRegistry().ctx().emplace<ECS::PhysicsSettings>(ECS::PhysicsSettings{false});
+		test.world.AddSystem(eastl::make_unique<ECS::PhysicsSystem>(test.jobs));
+		const auto body = test.world.CreateEntity("Moving body");
+		test.world.AddComponent<ECS::TransformComponent>(body);
+		test.world.AddComponent<ECS::ColliderComponent>(body);
+		auto& rigidbody = test.world.AddComponent<ECS::RigidbodyComponent>(body);
+		rigidbody.useGravity = false;
+		rigidbody.velocity.x = 6.0f;
+
+		GameStateMachine states;
+		GameStateContext context{test.input, test.world, states, {}};
+		states.PushState(eastl::make_unique<PlayState>(context));
+		test.world.NotifyPlayStarted();
+		states.TogglePause();
+		constexpr float fixedStep = ECS::PhysicsSystem::FixedTimeStep;
+		constexpr float frameDelta = fixedStep / 2.0f;
+
+		for (int frame = 0; frame < 3; ++frame) states.Update(frameDelta);
+		Check(states.IsPaused() && test.Position(body) == glm::vec3(0) && test.Position(actor) == glm::vec3(0),
+		      "Paused frames must leave physics and Lua idle");
+
+		states.RequestStep();
+		Check(test.Position(body) == glm::vec3(0) && test.Position(actor) == glm::vec3(0),
+		      "Requesting a step must wait for the gameplay update");
+		states.Update(frameDelta);
+		const auto firstPosition = test.Position(body);
+		Check(states.IsPaused() && firstPosition.x > 0.0f && test.Position(actor) == glm::vec3(1, 1, fixedStep),
+		      "One step must move the body and run one Lua update with the fixed delta");
+
+		for (int frame = 0; frame < 3; ++frame) states.Update(frameDelta);
+		Check(test.Position(body) == firstPosition && test.Position(actor) == glm::vec3(1, 1, fixedStep),
+		      "Frames after a step must wait for the next request");
+
+		states.RequestStep();
+		states.Update(frameDelta);
+		const auto secondPosition = test.Position(body);
+		Check(states.IsPaused() && secondPosition.x > firstPosition.x &&
+		          test.Position(actor) == glm::vec3(1, 2, fixedStep),
+		      "A second step must advance physics and Lua without restarting the script");
+
+		states.RequestStep();
+		states.TogglePause();
+		states.Update(frameDelta);
+		Check(!states.IsPaused() && test.Position(body) == secondPosition &&
+		          test.Position(actor) == glm::vec3(1, 3, frameDelta),
+		      "Resume must discard the queued step and use the ordinary frame delta");
+
+		states.TogglePause();
+		states.RequestStep();
+		test.world.NotifyPlayStopping();
+		states.PopToBaseState();
+		Check(!states.IsPaused(), "Stopping Play must remove the pause state");
+
+		test.world.NotifyPlayStarted();
+		states.TogglePause();
+		for (int frame = 0; frame < 3; ++frame) states.Update(frameDelta);
+		Check(states.IsPaused() && test.Position(body) == secondPosition &&
+		          test.Position(actor) == glm::vec3(1, 3, frameDelta),
+		      "A new Play session must start without the previous session's queued step");
 	}
 
 	void TestEnvironments()
@@ -256,6 +443,133 @@ namespace
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 1), "New on_start must run before the first on_update");
 		test.Tick();
 		Check(test.Position(newEntity) == glm::vec3(0, 1, 2), "New on_start must run only once");
+	}
+
+	void TestEditorPlayTransitions()
+	{
+		ScriptTest test;
+		test.assets.Write("play_transition.lua", R"lua(
+			local Actor = nene.Behaviour:extend()
+			function Actor:on_start()
+				local position = self.entity:get_position()
+				self.entity:set_position(nene.vec3(position.x, 10, position.z))
+			end
+			return Actor
+		)lua");
+
+		const auto actor = test.Actor("Editor actor", "play_transition.lua");
+		EditorHistory history;
+		EditorContext context{test.world, history};
+		EditorSceneSnapshot snapshot;
+		context.selection.Select(actor);
+
+		auto& transform = *test.world.GetComponent<ECS::TransformComponent>(actor);
+		const auto original = transform;
+		transform.position.x = 1.0f;
+		history.RecordComponentChange("First edit", actor, original, transform);
+		const auto firstEdit = transform;
+		transform.position.x = 2.0f;
+		history.RecordComponentChange("Second edit", actor, firstEdit, transform);
+		Check(history.Undo(test.world) && history.IsDirty(), "Play must start from a scene with Undo and Redo history");
+
+		BeginEditorPlay(context, snapshot, test.levels);
+		test.Tick();
+		Check(test.Position(actor) == glm::vec3(1, 10, 0), "Lua must change the actor during Play");
+		const auto runtimeEntity = test.world.CreateEntity("Runtime entity");
+		context.selection.Add(runtimeEntity);
+		Check(context.selection.GetActiveEntity() == runtimeEntity, "The runtime entity must be active before Stop");
+
+		EndEditorPlay(context, snapshot, test.levels);
+		Check(test.Position(actor) == glm::vec3(1, 0, 0), "Stop must restore the actor to its pre-Play transform");
+		Check(!test.world.GetRegistry().valid(runtimeEntity), "Stop must remove entities created during Play");
+		Check(context.selection.GetCount() == 1 && context.selection.GetActiveEntity() == actor,
+		      "Stop must remove the runtime entity from selection and keep the editor actor selected");
+		Check(history.IsDirty() && history.CanUndo() && history.CanRedo(),
+		      "Stop must preserve the dirty state and both history stacks");
+		Check(history.Undo(test.world) && test.Position(actor) == glm::vec3(0) && !history.IsDirty(),
+		      "Undo after Stop must return to the saved state");
+		Check(history.Redo(test.world) && test.Position(actor) == glm::vec3(1, 0, 0),
+		      "Redo after Stop must restore the first edit");
+		Check(history.Redo(test.world) && test.Position(actor) == glm::vec3(2, 0, 0) && history.IsDirty(),
+		      "Redo after Stop must preserve the edit that was already undone before Play");
+	}
+
+	void TestEditorSceneLoading()
+	{
+		TestAssets assets("assets/scenes");
+		ECS::World world;
+		const auto original = world.CreateEntity("Original scene");
+		ECS::World fixture;
+		const auto actor = fixture.CreateEntity("Older scene");
+		const auto olderPath = assets.Path() / "older.json";
+		const auto latestPath = assets.Path() / "latest.json";
+		const auto brokenPath = assets.Path() / "broken.json";
+		SceneSerializer::SaveToFile(fixture, olderPath);
+		fixture.GetComponent<ECS::TagComponent>(actor)->name = "Latest scene";
+		SceneSerializer::SaveToFile(fixture, latestPath);
+		assets.Write("broken.json", "{");
+
+		JobSystem jobs;
+		jobs.Initialize(1);
+		ResourceLoadQueue loads(jobs);
+		EditorSceneLoader loader;
+		EditorSceneLoader::RequestToken readyToken;
+		PreparedScene prepared;
+		std::thread::id readyThread;
+		int readyCount = 0;
+		int errorCount = 0;
+		std::string lastError;
+		const auto onReady = [&](EditorSceneLoader::RequestToken token, PreparedScene scene)
+		{
+			++readyCount;
+			readyThread = std::this_thread::get_id();
+			readyToken = std::move(token);
+			prepared = std::move(scene);
+		};
+		const auto onError = [&](const std::string& error)
+		{
+			++errorCount;
+			lastError = error;
+		};
+		const auto drain = [&]
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 5s;
+			while (loads.GetPendingCount() != 0 && std::chrono::steady_clock::now() < deadline)
+			{
+				loads.Pump();
+				std::this_thread::sleep_for(1ms);
+			}
+			Check(loads.GetPendingCount() == 0, "Editor scene load queue did not drain");
+		};
+
+		loader.Request(loads, brokenPath, world, onReady, onError);
+		drain();
+		Check(readyCount == 0 && errorCount == 1 && !lastError.empty(), "Invalid JSON must report a load error");
+
+		loader.Request(loads, olderPath, world, onReady, onError);
+		loader.Request(loads, brokenPath, world, onReady, onError);
+		loader.Request(loads, latestPath, world, onReady, onError);
+		drain();
+		Check(readyCount == 1 && errorCount == 1 && prepared.world && !readyToken.expired(),
+		      "Only the latest request may deliver a prepared scene or report an error");
+		Check(readyThread == std::this_thread::get_id(), "The prepared scene must be delivered on the main thread");
+		const auto tags = prepared.world->GetRegistry().view<const ECS::TagComponent>();
+		Check(tags.size() == 1 && tags.get<const ECS::TagComponent>(tags.front()).name == "Latest scene",
+		      "The prepared scene must contain the entity from the latest file");
+		Check(world.GetComponent<ECS::TagComponent>(original)->name == "Original scene",
+		      "Preparing a scene must leave the active world intact");
+
+		loader.Request(loads, olderPath, world, onReady, onError);
+		Check(readyToken.expired(), "A newer request must invalidate a token held for deferred application");
+		loads.Pump(0);
+		loader.Invalidate();
+		drain();
+		Check(readyCount == 1 && errorCount == 1, "Invalidating the loader must suppress queued completion");
+
+		loads.Shutdown();
+		loader.Request(loads, latestPath, world, onReady, onError);
+		Check(readyCount == 1 && errorCount == 2 && lastError == "Resource loader is stopping",
+		      "A stopped queue must report rejection without delivering a scene");
 	}
 
 	void TestRuntimeLevelLoading()
@@ -570,6 +884,160 @@ namespace
 		Check(test.Position(actor).x == 20, "Changes to a module under a Unicode path must reload");
 	}
 
+	void TestInspectorScriptFieldEdit()
+	{
+		ScriptTest test;
+		test.assets.Write("editable_fields.lua", R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3 }
+			Demo.field_metadata = { count = { type = "int", min = 0, max = 10 } }
+			return Demo
+		)lua");
+		const auto entity = test.Actor("Editable fields", "editable_fields.lua");
+		auto& script = test.world.GetRegistry().get<ECS::ScriptComponent>(entity);
+		const auto path = PathFromUtf8(script.scriptPath);
+		const auto* schema = test.engine.LoadFieldSchema(path);
+		Check(schema && schema->size() == 1 && schema->front().name == "count", "Initial field schema must load");
+		EditorHistory history;
+		ScriptFieldEdit edit{entity, script.scriptPath, test.engine.GetScriptRevision(path), "count", 3, 99};
+		Check(ApplyScriptFieldEdit(test.world, history, test.engine, edit) == ScriptFieldEditResult::KeepDraft &&
+		          script.fields.empty() && !history.CanUndo(),
+		      "Invalid input against an unchanged schema must leave the draft editable");
+
+		edit.value = 7;
+		Check(ApplyScriptFieldEdit(test.world, history, test.engine, edit) == ScriptFieldEditResult::ClearDraft &&
+		          eastl::get<int>(script.fields.at("count")) == 7,
+		      "A valid script field edit must apply its override and clear the draft");
+		Check(history.Undo(test.world) && script.fields.empty() && !history.CanUndo(),
+		      "Undo must restore the default in one step");
+		Check(history.Redo(test.world) && eastl::get<int>(script.fields.at("count")) == 7,
+		      "Redo must restore the override");
+		history.Clear();
+
+		edit.before = 7;
+		edit.value = 8;
+		test.assets.Write("editable_fields.lua", R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { replacement = true }
+			return Demo
+		)lua");
+		test.Reload();
+		schema = test.engine.GetFieldSchema(path);
+		Check(schema && schema->size() == 1 && schema->front().name == "replacement" &&
+		          test.engine.GetScriptRevision(path) != edit.scriptRevision,
+		      "Hot reload must replace the schema");
+		Check(ApplyScriptFieldEdit(test.world, history, test.engine, edit) == ScriptFieldEditResult::ClearDraft &&
+		          eastl::get<int>(script.fields.at("count")) == 7 && !history.CanUndo(),
+		      "A draft for a removed field must be discarded without changing history or the existing override");
+	}
+
+	void TestInspectorScriptEditSwitchesTargets()
+	{
+		ScriptTest test;
+		test.assets.Write("edit_targets.lua", R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3, enabled = false }
+			Demo.field_metadata = { count = { type = "int" } }
+			return Demo
+		)lua");
+		const auto first = test.Actor("First", "edit_targets.lua");
+		const auto second = test.Actor("Second", "edit_targets.lua");
+		const auto& firstScript = test.world.GetRegistry().get<ECS::ScriptComponent>(first);
+		const auto& secondScript = test.world.GetRegistry().get<ECS::ScriptComponent>(second);
+		const auto scriptPath = firstScript.scriptPath;
+		const auto path = PathFromUtf8(scriptPath);
+		Check(test.engine.LoadFieldSchema(path) != nullptr, "The script field schema must load");
+		const auto revision = test.engine.GetScriptRevision(path);
+		EditorHistory history;
+		EditorContext context{test.world, history};
+		InspectorScriptEdits edits;
+
+		edits.Update(context, test.engine, first, scriptPath, revision, "count", 3, 5);
+		edits.Update(context, test.engine, first, scriptPath, revision, "count", 3, 7);
+		const auto* draft = edits.GetDraftValue(first, scriptPath, "count");
+		Check(draft && eastl::get<int>(*draft) == 7 && firstScript.fields.empty() && !history.CanUndo(),
+		      "Repeated updates must change only the draft until editing finishes");
+		Check(!edits.GetDraftValue(first, "different.lua", "count") &&
+		          !edits.GetDraftValue(first, scriptPath, "enabled") &&
+		          !edits.GetDraftValue(second, scriptPath, "count"),
+		      "The draft must be visible only for its entity, script path and field");
+
+		edits.Update(context, test.engine, first, scriptPath, revision, "enabled", false, true);
+		Check(eastl::get<int>(firstScript.fields.at("count")) == 7 && !firstScript.fields.contains("enabled") &&
+		          edits.GetDraftValue(first, scriptPath, "enabled"),
+		      "Editing a new field must commit the old draft and keep the new draft pending");
+
+		edits.Update(context, test.engine, second, scriptPath, revision, "enabled", false, true);
+		Check(eastl::get<bool>(firstScript.fields.at("enabled")) && secondScript.fields.empty() &&
+		          !edits.HasDraftFor(first) && edits.HasDraftFor(second),
+		      "Editing the same field on a different entity must finish the previous entity's draft");
+
+		edits.Finish(context, test.engine);
+		edits.Finish(context, test.engine);
+		Check(!edits.HasDraftFor(second) && eastl::get<bool>(secondScript.fields.at("enabled")),
+		      "Finishing must apply the draft to its entity and clear it");
+		Check(history.Undo(test.world) && secondScript.fields.empty() && firstScript.fields.size() == 2,
+		      "The last undo must affect only the second entity");
+		Check(history.Undo(test.world) && !firstScript.fields.contains("enabled") &&
+		          eastl::get<int>(firstScript.fields.at("count")) == 7,
+		      "The next undo must restore the first entity's other field");
+		Check(history.Undo(test.world) && firstScript.fields.empty() && !history.CanUndo(),
+		      "Repeated updates to the initial field must produce a single undo entry");
+	}
+
+	void TestInspectorScriptEditDiscardTransitions()
+	{
+		ScriptTest test;
+		constexpr auto file = "edit_discard.lua";
+		test.assets.Write(file, R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3 }
+			Demo.field_metadata = { count = { type = "int", min = 0, max = 10 } }
+			return Demo
+		)lua");
+		const auto entity = test.Actor("Editable fields", file);
+		const auto& script = test.world.GetRegistry().get<ECS::ScriptComponent>(entity);
+		const auto scriptPath = script.scriptPath;
+		const auto path = PathFromUtf8(scriptPath);
+		Check(test.engine.LoadFieldSchema(path) != nullptr, "The bounded script field schema must load");
+		const auto revision = test.engine.GetScriptRevision(path);
+		EditorHistory history;
+		EditorContext context{test.world, history};
+		InspectorScriptEdits edits;
+
+		edits.Update(context, test.engine, entity, scriptPath, revision, "count", 3, 99);
+		edits.Finish(context, test.engine);
+		const auto* draft = edits.GetDraftValue(entity, scriptPath, "count");
+		Check(draft && eastl::get<int>(*draft) == 99 && script.fields.empty() && !history.CanUndo(),
+		      "An invalid draft must remain editable while its schema revision is current");
+
+		test.assets.Write(file, R"lua(
+			local Demo = nene.Behaviour:extend()
+			Demo.fields = { count = 3 }
+			Demo.field_metadata = { count = { type = "int", min = 0, max = 5 } }
+			return Demo
+		)lua");
+		test.Reload();
+		const auto newRevision = test.engine.GetScriptRevision(path);
+		Check(newRevision != revision, "Reload must update the script revision");
+		edits.FinishOnRevisionChange(context, test.engine, scriptPath, newRevision);
+		Check(!edits.HasDraftFor(entity) && script.fields.empty() && !history.CanUndo(),
+		      "A now-stale invalid draft must be cleared without creating an undo entry");
+
+		edits.Update(context, test.engine, entity, scriptPath, newRevision, "count", 3, 4);
+		context.mode = EditorMode::Play;
+		edits.Finish(context, test.engine);
+		Check(!edits.HasDraftFor(entity) && script.fields.empty() && !history.CanUndo(),
+		      "Finishing a valid draft in Play Mode must discard it");
+
+		context.mode = EditorMode::Edit;
+		edits.Update(context, test.engine, entity, scriptPath, newRevision, "count", 3, 4);
+		edits.Clear();
+		edits.Finish(context, test.engine);
+		Check(!edits.HasDraftFor(entity) && script.fields.empty() && !history.CanUndo(),
+		      "Clearing transient state on scene load must discard the draft without committing it");
+	}
+
 	void TestScriptFieldsAndTagsSerialization()
 	{
 		const auto components = nlohmann::json::parse(R"json({
@@ -878,11 +1346,19 @@ int main()
 	try
 	{
 		TestEnvironments();
+		TestPausedFrameStepping();
 		TestSceneReplacementLifecycle();
+		TestEditorPlayTransitions();
+		TestEditorScriptReload();
+		TestEditorPlayWaitsForScriptReload();
+		TestEditorSceneLoading();
 		TestRuntimeLevelLoading();
 		TestLuaLevelLoad();
 		TestModules();
 		TestUnicodeScriptPaths();
+		TestInspectorScriptFieldEdit();
+		TestInspectorScriptEditSwitchesTargets();
+		TestInspectorScriptEditDiscardTransitions();
 		TestScriptFieldsAndTagsSerialization();
 		TestLazyModuleCallbackContext();
 		TestLazyReloadInstructionLimit();

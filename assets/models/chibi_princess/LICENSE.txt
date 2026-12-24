@@ -1,0 +1,9 @@
+Chibi Princess by vinish.dev
+Source: https://vinish.dev/free-3d-models/chibi-characters
+Original asset: https://vinish-models.pages.dev/chibi-characters/chibi-princess.glb
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes for NeneEngine: added UVs and a palette texture derived from the
+original material colors. Geometry, skin weights, and animation clips
+are unchanged. The adapted asset is distributed under CC BY 4.0.

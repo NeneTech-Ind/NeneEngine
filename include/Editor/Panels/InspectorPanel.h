@@ -2,32 +2,25 @@
 
 #pragma once
 
-#include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Entity.h"
 #include "Editor/Commands/IEditorCommand.h"
 #include "Editor/IEditorPanel.h"
+#include "Editor/InspectorComponentEdits.h"
+#include "Editor/InspectorMaterialEdits.h"
+#include "Editor/InspectorScriptEdits.h"
+#include "Editor/Panels/InspectorComponentFields.h"
+#include "Editor/Panels/InspectorMaterialSection.h"
+#include "Editor/Panels/InspectorScriptSection.h"
 #include "Editor/Theme/EditorIcons.h"
-#include "Editor/Theme/EditorThemeConfig.h"
-#include "Scripting/ScriptFieldSchema.h"
 
-#include <EASTL/functional.h>
-#include <EASTL/optional.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/vector.h>
-#include <glm/glm.hpp>
-#include <glm/gtc/quaternion.hpp>
 
-#include <cstdint>
 #include <string>
 
 namespace NeneEngine
 {
 	class ScriptEngine;
-
-	namespace ECS
-	{
-		struct TransformComponent;
-	}
 
 	class InspectorPanel final : public IEditorPanel
 	{
@@ -43,30 +36,17 @@ namespace NeneEngine
 		}
 
 		void Draw(EditorContext& context) override;
-		void CommitPendingEdits(EditorContext& context) override { FinishScriptFieldEdit(context); }
+		void CommitPendingEdits(EditorContext& context) override;
 		void OnSceneLoaded() override
 		{
-			m_commitPendingEdit = nullptr;
-			m_pendingEditLabel = nullptr;
-			m_eulerEntity = ECS::NullEntity;
-			m_colorEntity = ECS::NullEntity;
-			m_materialError.clear();
-			m_scriptFieldEdit.reset();
+			m_componentEdits.Clear();
+			m_transformFields.Clear();
+			m_materialEdits.Clear();
+			m_materialSection.Clear();
+			m_scriptEdits.Clear();
 		}
 
-		struct FieldEdits
-		{
-			bool activated = false;
-			bool active = false;
-			bool deactivatedAfterEdit = false;
-			bool changedInstantly = false;
-			ImFont* valueFont = nullptr;
-			const EditorThemeColorsConfig* colors = nullptr;
-		};
-
 	  private:
-		using PendingEditCommit = eastl::function<void(EditorContext&)>;
-
 		struct SectionNavigation
 		{
 			bool listing = false;
@@ -74,16 +54,6 @@ namespace NeneEngine
 			const char* target = nullptr;
 
 			bool DrawHeader(const char* icon, const char* label);
-		};
-
-		struct ScriptFieldEdit
-		{
-			ECS::Entity entity;
-			std::string path;
-			std::uint64_t scriptRevision;
-			std::string field;
-			ScriptFieldValue before;
-			ScriptFieldValue value;
 		};
 
 		template <typename Component, typename DrawFields>
@@ -98,33 +68,22 @@ namespace NeneEngine
 		void DrawComponents(EditorContext& context, SectionNavigation& navigation);
 		void DrawAddComponent(EditorContext& context, float width);
 		bool DrawAddScript(EditorContext& context);
-		void DrawTransformFields(ECS::Entity entity, ECS::TransformComponent& transform, FieldEdits& edits);
 		void DrawMaterial(EditorContext& context, SectionNavigation& navigation);
-		void DrawMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, bool texture);
-		void DrawMaterialPreview(EditorContext& context, const ECS::MeshRendererComponent& material);
-		void SetMaterialAsset(EditorContext& context, ECS::MeshRendererComponent& material, const std::string& path,
-		                      bool texture);
 
 		bool DrawScript(EditorContext& context, SectionNavigation& navigation);
-		void DrawSaveToPrefab(EditorContext& context, const ScriptFieldSchema& schema);
-		void FinishScriptFieldEdit(EditorContext& context);
 
-		PendingEditCommit m_commitPendingEdit;
-		const char* m_pendingEditLabel = nullptr;
+		InspectorComponentEdits m_componentEdits;
 
 		ScriptEngine& m_scriptEngine;
 		eastl::vector<std::string> m_scriptChoices;
-		eastl::optional<ScriptFieldEdit> m_scriptFieldEdit;
-		ImGuiTextFilter m_scriptEntityFilter;
+		InspectorScriptEdits m_scriptEdits;
+		InspectorScriptSection m_scriptSection;
 		eastl::unique_ptr<IEditorCommand> m_pendingCommand;
 
-		ECS::Entity m_eulerEntity = ECS::NullEntity;
-		glm::quat m_eulerSource = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-		glm::vec3 m_eulerDegrees = {0.0f, 0.0f, 0.0f};
+		InspectorTransformFields m_transformFields;
 
-		ECS::Entity m_colorEntity = ECS::NullEntity;
-		ECS::MeshRendererComponent m_colorBefore;
-		std::string m_materialError;
+		InspectorMaterialEdits m_materialEdits;
+		InspectorMaterialSection m_materialSection;
 	};
 
 } // namespace NeneEngine

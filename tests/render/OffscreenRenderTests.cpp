@@ -1,3 +1,8 @@
+#include "Graphics/Loaders/SkinnedModelLoader.h"
+
+#include <ozz/animation/offline/raw_skeleton.h>
+#include <ozz/animation/offline/skeleton_builder.h>
+
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
 #include "Core/PathResolver.h"
@@ -10,19 +15,24 @@
 #include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
+#include "Graphics/Backend/DiligentDX12DrawPreparation.h"
+#include "Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
+#include "Graphics/Backend/DiligentDX12SharedDevice.h"
 #include "Graphics/Loaders/ResourceLoaderRegistration.h"
+#include "Graphics/Loaders/ShaderLoader.h"
 #include "Scene/SceneSerializer.h"
+#include "../../src/Graphics/Backend/DiligentDX12PipelineFactory.h"
 
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
@@ -265,6 +275,13 @@ namespace
 					    texture ? assets.GetTextureState(path, renderer) : assets.GetShaderState(path, renderer);
 					Require(state != ResourceLoadState::Failed, "Resource loading failed: " + path);
 					ready &= state == ResourceLoadState::Ready;
+					if (state == ResourceLoadState::Ready && !PathFromUtf8(path).is_absolute())
+					{
+						const auto absolute = GenericPathToUtf8(ResolveAssetPath(path));
+						const auto absoluteState = texture ? assets.GetTextureState(absolute, renderer)
+						                                   : assets.GetShaderState(absolute, renderer);
+						Require(absoluteState == state, "Relative and absolute paths must share resource state: " + path);
+					}
 				}
 			}
 			if (ready && loads.GetPendingCount() == 0) return;
@@ -272,6 +289,380 @@ namespace
 			loads.Pump();
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
+	}
+
+	void CheckSkinPaletteBindings(DiligentDX12Adapter& renderer, DiligentDX12SharedDevice& shared,
+	                              const DiligentDX12Resources::UploadedSkinGeometry& geometry)
+	{
+		using namespace Diligent;
+		const auto shaderPath = ResolveAssetPath("assets/engine/shaders/textured_mesh.shader");
+		auto program = LoadShaderProgramResourceFromFile(GenericPathToUtf8(shaderPath));
+		const auto shader = renderer.CreateShaderProgram(program);
+		program.vertexSource += "\n// Custom vertex shader version\n";
+		const auto custom = renderer.CreateShaderProgram(program);
+		const auto texturePath = ResolveAssetPath("assets/models/chibi_princess/material_palette.png");
+		const auto resource = ResourceManager::GetInstance().Load<TextureResource>(GenericPathToUtf8(texturePath));
+		Require(shader.IsValid() && custom.IsValid() && resource, "Expected the stock and custom materials");
+		const auto texture = renderer.CreateTexture2D(resource->GetData());
+		Require(texture.IsValid(), "Expected the character texture");
+		Require(renderer.SupportsSkinMaterial(shader.shaderId, texture.textureId) &&
+		            renderer.SupportsSkinMaterial(shader.shaderId, {}) &&
+		            !renderer.SupportsSkinMaterial(custom.shaderId, texture.textureId),
+		        "Skinning preflight must agree with the selected stock, white and custom material pipelines");
+		Require(!renderer.ReserveSkinPalettes(size_t{1} << 28) && renderer.ReserveSkinPalettes(geometry.paletteCount),
+		        "Invalid palette capacity must fail without preventing a valid reservation");
+
+		const auto original = renderer.GetRenderTarget();
+		const auto target = renderer.CreateRenderTarget(128, 80);
+		Require(target.IsValid(), "Could not create the skin palette test target");
+		renderer.SetRenderTarget(target.id);
+		renderer.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
+		renderer.BeginFrame();
+
+		auto& context = *shared.immediateContext;
+		DiligentDX12FrameSkinPalettes palettes;
+		DiligentDX12DrawPreparation preparation;
+		const eastl::vector<glm::mat4> left(geometry.paletteCount,
+		                                   glm::translate(glm::mat4(1.0f), {-1.0f, 0.0f, 0.0f}));
+		const eastl::vector<glm::mat4> right(geometry.paletteCount,
+		                                    glm::translate(glm::mat4(1.0f), {1.0f, 0.0f, 0.0f}));
+		const std::span<const glm::mat4> poses[] = {{left.data(), left.size()}, {}, {right.data(), right.size()}};
+		Require(palettes.Upload(*shared.device, context, {poses, 1}), "Expected the first palette buffer");
+		const auto* firstView = palettes.GetView();
+		RenderItem item;
+		item.shaderId = shader.shaderId;
+		item.textureId = texture.textureId;
+		const auto textured = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		Require(textured.pipeline && textured.binding &&
+		            std::string_view(textured.pipeline->GetDesc().Name) == "Textured Skin Mesh PSO",
+		        "Expected the skin variant of the character's textured pipeline");
+		const auto& depth = textured.pipeline->GetGraphicsPipelineDesc().DepthStencilDesc;
+		Require(depth.DepthEnable && depth.DepthWriteEnable && depth.DepthFunc == COMPARISON_FUNC_LESS,
+		        "The skin pipeline must preserve mesh depth testing");
+
+		Require(palettes.Upload(*shared.device, context, poses) && palettes.GetView() != firstView,
+		        "Two palettes must grow the frame buffer and expose a new SRV");
+		const auto grownTextured = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		Require(grownTextured.binding && grownTextured.binding != textured.binding,
+		        "A palette buffer replacement must invalidate the old binding key");
+		item.textureId = {0xfffffffeu};
+		const auto fallback = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		Require(fallback.pipeline && fallback.binding && std::string_view(fallback.pipeline->GetDesc().Name) == "Skin Mesh PSO",
+		        "An unavailable texture binding must use the skin variant of the mesh fallback");
+		item.textureId = {};
+		item.shaderId = custom.shaderId;
+		Require(!preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0).binding,
+		        "A custom vertex shader must stay on the ordinary mesh path");
+		item.shaderId = shader.shaderId;
+		Require(!preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 1).binding,
+		        "An absent palette must not produce a draw binding");
+		const auto firstBinding = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0);
+		const auto secondBinding = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 2);
+		Require(firstBinding.binding && firstBinding.binding == secondBinding.binding &&
+		            firstBinding.paletteBase != secondBinding.paletteBase,
+		        "Instances must share one binding for the current palette buffer");
+		Require(!preparation.BeginFrame(), "A binding used in the previous frame must remain cached");
+		Require(preparation.PrepareSkinMaterial(shared, item, geometry, palettes, 0).binding == firstBinding.binding,
+		        "An unchanged mesh, texture and palette buffer must reuse its binding across frames");
+		Require(preparation.BeginFrame(), "Unused variants must be evicted");
+
+		Viewport viewport{};
+		viewport.Width = static_cast<float>(target.width);
+		viewport.Height = static_cast<float>(target.height);
+		viewport.MaxDepth = 1.0f;
+		context.SetViewports(1, &viewport, target.width, target.height);
+		IBuffer* buffers[] = {geometry.mesh.vertexBuffer};
+		const Uint64 offsets[] = {0};
+		context.SetVertexBuffers(0, 1, buffers, offsets, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+		                         SET_VERTEX_BUFFERS_FLAG_RESET);
+		context.SetIndexBuffer(geometry.mesh.indexBuffer, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+		// Record direct DX12 draws in the test. The normal submission path does not consume skin materials yet.
+		for (const size_t index : {size_t{2}, size_t{0}})
+		{
+			const auto binding = preparation.PrepareSkinMaterial(shared, item, geometry, palettes, index);
+			Require(binding.pipeline && binding.binding &&
+			            std::string_view(binding.pipeline->GetDesc().Name) == "Textured Skin Mesh PSO" &&
+			            binding.paletteBase == (index == 0 ? 0u : geometry.paletteCount),
+			        "The white texture must preserve the textured skin pipeline and the item's palette range");
+			DiligentDX12PipelineFactory::SkinDrawConstants constants{};
+			constants.draw.modelViewProjectionMatrix = glm::scale(
+			    glm::translate(glm::mat4(1.0f), {0.0f, -0.5f, 0.5f}), {0.6f, 0.9f, 0.1f});
+			constants.draw.tint = index == 0 ? glm::vec4(1, 0, 0, 1) : glm::vec4(0, 1, 0, 1);
+			constants.paletteBase = binding.paletteBase;
+			void* data = nullptr;
+			context.MapBuffer(shared.skinMeshPipeline.constantBuffer, MAP_WRITE, MAP_FLAG_DISCARD, data);
+			Require(data != nullptr, "Could not map skin draw constants");
+			std::memcpy(data, &constants, sizeof(constants));
+			context.UnmapBuffer(shared.skinMeshPipeline.constantBuffer, MAP_WRITE);
+			context.SetPipelineState(binding.pipeline);
+			context.CommitShaderResources(binding.binding, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+			context.DrawIndexed(DrawIndexedAttribs{geometry.mesh.indexCount, VT_UINT32, DRAW_FLAG_VERIFY_ALL});
+		}
+		renderer.EndFrame();
+		const auto image = renderer.ReadRenderTarget(target.id);
+		renderer.Present(0);
+		renderer.SetRenderTarget(original);
+		renderer.DestroyRenderTarget(target.id);
+		size_t redLeft = 0, greenRight = 0;
+		for (size_t y = 0; y < image.height; ++y)
+		{
+			for (size_t x = 0; x < image.width; ++x)
+			{
+				const auto* pixel = image.pixels.data() + (y * image.width + x) * 4;
+				if (x < image.width / 2 && pixel[0] > 200 && pixel[1] == 0) ++redLeft;
+				if (x >= image.width / 2 && pixel[1] > 200 && pixel[0] == 0) ++greenRight;
+			}
+		}
+		Require(redLeft > 20 && greenRight > 20,
+		        "One geometry must render in two positions using distinct palettes in the same frame");
+	}
+
+	void FinishSkinUploads(ResourceLoadQueue& loads)
+	{
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+		while (loads.GetPendingCount() != 0)
+		{
+			Require(std::chrono::steady_clock::now() < deadline, "Timed out uploading skin geometry");
+			loads.Pump();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+
+	void CheckSkinGeometryUploads(DiligentDX12Adapter& renderer,
+	                              const eastl::shared_ptr<DiligentDX12SharedDevice>& shared,
+	                              ResourceLoadQueue& loads, Diligent::ADAPTER_TYPE adapterType)
+	{
+		auto& resources = ResourceManager::GetInstance();
+		const auto path = GenericPathToUtf8(ResolveAssetPath("assets/models/chibi_princess/chibi_princess.glb"));
+		const auto loadModelVersion = [&]
+		{
+			const auto model = resources.Load<ImportedSkinnedModel>(path);
+			Require(model && model->GetData().GetPackedGeometry(), "Expected an imported skin geometry version");
+			return eastl::shared_ptr<const PackedSkinnedGeometry>(model, &*model->GetData().GetPackedGeometry());
+		};
+		const auto requireReady = [&](DiligentDX12Adapter& adapter,
+		                              const eastl::shared_ptr<const PackedSkinnedGeometry>& version)
+		{
+			const auto binding = adapter.ResolveSkinGeometry(version, loads);
+			Require(binding.state == ResourceLoadState::Ready && binding.geometry, "Expected a ready skin geometry handle");
+			const auto* uploaded = dynamic_cast<const DiligentDX12Resources::UploadedSkinGeometry*>(binding.geometry.get());
+			Require(uploaded != nullptr, "Expected DX12 skin geometry");
+			const auto domain = uploaded->domain.lock();
+			Require(domain && domain->device.RawPtr() == adapter.GetDevice(),
+			        "Skin geometry handle must belong to the requesting DX12 device");
+			Require(uploaded->vertexCount == version->GetGeometry().vertices.size() &&
+			            uploaded->mesh.indexCount == version->GetGeometry().indices.size() &&
+			            uploaded->influenceCount == version->GetInfluences().size(),
+			        "Skin geometry buffers must preserve the vertex, index and influence counts");
+			const auto& vb = uploaded->mesh.vertexBuffer->GetDesc();
+			const auto& ib = uploaded->mesh.indexBuffer->GetDesc();
+			const auto& weights = uploaded->influenceBuffer->GetDesc();
+			Require(vb.Usage == Diligent::USAGE_IMMUTABLE && vb.BindFlags == Diligent::BIND_VERTEX_BUFFER &&
+			            vb.Size == 40ull * uploaded->vertexCount && ib.Usage == Diligent::USAGE_IMMUTABLE &&
+			            ib.BindFlags == Diligent::BIND_INDEX_BUFFER && ib.Size == 4ull * uploaded->mesh.indexCount,
+			        "Expected immutable VB/IB with the skin vertex and index strides");
+			Require(weights.Usage == Diligent::USAGE_IMMUTABLE && weights.BindFlags == Diligent::BIND_SHADER_RESOURCE &&
+			            weights.Mode == Diligent::BUFFER_MODE_STRUCTURED && weights.ElementByteStride == 8 &&
+			            weights.Size == 8ull * uploaded->influenceCount &&
+			            uploaded->influenceBuffer->GetDefaultView(Diligent::BUFFER_VIEW_SHADER_RESOURCE),
+			        "Expected immutable structured influences and an SRV");
+			return binding.geometry;
+		};
+
+		Require(renderer.SupportsSkinGeometry() && renderer.ResolveSkinGeometry({}, loads).state == ResourceLoadState::Failed,
+		        "DX12 should support skin geometry and reject a missing model safely");
+		auto version = loadModelVersion();
+		DiligentDX12Adapter sameDomain(shared);
+		Require(sameDomain.InitOffscreen(16, 16, adapterType), "Expected a second renderer in the same DX12 domain");
+		for (unsigned instance = 0; instance < 20; ++instance)
+		{
+			auto& adapter = instance % 2 == 0 ? renderer : sameDomain;
+			const auto binding = adapter.ResolveSkinGeometry(version, loads);
+			Require(binding.state == ResourceLoadState::Loading && !binding.geometry,
+			        "Pending requests must not expose a partial skin geometry handle");
+		}
+		Require(loads.GetPendingCount() == 1, "Twenty requests in one DX12 domain must queue only one upload");
+		FinishSkinUploads(loads);
+		auto first = requireReady(renderer, version);
+		Require(requireReady(sameDomain, version) == first && loads.GetPendingCount() == 0,
+		        "Renderers sharing a device must receive the same immutable buffers");
+		CheckSkinPaletteBindings(renderer, *shared,
+		                         static_cast<const DiligentDX12Resources::UploadedSkinGeometry&>(*first));
+
+		eastl::shared_ptr<const IGPUSkinGeometry> previousDomain;
+		for (unsigned creation = 0; creation < 2; ++creation)
+		{
+			const auto device = eastl::make_shared<DiligentDX12SharedDevice>();
+			DiligentDX12Adapter separate(device);
+			Require(separate.InitOffscreen(16, 16, adapterType), "Expected an independent DX12 device");
+			separate.SetTransferQueueEnabled(false);
+			const auto pending = separate.ResolveSkinGeometry(version, loads);
+			Require(pending.state == ResourceLoadState::Loading && !pending.geometry && loads.GetPendingCount() == 1,
+			        "Each new DX12 device must queue its own upload");
+			FinishSkinUploads(loads);
+			const auto independent = requireReady(separate, version);
+			Require(independent != first && independent != previousDomain, "A new device must not reuse stale GPU buffers");
+			previousDomain = independent;
+		}
+		const auto* expiredDomain =
+		    dynamic_cast<const DiligentDX12Resources::UploadedSkinGeometry*>(previousDomain.get());
+		Require(expiredDomain && expiredDomain->domain.expired(), "A retained handle must not own the old resource domain");
+		previousDomain.reset();
+
+		resources.Invalidate<ImportedSkinnedModel>(path);
+		auto replacement = loadModelVersion();
+		Require(replacement != version, "Reloading the same path must produce a new model version");
+		version = std::move(replacement);
+		const eastl::weak_ptr<const IGPUSkinGeometry> oldHandle(first);
+		renderer.BeginFrame();
+		renderer.EndFrame();
+		renderer.Present(0);
+		Require(!oldHandle.expired(), "An outstanding handle must retain its buffers after cache eviction");
+		first.reset();
+		Require(oldHandle.expired(), "The cache must not keep an evicted handle alive");
+		Require(renderer.ResolveSkinGeometry(version, loads).state == ResourceLoadState::Loading &&
+		            loads.GetPendingCount() == 1,
+		        "The new model version at the same path must request a new upload");
+		FinishSkinUploads(loads);
+		(void)requireReady(renderer, version);
+		resources.Invalidate<ImportedSkinnedModel>(path);
+	}
+
+	void CheckSkinSubmission(DiligentDX12Adapter& renderer, ResourceLoadQueue& loads, const fs::path& output)
+	{
+		SkinnedMeshPart part;
+		part.geometry.data.vertices = {
+		    {{-0.21f, -0.23f, 0.4f}}, {{0.19f, -0.17f, 0.4f}},
+		    {{0.08f, 0.27f, 0.4f}}, {{-0.16f, 0.12f, 0.4f}}};
+		part.geometry.data.indices = {0, 1, 2, 0, 2, 3};
+		part.influenceOffsets = {0, 1, 3, 4, 4};
+		part.influences = {{0, 1.0f}, {0, 0.25f}, {1, 0.75f}, {1, 1.0f}};
+		const auto staticMesh = renderer.UploadMesh(part.geometry.data);
+		Require(staticMesh.IsValid(), "Expected an uploaded static mesh in the mixed frame");
+
+		ozz::animation::offline::RawSkeleton raw;
+		raw.roots.resize(2);
+		raw.roots[0].name = "first";
+		raw.roots[1].name = "second";
+		auto skeleton = ozz::animation::offline::SkeletonBuilder{}(raw);
+		Require(static_cast<bool>(skeleton), "Expected a two-joint skeleton");
+		const auto model = eastl::make_shared<ImportedSkinnedModel>(
+		    ImportedSkeleton(std::move(*skeleton), {{0, {{0}, {1}}}}), eastl::vector<SkinnedMeshPart>{std::move(part)},
+		    eastl::vector<SkinnedModelNode>{});
+		const auto& packed = model->GetPackedGeometry();
+		Require(packed.has_value(), "Expected packed synthetic skin geometry");
+		const eastl::shared_ptr<const PackedSkinnedGeometry> version(model, &*packed);
+		Require(renderer.ResolveSkinGeometry(version, loads).state == ResourceLoadState::Loading,
+		        "Expected an asynchronous skin geometry upload");
+		FinishSkinUploads(loads);
+		const auto geometry = renderer.ResolveSkinGeometry(version, loads).geometry;
+		Require(static_cast<bool>(geometry), "Expected ready synthetic skin geometry");
+
+		const auto shaderPath = ResolveAssetPath("assets/engine/shaders/textured_mesh.shader");
+		const auto shader = renderer.CreateShaderProgram(LoadShaderProgramResourceFromFile(GenericPathToUtf8(shaderPath)));
+		Require(shader.IsValid(), "Expected the textured skin shader");
+		struct PoseItems
+		{
+			RenderItem cpu;
+			RenderItem gpu;
+		};
+		const auto makeItems = [&](float angle, float x, const glm::vec4& color)
+		{
+			const std::array transforms{
+			    glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 0, 1)),
+			    glm::translate(glm::mat4(1.0f), {0.02f, angle * 0.13f, 0.0f})};
+			std::array<ozz::math::Float4x4, 2> pose;
+			for (size_t joint = 0; joint < pose.size(); ++joint)
+				for (glm::length_t col = 0; col < 4; ++col)
+					pose[joint].cols[col] = ozz::math::simd_float4::LoadPtrU(&transforms[joint][col].x);
+			const ozz::span<const ozz::math::Float4x4> matrices{pose.data(), pose.size()};
+			auto cpu = eastl::make_shared<MeshData>();
+			eastl::vector<glm::mat4> palette;
+			Require(DeformSkinnedModel(*model, matrices, *cpu) && packed->BuildPalette(matrices, palette),
+			        "Expected matching independent CPU mesh and GPU palette data");
+
+			RenderItem item;
+			item.modelMatrix = glm::translate(glm::mat4(1.0f), {x, -0.23f, 0.0f});
+			item.modelViewProjectionMatrix = item.modelMatrix;
+			item.tint = color;
+			item.shaderId = shader.shaderId;
+			PoseItems result{item, item};
+			result.cpu.frameMesh = std::move(cpu);
+			result.gpu.skin = eastl::make_shared<SkinDraw>(
+			    SkinDraw{geometry, eastl::make_shared<eastl::vector<glm::mat4>>(std::move(palette))});
+			return result;
+		};
+		const auto left = makeItems(0.52f, -0.47f, {0.95f, 0.2f, 0.3f, 1.0f});
+		const auto right = makeItems(-0.74f, 0.49f, {0.3f, 0.95f, 0.2f, 1.0f});
+		const auto changed = makeItems(-1.1f, -0.47f, left.gpu.tint);
+		RenderItem staticItem;
+		staticItem.meshId = staticMesh.meshId;
+		staticItem.modelMatrix = glm::translate(glm::mat4(1.0f), {0.0f, 0.57f, 0.0f});
+		staticItem.modelViewProjectionMatrix = staticItem.modelMatrix;
+
+		const auto original = renderer.GetRenderTarget();
+		const auto target = renderer.CreateRenderTarget(256, 144);
+		Require(target.IsValid(), "Expected a skin submission test target");
+		renderer.SetRenderTarget(target.id);
+		renderer.SetClearColor({0.02f, 0.03f, 0.04f, 1.0f});
+		const auto render = [&](eastl::span<const RenderItem> items, bool sorted, uint32_t skinDraws,
+		                        uint32_t uploads, uint32_t skipped)
+		{
+			renderer.SetRenderSortingEnabled(sorted);
+			renderer.BeginFrame();
+			renderer.SubmitRenderItems(items);
+			renderer.EndFrame();
+			const auto stats = renderer.GetRenderSubmissionStats();
+			Require(stats.completed && stats.drawCalls + skipped == items.size() && stats.skippedObjects == skipped &&
+			            stats.gpuSkinDrawCalls == skinDraws && stats.frameMeshUploads == uploads &&
+			            stats.debugDrawCalls == 0,
+			        "Submission must use the expected skin draws and CPU mesh uploads without primitive fallback");
+			Require((stats.frameMeshUploadBytes > 0) == (uploads > 0) &&
+			            (stats.skinPaletteUploadBytes > 0) == (skinDraws > 0),
+			        "CPU mesh uploads and GPU palette uploads must be counted separately");
+			auto image = renderer.ReadRenderTarget(target.id);
+			renderer.Present(0);
+			return image;
+		};
+
+		fs::create_directories(output);
+		Json report = Json::array();
+		const RenderItem cpuUnsorted[] = {left.cpu, staticItem, right.cpu};
+		const RenderItem cpuReordered[] = {right.cpu, staticItem, left.cpu};
+		const RenderItem cpuNext[] = {right.cpu, staticItem, changed.cpu};
+		const auto expectedUnsorted = render(cpuUnsorted, false, 0, 2, 0);
+		const auto expectedReordered = render(cpuReordered, true, 0, 2, 0);
+		const auto expectedNext = render(cpuNext, true, 0, 2, 0);
+		const auto compare = [&](const char* name, const PoseItems& first, const PoseItems& last, bool sorted,
+		                         const RenderTargetImage& expected)
+		{
+			const RenderItem gpu[] = {first.gpu, staticItem, last.gpu};
+			auto actual = render(gpu, sorted, 2, 0, 0);
+			const auto result = Compare(actual, expected, 2, 0.001);
+			WritePng(output / (std::string(name) + "-cpu.png"), expected);
+			WritePng(output / (std::string(name) + "-gpu.png"), actual);
+			WritePng(output / (std::string(name) + "-difference.png"), result.difference);
+			report.push_back({{"case", name}, {"badPixels", result.badPixels}, {"gpuSkinDrawCalls", 2},
+			                  {"gpuFrameMeshUploads", 0}, {"passed", result.passed}});
+			Require(result.passed, std::string("GPU skinning differs from the CPU reference: ") + name);
+			return actual;
+		};
+		const auto unsorted = compare("unsorted", left, right, false, expectedUnsorted);
+		const auto sorted = compare("reordered", right, left, true, expectedReordered);
+		Require(Compare(sorted, unsorted, 0, 0).passed, "Draw ordering must preserve the palette for each instance");
+		const auto next = compare("next-pose", right, changed, true, expectedNext);
+		Require(!Compare(next, sorted, 2, 0).passed, "The changed palette must produce a visibly different frame");
+
+		RenderItem conflicting = left.gpu;
+		conflicting.frameMesh = left.cpu.frameMesh;
+		RenderItem missing = right.gpu;
+		missing.skin = eastl::make_shared<SkinDraw>(SkinDraw{right.gpu.skin->geometry, {}});
+		const RenderItem invalid[] = {conflicting, missing};
+		(void)render(invalid, true, 0, 0, 2);
+		WriteJson(output / "report.json", report);
+		renderer.SetRenderTarget(original);
+		renderer.DestroyRenderTarget(target.id);
 	}
 
 	void CheckUnicodeTexture(const fs::path& output, SceneAssetResolver& assets, DiligentDX12Adapter& renderer,
@@ -352,6 +743,9 @@ namespace
 		ResourceLoadQueue loads(jobs);
 		SceneAssetResolver assets(&loads);
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
+		CheckSkinGeometryUploads(renderer, shared, loads,
+		                         options.hardware ? Diligent::ADAPTER_TYPE_UNKNOWN : Diligent::ADAPTER_TYPE_SOFTWARE);
+		CheckSkinSubmission(renderer, loads, options.output / "skin-submission");
 		CheckUnicodeTexture(options.output, assets, renderer, loads);
 		ECS::World world;
 		SceneSerializer::Deserialize(sceneJson, world, false);

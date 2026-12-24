@@ -1,5 +1,6 @@
 #include "Scene/EntitySerializer.h"
 
+#include "ECS/Components/AnimationSceneClipsComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/CameraControllerComponent.h"
 #include "ECS/Components/ColliderComponent.h"
@@ -559,6 +560,18 @@ namespace NeneEngine
 
 		const auto* script = world.GetRegistry().try_get<ECS::ScriptComponent>(entity);
 		if (script != nullptr) entityJson["components"]["ScriptComponent"] = SerializeScriptComponent(*script, &entityIds);
+
+		const auto* clips = world.GetRegistry().try_get<ECS::AnimationSceneClipsComponent>(entity);
+		if (clips != nullptr)
+		{
+			auto& animation = entityJson["components"]["AnimationSceneClipsComponent"];
+			animation = {
+			    {"modelPath", clips->modelPath}, {"idle", clips->idle}, {"move", clips->move}, {"action", clips->action}};
+			if (clips->actionTint) animation["actionTint"] = ToJson(*clips->actionTint);
+			if (clips->liveControls) animation["liveControls"] = true;
+			if (clips->startPhase != 0.0) animation["startPhase"] = clips->startPhase;
+			if (!clips->stateMachinePath.empty()) animation["stateMachinePath"] = clips->stateMachinePath;
+		}
 		return entityJson;
 	}
 
@@ -620,6 +633,23 @@ namespace NeneEngine
 			DeserializePlayerController(components.at("PlayerControllerComponent"), world, entity);
 		if (components.contains("ScriptComponent"))
 			DeserializeScript(components.at("ScriptComponent"), world, entity, entitiesById);
+		if (const auto animation = components.find("AnimationSceneClipsComponent"); animation != components.end())
+		{
+			auto& clips = world.AddComponent<ECS::AnimationSceneClipsComponent>(entity);
+			clips.modelPath = animation->at("modelPath").get<std::string>();
+			clips.stateMachinePath = animation->value("stateMachinePath", "");
+			const auto readClip = [&](const char* key)
+			{
+				return clips.stateMachinePath.empty() ? animation->at(key).get<std::string>() : animation->value(key, "");
+			};
+			clips.idle = readClip("idle");
+			clips.move = readClip("move");
+			clips.action = readClip("action");
+			clips.liveControls = animation->value("liveControls", false);
+			clips.startPhase = animation->value("startPhase", 0.0);
+			if (const auto tint = animation->find("actionTint"); tint != animation->end())
+				clips.actionTint = ReadVec4(*tint);
+		}
 	}
 
 }

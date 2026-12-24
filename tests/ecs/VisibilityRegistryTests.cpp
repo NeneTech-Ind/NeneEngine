@@ -22,7 +22,6 @@
 #include "Graphics/Loaders/MeshLoader.h"
 #include "Graphics/Runtime/GeometryBounds.h"
 #include "Scene/Prefab/PrefabLibrary.h"
-#include "Scene/SceneConfig.h"
 #include "Scripting/Bindings/EntityBindings.h"
 #include "Scripting/Bindings/ScriptEntity.h"
 #include "Scripting/Bindings/VectorBindings.h"
@@ -830,29 +829,6 @@ namespace
 		Check(updates.count == 0, "Changing velocity on a body that stays in place must not signal a transform change");
 	}
 
-	void TestSceneConfigVisibilityChanges()
-	{
-		using namespace NeneEngine;
-		World world;
-		const Entity entity = world.CreateEntity("configured");
-		world.AddComponent<TransformComponent>(entity).position.z = -5.0f;
-		world.AddComponent<MeshRendererComponent>(entity);
-		world.SyncVisibility();
-		const auto& visibility = world.GetVisibilityRegistry();
-
-		SceneConfig config;
-		config.entityTransformOverrides.push_back({"configured", glm::vec3{20.0f, 0.0f, -5.0f}});
-		ApplySceneConfig(world, config);
-		world.SyncVisibility();
-		eastl::vector<Entity> visible;
-		visibility.QueryVisible(MakeCamera({0.0f, 0.0f, 0.0f}), visible);
-		CheckVisible(visible, {}, "A scene config transform override must update visibility");
-		config.entityVisibilityOverrides.push_back({"configured", false});
-		ApplySceneConfig(world, config);
-		world.SyncVisibility();
-		Check(visibility.FindBounds(entity) == nullptr, "A scene config hide override must remove the entry");
-	}
-
 	void TestVisibilityAfterPlayStop()
 	{
 		World world;
@@ -998,7 +974,6 @@ int main()
 	TestLuaVisibilityChanges();
 	TestMovementVisibilityChanges();
 	TestPhysicsVisibilityChanges();
-	TestSceneConfigVisibilityChanges();
 	TestVisibilityAfterPlayStop();
 	TestEditorSnapshotAfterSceneSwap();
 }

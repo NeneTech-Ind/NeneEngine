@@ -307,8 +307,6 @@ namespace NeneEngine
 			return 0;
 
 		case WM_MOUSEWHEEL:
-			m_input.NotifyMouseWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) /
-			                         static_cast<float>(WHEEL_DELTA));
 			return 0;
 
 		case WM_LBUTTONDOWN:

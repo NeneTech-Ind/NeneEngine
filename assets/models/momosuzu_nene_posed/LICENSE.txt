@@ -10,3 +10,7 @@ kingBobston
 License:
 Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
+
+The NeneEngine glTF adaptation uses one copy of the original posed mesh
+and its texture. The project added a skeleton, skin weights and the Idle,
+Move and Action clips. These animations are not part of the original model.

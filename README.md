@@ -13,7 +13,7 @@
 
 NeneEngine renders with DirectX 12 and keeps its world in an Entity-Component-System, with Jolt for physics and an editor. Engine settings, scenes and asset descriptions are plain JSON files, so you can change them without recompiling.
 
-Built with [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine), [EnTT](https://github.com/skypjack/entt), [Jolt Physics](https://github.com/jrouwe/JoltPhysics), [Dear ImGui](https://github.com/ocornut/imgui), [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo), [Assimp](https://github.com/assimp/assimp), [EASTL](https://github.com/electronicarts/EASTL), [enkiTS](https://github.com/dougbinks/enkiTS), [spdlog](https://github.com/gabime/spdlog), [Tracy](https://github.com/wolfpld/tracy), [Lua](https://www.lua.org/) and [sol2](https://github.com/ThePhD/sol2).
+Built with [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine), [EnTT](https://github.com/skypjack/entt), [Jolt Physics](https://github.com/jrouwe/JoltPhysics), [Dear ImGui](https://github.com/ocornut/imgui), [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo), [Assimp](https://github.com/assimp/assimp), [ozz-animation](https://github.com/guillaumeblanc/ozz-animation), [EASTL](https://github.com/electronicarts/EASTL), [enkiTS](https://github.com/dougbinks/enkiTS), [spdlog](https://github.com/gabime/spdlog), [Tracy](https://github.com/wolfpld/tracy), [Lua](https://www.lua.org/) and [sol2](https://github.com/ThePhD/sol2).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/screenshots/main-day.png">
@@ -58,7 +58,7 @@ Built with [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine)
 
 - Windows x64
 - Visual Studio with the MSVC toolchain
-- CMake 3.19 or newer and Ninja
+- CMake 3.30 or newer and Ninja
 - [vcpkg](https://github.com/microsoft/vcpkg) with the `VCPKG_ROOT` environment variable set
 
 ### Build
@@ -90,7 +90,7 @@ cpack --config out/build/x64-release/CPackConfig.cmake
 
 ### Run
 
-Start `NeneEngine.exe`. The editor opens the demo scene from `assets/scenes/demo_scene.json` in Edit mode. A stress scene with ten thousand cubes, `assets/scenes/stress_scene.json`, can be opened from the File menu. Each run writes a separate `nene_engine-<date>-<time>-<timestamp>-<pid>.log` file in `%LOCALAPPDATA%/NeneEngine/logs/`.
+Start `NeneEngine.exe`. The editor opens the demo scene from `assets/scenes/demo.json` in Edit mode. A stress scene with ten thousand cubes, `assets/scenes/stress/cube_hierarchy.json`, can be opened from the File menu. Each run writes a separate `nene_engine-<date>-<time>-<timestamp>-<pid>.log` file in `%LOCALAPPDATA%/NeneEngine/logs/`.
 
 | Option                | Effect                                                                  |
 | --------------------- | ----------------------------------------------------------------------- |
@@ -169,12 +169,12 @@ When VS Code pauses at the breakpoint, select the callback in **Call Stack**.
 | `include/`  | Public headers, one folder per module                                                           |
 | `src/`      | Sources: `App`, `Core`, `ECS`, `Editor`, `GameStates`, `Graphics`, `Input`, `Platform`, `Scene` |
 | `assets/`   | Engine config, scenes, models, shaders, fonts and editor artwork                                |
-| `external/` | Submodules: Diligent Engine, Dear ImGui, ImGuizmo                                               |
+| `external/` | Submodules: Diligent Engine, Dear ImGui, ImGuizmo, ozz-animation                                |
 | `docs/`     | Project conventions                                                                             |
 
 <img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_peek.png">
 
-Editor artwork, fonts and built-in shaders live in `assets/engine/`. Demo scenes are in `assets/scenes/`, models in `assets/models/` and scripts in `assets/scripts/`. The Asset Browser skips `assets/engine/`, `assets/readme/` and `assets/icons/`.
+Editor artwork, fonts and built-in shaders live in `assets/engine/`. The startup demo is in `assets/scenes/`, with feature examples in `assets/scenes/examples/` and stress scenes in `assets/scenes/stress/`. Models are in `assets/models/` and scripts in `assets/scripts/`. The Asset Browser skips `assets/engine/`, `assets/readme/` and `assets/icons/`.
 
 The editor saves the theme to `%LOCALAPPDATA%/NeneEngine/editor_theme.json` and the window layout to `%LOCALAPPDATA%/NeneEngine/imgui.ini`. Logs are in `%LOCALAPPDATA%/NeneEngine/logs/`. At startup, the editor keeps the 20 most recent logs. Older logs that are still open are kept until a later startup.
 

@@ -153,6 +153,7 @@ target_link_libraries(NeneEngine
         enkiTS::enkiTS
         glm::glm
         Jolt::Jolt
+        ozz_animation_offline
         unofficial::lua::lua
         sol2::sol2
         Diligent-Win32Platform
@@ -279,7 +280,6 @@ set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/GeometryBounds.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/SceneAssetResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/EntitySerializer.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/Prefab/PrefabLibrary.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/EntityBindings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scripting/Bindings/ScriptEntity.cpp"
@@ -305,6 +305,17 @@ target_link_libraries(NeneVisibilityTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIB
 add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../tests/scripting/LuaSandboxTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/ScriptSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorPlayActions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorScriptActions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorScriptReloadFlow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/InspectorScriptEdits.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/GameStateMachine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/PauseState.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GameStates/PlayState.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Input/KeyCodeStrings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/RuntimeLevelLoader.cpp"
@@ -318,19 +329,97 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneScriptingTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
-target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES})
+target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
 set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
 
+add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/animation/SkeletonImportTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/LogHistorySink.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/NeneLogger.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/PathResolver.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/ResourceManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/MeshLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ShaderLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/GeometryBounds.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/MeshSkinning.cpp"
+)
+target_include_directories(NeneAnimationTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_definitions(NeneAnimationTests PRIVATE
+    NENE_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures"
+    NENE_TEST_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
+)
+target_link_libraries(NeneAnimationTests PRIVATE
+    EASTL glm::glm assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline spdlog::spdlog
+)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneAnimationTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneAnimationTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
+
+add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/animation/ClipPlaybackTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/PlayerControllerSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Input/InputDevice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Input/InputManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Components/AnimationPlaybackComponent.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/AnimationPlaybackSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationStateMachineLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/AnimationStateMachine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/AnimationClip.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/ClipPlayer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/MeshSkinning.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/PoseBlend.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/SkeletonPose.cpp"
+    ${NENEENGINE_HEADLESS_TEST_SOURCES}
+)
+target_include_directories(NeneClipPlaybackTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_definitions(NeneClipPlaybackTests PRIVATE NENE_TEST_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
+target_link_libraries(NeneClipPlaybackTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
+add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
+
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
     "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/StbImage.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12DrawExecutor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12DrawPreparation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12FrameGeometry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12FrameSkinPalettes.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12PipelineFactory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12RenderTargets.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12ResourceStore.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12ResourceUploader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12SharedDevice.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ResourceLoaderRegistration.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/ShaderLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkeletonLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/SkinnedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/TextureLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Runtime/MeshSkinning.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
@@ -340,7 +429,7 @@ target_compile_definitions(NeneRenderTests PRIVATE
     NENE_RENDER_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/render-artifacts"
 )
 target_link_libraries(NeneRenderTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES}
-    Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared Diligent-TextureLoader
+    Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared Diligent-TextureLoader ozz_animation_offline
 )
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneRenderTests PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
@@ -364,17 +453,101 @@ add_custom_command(TARGET NeneRenderTests POST_BUILD
         "$<TARGET_FILE:unofficial::lua::lua>" "$<TARGET_FILE_DIR:NeneRenderTests>"
     VERBATIM
 )
+add_executable(NeneEditorTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/editor/MultiSelectionTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/DeleteEntitiesCommand.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/DuplicateEntitiesCommand.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/GroupTransformCommand.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/Commands/ReparentEntityCommand.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorEntityActions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorPanelState.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneActions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSceneSnapshot.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorSelection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorTitleBar.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorUnsavedSceneFlow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/GroupTranslation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyMotionTracker.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyReparentDrag.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/HierarchyTreeQueries.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/InspectorMaterialEdits.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/ViewportTransformEdit.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scene/SceneSerializer.cpp"
+    ${NENEENGINE_HEADLESS_TEST_SOURCES}
+)
+target_include_directories(NeneEditorTests PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/Editor")
+target_link_libraries(NeneEditorTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
+add_test(NAME editor.multi-selection COMMAND NeneEditorTests)
+
 add_test(NAME ecs.visibility COMMAND NeneVisibilityTests)
 add_test(NAME scripting.lua-sandbox COMMAND NeneScriptingTests)
 add_test(NAME render.offscreen COMMAND NeneRenderTests)
 add_test(NAME render.comparator COMMAND NeneRenderTests --check-comparator)
-set_tests_properties(ecs.visibility scripting.lua-sandbox render.offscreen render.comparator PROPERTIES
+set_tests_properties(editor.multi-selection ecs.visibility scripting.lua-sandbox render.offscreen render.comparator PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 90
 )
+add_executable(NeneRuntimeLibraryTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/core/RuntimeLibraryTests.cpp"
+    Core/EASTLAllocator.cpp
+    Core/JobSystem.cpp
+    Core/LogHistorySink.cpp
+    Core/NeneLogger.cpp
+    Core/PathResolver.cpp
+    Graphics/Loaders/MeshLoader.cpp
+    Graphics/Loaders/StbImage.cpp
+    Graphics/Runtime/GeometryBounds.cpp
+)
+target_include_directories(NeneRuntimeLibraryTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_definitions(NeneRuntimeLibraryTests PRIVATE
+    NENE_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(NeneRuntimeLibraryTests PRIVATE
+    EASTL glm::glm assimp::assimp enkiTS::enkiTS spdlog::spdlog
+)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneRuntimeLibraryTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneRuntimeLibraryTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
+    "${CMAKE_SOURCE_DIR}/assets/engine/editor/about_banner.jpg")
+
+add_executable(NeneResourceManagerTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/core/ResourceManagerTests.cpp"
+    Core/EASTLAllocator.cpp
+    Core/LogHistorySink.cpp
+    Core/NeneLogger.cpp
+    Core/PathResolver.cpp
+    Core/ResourceManager.cpp
+)
+target_include_directories(NeneResourceManagerTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(NeneResourceManagerTests PRIVATE EASTL spdlog::spdlog)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneResourceManagerTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneResourceManagerTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
+
+add_executable(NeneInputTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/input/InputDeviceTests.cpp"
+    Core/EASTLAllocator.cpp
+    Input/InputDevice.cpp
+)
+target_include_directories(NeneInputTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(NeneInputTests PRIVATE EASTL glm::glm)
+add_test(NAME input.device COMMAND NeneInputTests)
+
 add_custom_target(check-tests
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
-        -R "^(ecs|scripting|render)[.]" --output-on-failure --no-tests=error
-    DEPENDS NeneVisibilityTests NeneScriptingTests NeneRenderTests
+        -R "^(core|editor|ecs|scripting|render|input)[.]" --output-on-failure --no-tests=error
+    DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests NeneInputTests
+        NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL VERBATIM
 )

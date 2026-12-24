@@ -119,7 +119,7 @@ jobs:
           compression-level: 0
 
   publish:
-    name: Publish the Windows release
+    name: Prepare the Windows release draft
     if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
@@ -136,7 +136,7 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: packages
 
-      - name: Publish both archives for the tag
+      - name: Attach both archives to the release draft
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,9 +227,4 @@ jobs:
             throw "Expected a draft with both verified archives for '$tag'."
           }
 
-          gh release edit $tag --repo $repo --verify-tag --draft=false
-          $published = gh api $releaseApi | ConvertFrom-Json
-          if ($published.draft -or @(Get-MissingReleaseAssets $published).Count -ne 0) {
-            throw "Publication did not produce both verified archives for '$tag'."
-          }
-          Write-Output "Published $($published.html_url)"
+          Write-Output "Release draft ready for review: $($draft.html_url)"

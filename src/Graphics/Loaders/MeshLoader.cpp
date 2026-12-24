@@ -5,6 +5,7 @@
 #include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 #include "Graphics/Runtime/GeometryBounds.h"
+#include "MeshImport.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
@@ -70,7 +71,9 @@ namespace NeneEngine
 			if (material == nullptr) return {};
 
 			aiString texturePath;
-			if (material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) != AI_SUCCESS) return {};
+			if (material->GetTexture(aiTextureType_BASE_COLOR, 0, &texturePath) != AI_SUCCESS &&
+			    material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) != AI_SUCCESS)
+				return {};
 			if (texturePath.length == 0) return {};
 
 			return modelPath.parent_path() / PathFromUtf8(texturePath.C_Str());
@@ -83,36 +86,15 @@ namespace NeneEngine
 		}
 	} // namespace
 
-	MeshData LoadMeshDataFromFile(const std::string& path)
+	MeshPart MeshImport::ReadMeshPart(const aiScene& scene, const aiMesh& mesh, unsigned meshIndex,
+	                                  const std::filesystem::path& modelPath)
 	{
-		NENE_PROFILE_SCOPE("Mesh Load");
-		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-
-		const auto modelPath = PathFromUtf8(path);
-		if (!std::filesystem::exists(modelPath)) throw std::runtime_error("Mesh file does not exist: " + path);
-
-		Assimp::Importer importer;
-		// PreTransformVertices bakes Assimp node transforms into vertices for the current single-mesh draw path.
-		const aiScene* scene = importer.ReadFile(modelPath.string(), kMeshImportFlags);
-
-		if (scene == nullptr || scene->mRootNode == nullptr)
-			throw std::runtime_error("Assimp failed to load mesh '" + path + "': " + importer.GetErrorString());
-
-		if (scene->mNumMeshes == 0) throw std::runtime_error("Assimp loaded scene without meshes: " + path);
-
-		MeshData meshData{};
-
-		for (unsigned meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
-		{
-			const aiMesh* mesh = scene->mMeshes[meshIndex];
-			if (mesh == nullptr) continue;
-			AppendAssimpMesh(*mesh, meshData);
-		}
-
-		if (meshData.vertices.empty() || meshData.indices.empty())
-			throw std::runtime_error("Mesh data is empty after loading: " + path);
-
-		return meshData;
+		MeshPart part;
+		part.name = ReadMeshPartName(mesh, meshIndex);
+		part.diffuseTexturePath = ReadDiffuseTexturePath(scene, mesh, modelPath);
+		AppendAssimpMesh(mesh, part.data);
+		if (!part.data.vertices.empty() && !part.data.indices.empty()) part.localBounds = ComputeLocalBounds(part.data);
+		return part;
 	}
 
 	eastl::optional<LocalAabb> ImportedModel::GetLocalBounds(int part) const
@@ -146,13 +128,8 @@ namespace NeneEngine
 			const aiMesh* mesh = scene->mMeshes[meshIndex];
 			if (mesh == nullptr) continue;
 
-			MeshPart meshPart{};
-			meshPart.name = ReadMeshPartName(*mesh, meshIndex);
-			meshPart.diffuseTexturePath = ReadDiffuseTexturePath(*scene, *mesh, modelPath);
-			AppendAssimpMesh(*mesh, meshPart.data);
-
+			auto meshPart = MeshImport::ReadMeshPart(*scene, *mesh, meshIndex, modelPath);
 			if (meshPart.data.vertices.empty() || meshPart.data.indices.empty()) continue;
-			meshPart.localBounds = ComputeLocalBounds(meshPart.data);
 			model.parts.push_back(std::move(meshPart));
 		}
 
@@ -169,13 +146,6 @@ namespace NeneEngine
 			model.localBounds->max = glm::max(model.localBounds->max, part.localBounds->max);
 		}
 		return model;
-	}
-
-	Mesh LoadMeshFromFile(const std::string& path)
-	{
-		Mesh mesh{};
-		mesh.data = LoadMeshDataFromFile(path);
-		return mesh;
 	}
 
 } // namespace NeneEngine

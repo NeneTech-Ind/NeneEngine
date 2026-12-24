@@ -182,7 +182,8 @@ try {
         'vcruntime140.dll'
         'vcruntime140_1.dll'
         'assets/config/engine.json'
-        'assets/scenes/demo_scene.json'
+        'assets/scenes/demo.json'
+        'assets/scenes/stress/cube_hierarchy.json'
         'assets/engine/shaders/textured_mesh.shader'
         'assets/scripts/spin_cube.lua'
     )
