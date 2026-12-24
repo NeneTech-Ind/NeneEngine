@@ -401,6 +401,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimatedModelLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/AnimationClipLoader.cpp"
     "${CMAKE_SOURCE_DIR}/tests/render/OffscreenRenderTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/StbImage.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
@@ -486,10 +487,67 @@ add_test(NAME render.comparator COMMAND NeneRenderTests --check-comparator)
 set_tests_properties(editor.multi-selection ecs.visibility scripting.lua-sandbox render.offscreen render.comparator PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 90
 )
+add_executable(NeneRuntimeLibraryTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/core/RuntimeLibraryTests.cpp"
+    Core/EASTLAllocator.cpp
+    Core/JobSystem.cpp
+    Core/LogHistorySink.cpp
+    Core/NeneLogger.cpp
+    Core/PathResolver.cpp
+    Graphics/Loaders/MeshLoader.cpp
+    Graphics/Loaders/StbImage.cpp
+    Graphics/Runtime/GeometryBounds.cpp
+)
+target_include_directories(NeneRuntimeLibraryTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_definitions(NeneRuntimeLibraryTests PRIVATE
+    NENE_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(NeneRuntimeLibraryTests PRIVATE
+    EASTL glm::glm assimp::assimp enkiTS::enkiTS spdlog::spdlog
+)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneRuntimeLibraryTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneRuntimeLibraryTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
+    "${CMAKE_SOURCE_DIR}/assets/engine/editor/about_banner.jpg")
+
+add_executable(NeneResourceManagerTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/core/ResourceManagerTests.cpp"
+    Core/EASTLAllocator.cpp
+    Core/LogHistorySink.cpp
+    Core/NeneLogger.cpp
+    Core/PathResolver.cpp
+    Core/ResourceManager.cpp
+)
+target_include_directories(NeneResourceManagerTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(NeneResourceManagerTests PRIVATE EASTL spdlog::spdlog)
+if(NENEENGINE_VCPKG_RUNTIME_DLLS)
+    add_custom_command(TARGET NeneResourceManagerTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneResourceManagerTests>"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+endif()
+add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
+
+add_executable(NeneInputTests EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/tests/input/InputDeviceTests.cpp"
+    Core/EASTLAllocator.cpp
+    Input/InputDevice.cpp
+)
+target_include_directories(NeneInputTests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(NeneInputTests PRIVATE EASTL glm::glm)
+add_test(NAME input.device COMMAND NeneInputTests)
+
 add_custom_target(check-tests
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
-        -R "^(editor|ecs|scripting|render)[.]" --output-on-failure --no-tests=error
-    DEPENDS NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
+        -R "^(core|editor|ecs|scripting|render|input)[.]" --output-on-failure --no-tests=error
+    DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests NeneInputTests
+        NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL VERBATIM
 )

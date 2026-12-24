@@ -28,8 +28,6 @@ namespace NeneEngine
 		[[nodiscard]] eastl::optional<LocalAabb> GetLocalBounds(int part) const;
 	};
 
-	MeshData LoadMeshDataFromFile(const std::string& path);
 	ImportedModel LoadMeshPartsFromFile(const std::string& path);
-	Mesh LoadMeshFromFile(const std::string& path);
 
 } // namespace NeneEngine

@@ -23,8 +23,6 @@
 #include "Scene/SceneSerializer.h"
 #include "../../src/Graphics/Backend/DiligentDX12PipelineFactory.h"
 
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION

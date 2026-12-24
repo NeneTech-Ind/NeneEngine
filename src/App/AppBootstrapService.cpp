@@ -6,7 +6,6 @@
 #include "App/AppWindowRuntimeService.h"
 #include "App/DemoBootstrapRunner.h"
 #include "App/NeneEngineApp.h"
-#include "App/StartupLibraryCheck.h"
 #include "BuildInfo.h"
 #include "Core/JobSystem.h"
 #include "Core/NeneLogger.h"
@@ -75,7 +74,6 @@ namespace NeneEngine
 		                                 [&app](std::string_view path) { return app.RequestLevelLoad(path); });
 		jobSystem.Initialize();
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
-		RunStartupLibraryChecks(jobSystem);
 
 		runtimeConfigService.LoadStartupConfig();
 		const AppConfig& appConfig = runtimeConfigService.GetConfig();
