@@ -6,7 +6,6 @@
 
 #include <EASTL/optional.h>
 #include <EASTL/shared_ptr.h>
-#include <EASTL/unordered_map.h>
 #include <EASTL/vector.h>
 #include <compare>
 #include <cstdint>
@@ -181,12 +180,6 @@ namespace NeneEngine
 		ShaderId shaderId{};
 
 		constexpr bool IsValid() const noexcept { return shaderId.IsValid(); }
-	};
-
-	struct Mesh
-	{
-		MeshData data;
-		eastl::unordered_map<uintptr_t, GPUMesh> gpuMeshesByRenderer;
 	};
 
 	struct Material

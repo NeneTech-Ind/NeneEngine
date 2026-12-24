@@ -97,38 +97,6 @@ namespace NeneEngine
 		return part;
 	}
 
-	MeshData LoadMeshDataFromFile(const std::string& path)
-	{
-		NENE_PROFILE_SCOPE("Mesh Load");
-		NENE_PROFILE_ZONE_TEXT(path.data(), path.size());
-
-		const auto modelPath = PathFromUtf8(path);
-		if (!std::filesystem::exists(modelPath)) throw std::runtime_error("Mesh file does not exist: " + path);
-
-		Assimp::Importer importer;
-		// PreTransformVertices bakes Assimp node transforms into vertices for the current single-mesh draw path.
-		const aiScene* scene = importer.ReadFile(modelPath.string(), kMeshImportFlags);
-
-		if (scene == nullptr || scene->mRootNode == nullptr)
-			throw std::runtime_error("Assimp failed to load mesh '" + path + "': " + importer.GetErrorString());
-
-		if (scene->mNumMeshes == 0) throw std::runtime_error("Assimp loaded scene without meshes: " + path);
-
-		MeshData meshData{};
-
-		for (unsigned meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
-		{
-			const aiMesh* mesh = scene->mMeshes[meshIndex];
-			if (mesh == nullptr) continue;
-			AppendAssimpMesh(*mesh, meshData);
-		}
-
-		if (meshData.vertices.empty() || meshData.indices.empty())
-			throw std::runtime_error("Mesh data is empty after loading: " + path);
-
-		return meshData;
-	}
-
 	eastl::optional<LocalAabb> ImportedModel::GetLocalBounds(int part) const
 	{
 		if (part < 0) return localBounds;
@@ -178,13 +146,6 @@ namespace NeneEngine
 			model.localBounds->max = glm::max(model.localBounds->max, part.localBounds->max);
 		}
 		return model;
-	}
-
-	Mesh LoadMeshFromFile(const std::string& path)
-	{
-		Mesh mesh{};
-		mesh.data = LoadMeshDataFromFile(path);
-		return mesh;
 	}
 
 } // namespace NeneEngine
