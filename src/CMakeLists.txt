@@ -545,9 +545,10 @@ add_test(NAME input.device COMMAND NeneInputTests)
 
 add_custom_target(check-tests
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
-        -R "^(core|editor|ecs|scripting|render|input)[.]" --output-on-failure --no-tests=error
+        --output-on-failure --no-tests=error
     DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests NeneInputTests
         NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
+        NeneAnimationTests NeneClipPlaybackTests
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL VERBATIM
 )
