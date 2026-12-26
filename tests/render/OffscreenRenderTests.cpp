@@ -10,6 +10,7 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/TransformComponent.h"
 #include "ECS/OcclusionBuffer.h"
 #include "ECS/Systems/RenderSystem.h"
 #include "ECS/VisibilityRegistry.h"
@@ -289,6 +290,44 @@ namespace
 			loads.Pump();
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
+	}
+
+	void CheckShaderOcclusion(DiligentDX12Adapter& renderer, SceneAssetResolver& assets, ResourceLoadQueue& loads)
+	{
+		ECS::World world;
+		const auto camera = world.CreateEntity("Camera");
+		world.AddComponent<ECS::CameraComponent>(camera);
+		world.AddComponent<ECS::TransformComponent>(camera);
+		world.GetRegistry().ctx().emplace<ECS::RenderSettings>().occlusionCullingEnabled = true;
+		const auto cube = [&](const char* name, float z)
+		{
+			const auto entity = world.CreateEntity(name);
+			world.AddComponent<ECS::TransformComponent>(entity).position.z = z;
+			world.AddComponent<ECS::MeshRendererComponent>(entity).primitiveType = PrimitiveType::Cube;
+			return entity;
+		};
+		const auto front = cube("Occluder", -3.0f);
+		world.GetComponent<ECS::MeshRendererComponent>(front)->occluder = true;
+		const auto back = cube("Occluded cube", -12.0f);
+		ECS::RenderSystem system(&renderer, camera, &assets);
+		const auto draw = [&](uint32_t expected)
+		{
+			IRenderAdapter* adapters[] = {&renderer};
+			world.SyncVisibility(&assets, adapters);
+			renderer.BeginFrame();
+			system.Render(world);
+			renderer.EndFrame();
+			renderer.Present(0);
+			const auto& stats = system.GetStats();
+			Require(stats.visibilitySource == ECS::VisibilitySource::Query && stats.candidateCount == 2,
+			        "Automatic visibility must include both cubes before occlusion");
+			Require(stats.selectedObjectCount == expected && stats.itemCount == expected,
+			        "Only the custom shader must bypass occlusion behind the front cube");
+		};
+		draw(1);
+		world.GetComponent<ECS::MeshRendererComponent>(back)->shaderPath = "assets/engine/shaders/textured_mesh.shader";
+		WaitForAssets(world, assets, renderer, loads);
+		draw(2);
 	}
 
 	void CheckSkinPaletteBindings(DiligentDX12Adapter& renderer, DiligentDX12SharedDevice& shared,
@@ -743,6 +782,7 @@ namespace
 		ResourceLoadQueue loads(jobs);
 		SceneAssetResolver assets(&loads);
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
+		CheckShaderOcclusion(renderer, assets, loads);
 		CheckSkinGeometryUploads(renderer, shared, loads,
 		                         options.hardware ? Diligent::ADAPTER_TYPE_UNKNOWN : Diligent::ADAPTER_TYPE_SOFTWARE);
 		CheckSkinSubmission(renderer, loads, options.output / "skin-submission");

@@ -976,6 +976,48 @@ namespace
 			           first.submitted.front().skin->palette == retained,
 			       "Both renderers must receive the same immutable pose with their own GPU geometry");
 
+			SkinRenderer unprepared;
+			RenderSystem missingDomain(&unprepared, camera);
+			missingDomain.Render(selectionWorld, visible);
+			Expect(unprepared.submitted.empty() && missingDomain.GetStats().selectedObjectCount == 1 &&
+			           missingDomain.GetStats().itemCount == 0,
+			       "A selected GPU pose without geometry for this adapter must not submit a fallback mesh");
+
+			const auto cube = selectionWorld.CreateEntity("Static cube");
+			selectionWorld.AddComponent<TransformComponent>(cube);
+			selectionWorld.AddComponent<MeshRendererComponent>(cube).meshPath = "@cube";
+			const auto hidden = selectionWorld.CreateEntity("Hidden");
+			selectionWorld.AddComponent<TransformComponent>(hidden);
+			selectionWorld.AddComponent<MeshRendererComponent>(hidden).visible = false;
+			const auto quad = selectionWorld.CreateEntity("Quad");
+			selectionWorld.AddComponent<TransformComponent>(quad);
+			selectionWorld.AddComponent<MeshRendererComponent>(quad).primitiveType = PrimitiveType::Quad;
+			const Entity mixed[] = {cube, hidden, camera, entity, cube, quad, entity};
+			first.submitted.clear();
+			firstRender.Render(selectionWorld, eastl::span<const Entity>(mixed));
+			const auto& stats = firstRender.GetStats();
+			Expect(stats.visibilitySource == VisibilitySource::External && stats.candidateCount == 7 &&
+			           stats.selectedObjectCount == 3 && stats.itemCount == 3 && first.submitted.size() == 3,
+			       "Explicit selection must skip hidden objects, missing renderers and duplicate candidates");
+			Expect(first.submitted[0].meshId.IsValid() && !first.submitted[0].skin && first.submitted[1].skin &&
+			           first.submitted[1].skin->geometry == first.handle &&
+			           first.submitted[2].primitiveType == PrimitiveType::Quad && !first.submitted[2].meshId.IsValid(),
+			       "Static meshes, GPU poses and primitives must retain first occurrence order");
+
+			first.submitted.clear();
+			firstRender.Render(selectionWorld, eastl::span<const Entity>{});
+			Expect(first.submitted.empty() && stats.visibilitySource == VisibilitySource::External &&
+			           stats.candidateCount == 0 && stats.selectedObjectCount == 0 && stats.itemCount == 0,
+			       "An explicit empty selection must clear the previous frame and bypass the visibility query");
+
+			auto& mesh = *selectionWorld.GetComponent<MeshRendererComponent>(entity);
+			mesh.meshPart = 1;
+			firstRender.Render(selectionWorld, visible);
+			Expect(first.submitted.size() == 1 && !first.submitted.front().skin && !first.submitted.front().frameMesh &&
+			           first.submitted.front().primitiveType == mesh.primitiveType,
+			       "A pose for another mesh part must leave the original primitive intact");
+			mesh.meshPart = skin.meshPart;
+
 			auto pose = eastl::make_shared<SkinPose>();
 			pose->matrices.resize(imported.GetSkeleton().GetSkeleton().num_joints(), ozz::math::Float4x4::identity());
 			for (auto& matrix : pose->matrices)
