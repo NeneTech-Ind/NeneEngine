@@ -4,14 +4,12 @@
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
 #include "ECS/Components/CameraComponent.h"
-#include "ECS/Components/ColliderComponent.h"
-#include "ECS/Components/ContactStateComponent.h"
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
-#include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
 #include "ECS/RenderSettings.h"
+#include "ECS/Systems/Rendering/RenderJobRange.h"
 #include "ECS/Systems/Rendering/RenderMaterialResolver.h"
 #include "ECS/World.h"
 
@@ -28,7 +26,6 @@ namespace NeneEngine::ECS
 		constexpr uint32_t kNoIndex = (std::numeric_limits<uint32_t>::max)();
 		constexpr uint32_t kUnknownDepth = kNoIndex;
 		constexpr uint32_t kVisitingDepth = kNoIndex - 1;
-		constexpr uint32_t kMinJobRange = 256;
 
 		uint32_t ToEntitySlot(Entity entity)
 		{
@@ -39,10 +36,6 @@ namespace NeneEngine::ECS
 		{
 			return static_cast<uint32_t>(entt::to_integral(entity));
 		}
-
-		constexpr glm::vec4 kStaticColliderColor{0.3f, 0.6f, 1.0f, 1.0f};
-		constexpr glm::vec4 kDynamicColliderColor{0.2f, 1.0f, 0.2f, 1.0f};
-		constexpr glm::vec4 kTouchingColliderColor{1.0f, 0.15f, 0.15f, 1.0f};
 	} // namespace
 
 	void RenderSystem::Render(World& world, eastl::optional<eastl::span<const Entity>> candidates)
@@ -157,7 +150,9 @@ namespace NeneEngine::ECS
 		SubmitRenderItems();
 
 		const auto* debugDraw = registry.ctx().find<DebugDrawSettings>();
-		if (debugDraw != nullptr && debugDraw->drawColliders) RenderColliderBounds(world, viewProjectionMatrix);
+		if (debugDraw != nullptr && debugDraw->drawColliders)
+			m_colliderDebugRenderer.Render(world, *m_renderer, viewProjectionMatrix, m_worldMatrices, m_indexByEntity,
+			                               m_useJobs ? m_jobs : nullptr);
 
 		const float elapsedMs =
 		    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
@@ -260,14 +255,14 @@ namespace NeneEngine::ECS
 		};
 		const auto levelSize = [this](uint32_t level) { return m_levelOffsets[level + 1] - m_levelOffsets[level]; };
 
-		if (m_useJobs && m_entities.size() > kMinJobRange)
+		if (m_useJobs && m_entities.size() > kMinRenderJobRange)
 		{
 			JobHandle first;
 			JobHandle last;
 			for (uint32_t level = 0; level < levelCount; ++level)
 			{
 				const JobHandle job =
-				    m_jobs->CreateParallelFor("World Matrices", levelSize(level), kMinJobRange, computeLevel(level));
+				    m_jobs->CreateParallelFor("World Matrices", levelSize(level), kMinRenderJobRange, computeLevel(level));
 				if (last.IsValid())
 					m_jobs->AddDependency(job, last);
 				else
@@ -364,29 +359,29 @@ namespace NeneEngine::ECS
 		m_renderer->InsertDebugLabel("Render Build Items (CPU)");
 		m_items.resize(m_drawRecords.size());
 
-		ForEachRange("Render Items", static_cast<uint32_t>(m_drawRecords.size()),
-		             [&](uint32_t begin, uint32_t end)
-		             {
-			             for (uint32_t index = begin; index < end; ++index)
-			             {
-				             const DrawRecord& record = m_drawRecords[index];
-				             RenderItem& item = m_items[index];
-				             item.modelMatrix = m_worldMatrices[record.transformIndex];
-				             item.viewMatrix = viewMatrix;
-				             item.projectionMatrix = projectionMatrix;
-				             item.viewProjectionMatrix = viewProjectionMatrix;
-				             item.modelViewProjectionMatrix = viewProjectionMatrix * item.modelMatrix;
-				             item.primitiveType = record.primitiveType;
-				             item.tint = record.tint;
-				             item.meshId = record.geometry.meshId;
-				             item.materialId = {};
-				             item.shaderId = record.shaderId;
-				             item.textureId = record.textureId;
-				             item.frameMesh = record.geometry.frameMesh;
-				             item.skin = record.geometry.skin;
-				             item.objectCount = 1;
-			             }
-		             });
+		ForEachRenderRange(m_useJobs ? m_jobs : nullptr, "Render Items", static_cast<uint32_t>(m_drawRecords.size()),
+		                   [&](uint32_t begin, uint32_t end)
+		                   {
+			                   for (uint32_t index = begin; index < end; ++index)
+			                   {
+				                   const DrawRecord& record = m_drawRecords[index];
+				                   RenderItem& item = m_items[index];
+				                   item.modelMatrix = m_worldMatrices[record.transformIndex];
+				                   item.viewMatrix = viewMatrix;
+				                   item.projectionMatrix = projectionMatrix;
+				                   item.viewProjectionMatrix = viewProjectionMatrix;
+				                   item.modelViewProjectionMatrix = viewProjectionMatrix * item.modelMatrix;
+				                   item.primitiveType = record.primitiveType;
+				                   item.tint = record.tint;
+				                   item.meshId = record.geometry.meshId;
+				                   item.materialId = {};
+				                   item.shaderId = record.shaderId;
+				                   item.textureId = record.textureId;
+				                   item.frameMesh = record.geometry.frameMesh;
+				                   item.skin = record.geometry.skin;
+				                   item.objectCount = 1;
+			                   }
+		                   });
 	}
 
 	void RenderSystem::SubmitRenderItems()
@@ -395,50 +390,6 @@ namespace NeneEngine::ECS
 		m_renderer->InsertDebugLabel(m_items.empty() ? "Render Submit: empty (CPU queue)"
 		                                             : "Render Submit (CPU queue)");
 		m_renderer->SubmitRenderItems(m_items);
-	}
-
-	void RenderSystem::RenderColliderBounds(World& world, const glm::mat4& viewProjectionMatrix)
-	{
-		NENE_PROFILE_SCOPE("Render Collider Bounds");
-		m_colliderDebugRenderer.Clear();
-
-		auto view = world.GetRegistry().view<const TransformComponent, const ColliderComponent>();
-		for (auto [entity, transform, collider] : view.each())
-		{
-			const auto* contactState = world.GetComponent<ContactStateComponent>(entity);
-			glm::vec4 color =
-			    world.HasComponent<RigidbodyComponent>(entity) ? kDynamicColliderColor : kStaticColliderColor;
-			if (contactState != nullptr && contactState->contactCount > 0) color = kTouchingColliderColor;
-
-			m_colliderDebugRenderer.Add(collider, FindTransformIndex(entity), color);
-		}
-
-		const auto bounds = m_colliderDebugRenderer.GetBounds();
-		ForEachRange("Collider Bounds", static_cast<uint32_t>(bounds.size()),
-		             [this](uint32_t begin, uint32_t end)
-		             {
-			             m_colliderDebugRenderer.ComputeBounds(m_worldMatrices, begin, end);
-		             });
-
-		for (const auto& box : bounds)
-			m_renderer->DrawDebugAABB(box.min, box.max, box.color, viewProjectionMatrix);
-	}
-
-	void RenderSystem::ForEachRange(const char* name, uint32_t count, const JobSystem::RangeFunction& function)
-	{
-		if (count == 0) return;
-
-		if (m_useJobs && count > kMinJobRange)
-		{
-			const JobHandle job = m_jobs->ParallelFor(name, count, kMinJobRange, function);
-			if (job.IsValid())
-			{
-				m_jobs->Wait(job);
-				return;
-			}
-		}
-
-		function(0, count);
 	}
 
 	uint32_t RenderSystem::FindTransformIndex(Entity entity) const

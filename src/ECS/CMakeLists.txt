@@ -39,6 +39,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/RenderSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/Rendering/ColliderDebugRenderer.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/Rendering/RenderGeometryResolver.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/Rendering/RenderJobRange.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/Rendering/RenderMaterialResolver.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/ScriptSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/VisibilityRegistry.cpp"

@@ -67,8 +67,6 @@ namespace NeneEngine::ECS
 		void BuildRenderItems(const glm::mat4& viewMatrix, const glm::mat4& projectionMatrix,
 		                      const glm::mat4& viewProjectionMatrix);
 		void SubmitRenderItems();
-		void RenderColliderBounds(World& world, const glm::mat4& viewProjectionMatrix);
-		void ForEachRange(const char* name, uint32_t count, const JobSystem::RangeFunction& function);
 		[[nodiscard]] uint32_t FindTransformIndex(Entity entity) const;
 
 		IRenderAdapter* m_renderer;
