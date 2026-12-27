@@ -352,6 +352,25 @@ namespace NeneEngine::ECS
 		return m_occlusionBuffer.BuildHierarchy();
 	}
 
+	eastl::optional<RenderSystem::DrawCandidate> RenderSystem::TrySelectCandidate(const World& world, Entity entity)
+	{
+		const uint32_t transformIndex = FindTransformIndex(entity);
+		if (transformIndex == kNoIndex) return eastl::nullopt;
+		const auto* renderer = world.GetRegistry().try_get<MeshRendererComponent>(entity);
+		if (renderer == nullptr || !renderer->visible || m_selected[transformIndex]) return eastl::nullopt;
+		m_selected[transformIndex] = 1;
+		return DrawCandidate{transformIndex, *renderer};
+	}
+
+	bool RenderSystem::IsOccluded(const World& world, Entity entity, const MeshRendererComponent& renderer,
+	                              const glm::mat4& projection) const
+	{
+		if (renderer.occluder || !renderer.shaderPath.empty() || renderer.primitiveType == PrimitiveType::DebugLine)
+			return false;
+		const auto* bounds = world.GetVisibilityRegistry().FindBounds(entity);
+		return bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(projection, **bounds);
+	}
+
 	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates,
 	                                      const glm::mat4* occlusionProjection)
 	{
@@ -363,24 +382,12 @@ namespace NeneEngine::ECS
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
 
 		const auto& registry = world.GetRegistry();
-		const auto& visibility = world.GetVisibilityRegistry();
 		for (const Entity entity : candidates)
 		{
-			const uint32_t transformIndex = FindTransformIndex(entity);
-			if (transformIndex == kNoIndex) continue;
-			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
-			if (renderer == nullptr || !renderer->visible) continue;
-			if (m_selected[transformIndex]) continue;
-			m_selected[transformIndex] = 1;
-			const auto& meshRenderer = *renderer;
-			// Custom vertex shaders may move geometry beyond its registered bounds.
-			if (occlusionProjection != nullptr && !meshRenderer.occluder && meshRenderer.shaderPath.empty() &&
-			    meshRenderer.primitiveType != PrimitiveType::DebugLine)
-			{
-				const auto* bounds = visibility.FindBounds(entity);
-				if (bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(*occlusionProjection, **bounds))
-					continue;
-			}
+			const auto candidate = TrySelectCandidate(world, entity);
+			if (!candidate) continue;
+			const auto& [transformIndex, meshRenderer] = *candidate;
+			if (occlusionProjection && IsOccluded(world, entity, meshRenderer, *occlusionProjection)) continue;
 			++m_stats.selectedObjectCount;
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};

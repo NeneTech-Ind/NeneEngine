@@ -19,6 +19,7 @@ namespace NeneEngine::ECS
 
 	class World;
 	struct ColliderComponent;
+	struct MeshRendererComponent;
 	struct TransformComponent;
 
 	class RenderSystem final
@@ -44,6 +45,12 @@ namespace NeneEngine::ECS
 			glm::vec4 color{1.0f};
 		};
 
+		struct DrawCandidate
+		{
+			uint32_t transformIndex;
+			const MeshRendererComponent& renderer;
+		};
+
 		struct DrawRecord
 		{
 			uint32_t transformIndex = 0;
@@ -61,6 +68,9 @@ namespace NeneEngine::ECS
 		void ComputeWorldMatrices();
 		[[nodiscard]] bool BuildOcclusionBuffer(const World& world, eastl::span<const Entity> candidates,
 		                                        const glm::mat4& viewProjection);
+		[[nodiscard]] eastl::optional<DrawCandidate> TrySelectCandidate(const World& world, Entity entity);
+		[[nodiscard]] bool IsOccluded(const World& world, Entity entity, const MeshRendererComponent& renderer,
+		                              const glm::mat4& projection) const;
 		void CollectDrawRecords(World& world, eastl::span<const Entity> candidates, const glm::mat4* occlusionProjection);
 		void BuildRenderItems(const glm::mat4& viewMatrix, const glm::mat4& projectionMatrix,
 		                      const glm::mat4& viewProjectionMatrix);
