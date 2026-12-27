@@ -9,9 +9,14 @@
 #include "Core/ResourceLoadQueue.h"
 #include "Core/ResourceManager.h"
 #include "ECS/Components/CameraComponent.h"
+#include "ECS/Components/ColliderComponent.h"
+#include "ECS/Components/ContactStateComponent.h"
+#include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
+#include "ECS/DebugDrawSettings.h"
 #include "ECS/OcclusionBuffer.h"
 #include "ECS/Systems/RenderSystem.h"
 #include "ECS/Systems/Rendering/RenderMaterialResolver.h"
@@ -292,6 +297,111 @@ namespace
 			Require(std::chrono::steady_clock::now() < deadline, "Timed out loading render test resources");
 			loads.Pump();
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+
+	void CheckColliderDebugDrawing(JobSystem& jobs)
+	{
+		using namespace ECS;
+		struct Bounds
+		{
+			glm::vec3 min, max;
+			glm::vec4 color;
+		};
+		struct Recorder : Tests::TestRenderAdapter
+		{
+			std::vector<Bounds> bounds;
+			size_t items = 0;
+
+			void SubmitRenderItem(const RenderItem&) override { ++items; }
+			void DrawDebugAABB(const glm::vec3& min, const glm::vec3& max, const glm::vec4& color,
+			                   const glm::mat4&) override
+			{
+				bounds.push_back({min, max, color});
+			}
+		} recorder;
+
+		World world;
+		const auto camera = world.CreateEntity("Camera");
+		world.AddComponent<CameraComponent>(camera);
+		world.AddComponent<TransformComponent>(camera);
+		world.GetRegistry().ctx().emplace<DebugDrawSettings>();
+		auto& settings = world.GetRegistry().ctx().emplace<RenderSettings>();
+		settings.useJobSystem = false;
+		RenderSystem system(&recorder, camera, nullptr, &jobs);
+
+		const auto parent = world.CreateEntity("Rotated parent");
+		auto& transform = world.AddComponent<TransformComponent>(parent);
+		transform.position = {10, 0, 0};
+		transform.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, 1));
+		transform.scale = {2, 3, 1};
+		const auto box = world.CreateEntity("Box");
+		world.AddComponent<HierarchyComponent>(parent).children.push_back(box);
+		world.AddComponent<HierarchyComponent>(box).parent = parent;
+		world.AddComponent<TransformComponent>(box).position = {1, 0, 0};
+		world.AddComponent<MeshRendererComponent>(box);
+		auto& collider = world.AddComponent<ColliderComponent>(box);
+		collider.offset = {0, 1, 0};
+		collider.halfExtents = {0.5f, 1, 2};
+
+		const auto sphere = world.CreateEntity("Sphere");
+		world.AddComponent<TransformComponent>(sphere).scale = {1, 4, 2};
+		world.AddComponent<RigidbodyComponent>(sphere);
+		auto& ball = world.AddComponent<ColliderComponent>(sphere);
+		ball.type = ColliderType::Sphere;
+		ball.radius = 0.75f;
+		ball.offset = {0, 0, 1};
+		world.AddComponent<ColliderComponent>(world.CreateEntity("Missing transform"));
+
+		const auto draw = [&](bool enabled, size_t count)
+		{
+			world.GetRegistry().ctx().get<DebugDrawSettings>().drawColliders = enabled;
+			recorder.bounds.clear();
+			recorder.items = 0;
+			const Entity candidates[] = {box};
+			system.Render(world, eastl::span<const Entity>(candidates));
+			Require(recorder.bounds.size() == count, "Unexpected number of collider bounds");
+			const auto& stats = system.GetStats();
+			Require(recorder.items == 1 && stats.itemCount == 1 && stats.selectedObjectCount == 1,
+			        "Collider drawing must not change mesh submission or selection statistics");
+		};
+		const auto contains = [&](glm::vec3 min, glm::vec3 max, glm::vec4 color)
+		{
+			return std::any_of(recorder.bounds.begin(), recorder.bounds.end(), [&](const Bounds& bounds)
+			{
+				return glm::distance(bounds.min, min) < 0.0001f && glm::distance(bounds.max, max) < 0.0001f &&
+				       bounds.color == color;
+			});
+		};
+		draw(false, 0);
+		draw(true, 2);
+		Require(contains({4, 1, -2}, {10, 3, 2}, {0.3f, 0.6f, 1, 1}),
+		        "Static box bounds must include parent rotation, scale and local offset");
+		Require(contains({-3, -3, -1}, {3, 3, 5}, {0.2f, 1, 0.2f, 1}),
+		        "Dynamic sphere bounds must use the largest scale axis and transformed offset");
+		draw(false, 0);
+		world.AddComponent<ContactStateComponent>(sphere).contactCount = 1;
+		draw(true, 2);
+		Require(contains({-3, -3, -1}, {3, 3, 5}, {1, 0.15f, 0.15f, 1}),
+		        "Contact color must override the rigid body color after re-enabling debug drawing");
+
+		// Exceed the minimum range for parallel bounds computation.
+		for (int i = 0; i < 256; ++i)
+		{
+			const auto entity = world.CreateEntity("Extra collider");
+			world.AddComponent<TransformComponent>(entity).position.x = static_cast<float>(i);
+			world.AddComponent<ColliderComponent>(entity);
+		}
+		draw(true, 258);
+		const auto serial = recorder.bounds;
+		settings.useJobSystem = true;
+		draw(true, serial.size());
+		Require(system.GetStats().usedJobSystem, "Expected collider drawing with the job system enabled");
+		for (size_t i = 0; i < serial.size(); ++i)
+		{
+			const auto& actual = recorder.bounds[i];
+			Require(actual.min == serial[i].min && actual.max == serial[i].max && actual.color == serial[i].color,
+			        "Parallel collider drawing must preserve bounds, colors and submission order");
 		}
 	}
 
@@ -854,6 +964,7 @@ namespace
 		CheckReadback(renderer);
 		JobSystem jobs;
 		jobs.Initialize(1);
+		CheckColliderDebugDrawing(jobs);
 		ResourceLoadQueue loads(jobs);
 		SceneAssetResolver assets(&loads);
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());

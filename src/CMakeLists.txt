@@ -262,6 +262,10 @@ endif()
 
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
 set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.cpp"
@@ -374,6 +378,7 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/PlayerControllerSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/Rendering/ColliderDebugRenderer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/Rendering/RenderGeometryResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/Rendering/RenderMaterialResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Input/InputDevice.cpp"
@@ -406,6 +411,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Loaders/StbImage.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/OcclusionBuffer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/RenderSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/Rendering/ColliderDebugRenderer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/Rendering/RenderGeometryResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ECS/Systems/Rendering/RenderMaterialResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Graphics/Backend/DiligentDX12Adapter.cpp"
