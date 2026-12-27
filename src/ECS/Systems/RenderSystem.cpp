@@ -9,7 +9,6 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
-#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
 #include "ECS/RenderSettings.h"
@@ -381,7 +380,6 @@ namespace NeneEngine::ECS
 		m_selected.assign(m_entities.size(), 0);
 		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
 
-		const auto& registry = world.GetRegistry();
 		for (const Entity entity : candidates)
 		{
 			const auto candidate = TrySelectCandidate(world, entity);
@@ -391,20 +389,11 @@ namespace NeneEngine::ECS
 			++m_stats.selectedObjectCount;
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
-			const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
-			if (skin != nullptr && skin->Matches(meshRenderer) &&
-			    (skin->HasPoseGeometry() || skin->selectedSource == SkinGeometrySource::GPU))
+			const auto result = RenderGeometryResolver::ResolveSkinned(world, entity, meshRenderer, *m_renderer,
+			                                                           record.geometry);
+			if (result == RenderGeometryResolver::Result::Unavailable) continue;
+			if (result == RenderGeometryResolver::Result::Resolved)
 			{
-				if (skin->selectedSource == SkinGeometrySource::GPU && skin->palette)
-				{
-					const auto geometry = skin->gpuGeometry.find(m_renderer->GetResourceDomainKey());
-					if (geometry == skin->gpuGeometry.end()) continue;
-					record.skin = eastl::make_shared<SkinDraw>(SkinDraw{geometry->second, skin->palette});
-				}
-				else if (skin->geometry)
-					record.frameMesh = skin->geometry;
-				else
-					continue;
 				record.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
 				record.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
 				m_drawRecords.push_back(std::move(record));
@@ -423,7 +412,7 @@ namespace NeneEngine::ECS
 					                     meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
 				const auto& binding = entry->second;
 				if (!binding.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
-				record.meshId = binding.meshId;
+				record.geometry.meshId = binding.meshId;
 				record.shaderId = binding.shaderId;
 				record.textureId = binding.textureId;
 			}
@@ -453,12 +442,12 @@ namespace NeneEngine::ECS
 				             item.modelViewProjectionMatrix = viewProjectionMatrix * item.modelMatrix;
 				             item.primitiveType = record.primitiveType;
 				             item.tint = record.tint;
-				             item.meshId = record.meshId;
+				             item.meshId = record.geometry.meshId;
 				             item.materialId = {};
 				             item.shaderId = record.shaderId;
 				             item.textureId = record.textureId;
-				             item.frameMesh = record.frameMesh;
-				             item.skin = record.skin;
+				             item.frameMesh = record.geometry.frameMesh;
+				             item.skin = record.geometry.skin;
 				             item.objectCount = 1;
 			             }
 		             });

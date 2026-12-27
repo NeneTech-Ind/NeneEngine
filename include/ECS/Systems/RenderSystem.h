@@ -6,6 +6,7 @@
 #include "ECS/Entity.h"
 #include "ECS/OcclusionBuffer.h"
 #include "ECS/RenderSettings.h"
+#include "ECS/Systems/Rendering/RenderGeometryResolver.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 
@@ -56,11 +57,9 @@ namespace NeneEngine::ECS
 			uint32_t transformIndex = 0;
 			PrimitiveType primitiveType = PrimitiveType::Triangle;
 			glm::vec4 tint{1.0f};
-			MeshId meshId{};
+			RenderGeometryBinding geometry;
 			ShaderId shaderId{};
 			TextureId textureId{};
-			eastl::shared_ptr<const MeshData> frameMesh;
-			eastl::shared_ptr<const SkinDraw> skin;
 		};
 
 		void BuildTransformSnapshot(World& world);
