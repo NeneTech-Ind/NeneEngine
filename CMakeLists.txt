@@ -72,6 +72,7 @@ include(cmake/Diligent.cmake)
 include(cmake/OzzAnimation.cmake)
 
 set(NENEENGINE_VENDOR "NeneTech Ind")
+option(BUILD_TESTING "Build NeneEngine test targets" ON)
 enable_testing()
 add_subdirectory("src")
 

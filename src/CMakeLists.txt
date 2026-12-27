@@ -262,6 +262,10 @@ endif()
 
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
 set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/EASTLAllocator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.cpp"
