@@ -12,12 +12,10 @@
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
 #include "ECS/RenderSettings.h"
+#include "ECS/Systems/Rendering/RenderMaterialResolver.h"
 #include "ECS/World.h"
 
 #include <EASTL/algorithm.h>
-#include <EASTL/string_view.h>
-#include <EASTL/unordered_map.h>
-#include <bit>
 #include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
@@ -30,29 +28,6 @@ namespace NeneEngine::ECS
 		constexpr uint32_t kUnknownDepth = kNoIndex;
 		constexpr uint32_t kVisitingDepth = kNoIndex - 1;
 		constexpr uint32_t kMinJobRange = 256;
-
-		struct MaterialKey
-		{
-			eastl::string_view texturePath;
-			eastl::string_view shaderPath;
-
-			bool operator==(const MaterialKey&) const = default;
-		};
-
-		struct MaterialKeyHash
-		{
-			size_t operator()(const MaterialKey& key) const
-			{
-				const eastl::hash<eastl::string_view> pathHash;
-				return pathHash(key.texturePath) ^ std::rotl(pathHash(key.shaderPath), 13);
-			}
-		};
-
-		struct MaterialBinding
-		{
-			TextureId textureId{};
-			ShaderId shaderId{};
-		};
 
 		uint32_t ToEntitySlot(Entity entity)
 		{
@@ -379,7 +354,8 @@ namespace NeneEngine::ECS
 		m_drawRecords.clear();
 		m_selected.assign(m_entities.size(), 0);
 		RenderGeometryResolver geometry(m_assets, *m_renderer);
-		eastl::unordered_map<MaterialKey, MaterialBinding, MaterialKeyHash> materials;
+		RenderMaterialResolver materials(m_assets, *m_renderer);
+		using RequestOrder = RenderMaterialResolver::RequestOrder;
 
 		for (const Entity entity : candidates)
 		{
@@ -394,25 +370,16 @@ namespace NeneEngine::ECS
 			if (result == RenderGeometryResolver::Result::Unavailable) continue;
 			if (result == RenderGeometryResolver::Result::Resolved)
 			{
-				record.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
-				record.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
+				const auto material = materials.Resolve(meshRenderer, RequestOrder::ShaderFirst);
+				record.shaderId = material.shaderId;
+				record.textureId = material.textureId;
 				m_drawRecords.push_back(std::move(record));
 				continue;
 			}
 			record.geometry.meshId = geometry.ResolveStatic(meshRenderer);
-			if (!meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
-			{
-				const MaterialKey key{{meshRenderer.texturePath.data(), meshRenderer.texturePath.size()},
-				                      {meshRenderer.shaderPath.data(), meshRenderer.shaderPath.size()}};
-				const auto [entry, inserted] = materials.try_emplace(key);
-				if (inserted)
-				{
-					entry->second.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
-					entry->second.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
-				}
-				record.shaderId = entry->second.shaderId;
-				record.textureId = entry->second.textureId;
-			}
+			const auto material = materials.Resolve(meshRenderer, RequestOrder::TextureFirst);
+			record.shaderId = material.shaderId;
+			record.textureId = material.textureId;
 			if (!record.geometry.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
 
 			m_drawRecords.push_back(record);

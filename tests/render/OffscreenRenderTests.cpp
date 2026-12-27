@@ -10,9 +10,11 @@
 #include "Core/ResourceManager.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
+#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/OcclusionBuffer.h"
 #include "ECS/Systems/RenderSystem.h"
+#include "ECS/Systems/Rendering/RenderMaterialResolver.h"
 #include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Backend/DiligentDX12Adapter.h"
@@ -22,6 +24,7 @@
 #include "Graphics/Loaders/ResourceLoaderRegistration.h"
 #include "Graphics/Loaders/ShaderLoader.h"
 #include "Scene/SceneSerializer.h"
+#include "../TestRenderAdapter.h"
 #include "../../src/Graphics/Backend/DiligentDX12PipelineFactory.h"
 
 #include <stb_image.h>
@@ -290,6 +293,78 @@ namespace
 			loads.Pump();
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
+	}
+
+	void CheckMaterialBindings(DiligentDX12Adapter& renderer, SceneAssetResolver& assets, ResourceLoadQueue& loads)
+	{
+		using namespace ECS;
+		using Order = RenderMaterialResolver::RequestOrder;
+		World world;
+		const auto camera = world.CreateEntity("Camera");
+		world.AddComponent<CameraComponent>(camera);
+		world.AddComponent<TransformComponent>(camera);
+		const auto cube = world.CreateEntity("Static");
+		const auto animated = world.CreateEntity("Animated");
+		MeshRendererComponent mesh;
+		mesh.meshPath = "@cube";
+		mesh.texturePath = GenericPathToUtf8(fs::path(NENE_RENDER_FIXTURE_DIR) / "checker.png");
+		mesh.shaderPath = "assets/engine/shaders/textured_mesh.shader";
+		const Entity candidates[] = {cube, animated};
+		for (const Entity entity : candidates)
+		{
+			world.AddComponent<TransformComponent>(entity);
+			world.AddComponent<MeshRendererComponent>(entity, mesh);
+		}
+		auto& skin = world.AddComponent<SkinnedMeshComponent>(animated);
+		skin.meshPath = mesh.meshPath;
+		skin.geometry = eastl::make_shared<MeshData>();
+
+		RenderMaterialResolver loading(assets, renderer);
+		const auto pending = loading.Resolve(mesh, Order::ShaderFirst);
+		WaitForAssets(world, assets, renderer, loads);
+		const auto cached = loading.Resolve(mesh, Order::TextureFirst);
+		Require(cached.textureId == pending.textureId && cached.shaderId == pending.shaderId,
+		        "Both request orders must reuse the first binding within a frame");
+
+		// Record submissions using the DX12 adapter's already uploaded resources.
+		struct Recorder : Tests::TestRenderAdapter
+		{
+			uintptr_t domain{};
+			eastl::vector<RenderItem> items;
+			uintptr_t GetResourceDomainKey() const override { return domain; }
+			void SubmitRenderItem(const RenderItem& item) override { items.push_back(item); }
+		} recorder;
+		recorder.domain = renderer.GetResourceDomainKey();
+		RenderSystem system(&recorder, camera, &assets);
+		const auto draw = [&]()
+		{
+			recorder.items.clear();
+			system.Render(world, eastl::span<const Entity>(candidates));
+			Require(recorder.items.size() == 2 && recorder.items[0].meshId.IsValid() && recorder.items[1].frameMesh,
+			        "Expected a static mesh and a CPU pose");
+		};
+		draw();
+		const auto texture = assets.Texture(mesh.texturePath, renderer).textureId;
+		const auto shader = assets.Shader(mesh.shaderPath, renderer).shaderId;
+		Require(texture.IsValid() && shader.IsValid() && texture != pending.textureId,
+		        "The next frame must use the uploaded texture instead of the placeholder");
+		for (const auto& item : recorder.items)
+			Require(item.textureId == texture && item.shaderId == shader, "Both meshes must use the ready material");
+
+		auto& pose = *world.GetComponent<MeshRendererComponent>(animated);
+		pose.shaderPath.clear();
+		draw();
+		Require(recorder.items[1].textureId == texture && !recorder.items[1].shaderId.IsValid(),
+		        "Sharing a texture must not override an empty shader");
+		pose.shaderPath = mesh.shaderPath;
+		pose.texturePath.clear();
+		draw();
+		Require(!recorder.items[1].textureId.IsValid() && recorder.items[1].shaderId == shader,
+		        "Sharing a shader must not override an empty texture");
+		pose.shaderPath.clear();
+		draw();
+		Require(!recorder.items[1].textureId.IsValid() && !recorder.items[1].shaderId.IsValid(),
+		        "Clearing both paths must discard the previous material");
 	}
 
 	void CheckShaderOcclusion(DiligentDX12Adapter& renderer, SceneAssetResolver& assets, ResourceLoadQueue& loads)
@@ -782,6 +857,7 @@ namespace
 		ResourceLoadQueue loads(jobs);
 		SceneAssetResolver assets(&loads);
 		RegisterGraphicsResourceLoaders(ResourceManager::GetInstance());
+		CheckMaterialBindings(renderer, assets, loads);
 		CheckShaderOcclusion(renderer, assets, loads);
 		CheckSkinGeometryUploads(renderer, shared, loads,
 		                         options.hardware ? Diligent::ADAPTER_TYPE_UNKNOWN : Diligent::ADAPTER_TYPE_SOFTWARE);
