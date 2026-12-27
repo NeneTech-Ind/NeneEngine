@@ -37,6 +37,8 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/PlayerControllerSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/PrimitiveControlSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/RenderSystem.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/Rendering/RenderGeometryResolver.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/Rendering/RenderMaterialResolver.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/ECS/Systems/ScriptSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/VisibilityRegistry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/OcclusionBuffer.cpp"
@@ -50,5 +52,7 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/PlayerControllerSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/PrimitiveControlSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/RenderSystem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Systems/Rendering/RenderGeometryResolver.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Systems/Rendering/RenderMaterialResolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Systems/ScriptSystem.cpp"
 )

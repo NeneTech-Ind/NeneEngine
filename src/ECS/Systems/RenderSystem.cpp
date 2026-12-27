@@ -9,20 +9,17 @@
 #include "ECS/Components/HierarchyComponent.h"
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
-#include "ECS/Components/SkinnedMeshComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/DebugDrawSettings.h"
 #include "ECS/RenderSettings.h"
+#include "ECS/Systems/Rendering/RenderMaterialResolver.h"
 #include "ECS/World.h"
 
 #include <EASTL/algorithm.h>
-#include <EASTL/string_view.h>
-#include <EASTL/unordered_map.h>
-#include <bit>
 #include <chrono>
-#include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
+#include <utility>
 
 namespace NeneEngine::ECS
 {
@@ -32,28 +29,6 @@ namespace NeneEngine::ECS
 		constexpr uint32_t kUnknownDepth = kNoIndex;
 		constexpr uint32_t kVisitingDepth = kNoIndex - 1;
 		constexpr uint32_t kMinJobRange = 256;
-
-		struct RenderAssetKey
-		{
-			eastl::string_view meshPath;
-			eastl::string_view texturePath;
-			eastl::string_view shaderPath;
-			int meshPart;
-			PrimitiveType primitive;
-
-			bool operator==(const RenderAssetKey&) const = default;
-		};
-
-		struct RenderAssetKeyHash
-		{
-			size_t operator()(const RenderAssetKey& key) const
-			{
-				const eastl::hash<eastl::string_view> pathHash;
-				return pathHash(key.meshPath) ^ std::rotl(pathHash(key.texturePath), 7) ^
-				       std::rotl(pathHash(key.shaderPath), 13) ^ std::rotl(std::hash<int>{}(key.meshPart), 19) ^
-				       std::rotl(std::hash<PrimitiveType>{}(key.primitive), 23);
-			}
-		};
 
 		uint32_t ToEntitySlot(Entity entity)
 		{
@@ -352,6 +327,25 @@ namespace NeneEngine::ECS
 		return m_occlusionBuffer.BuildHierarchy();
 	}
 
+	eastl::optional<RenderSystem::DrawCandidate> RenderSystem::TrySelectCandidate(const World& world, Entity entity)
+	{
+		const uint32_t transformIndex = FindTransformIndex(entity);
+		if (transformIndex == kNoIndex) return eastl::nullopt;
+		const auto* renderer = world.GetRegistry().try_get<MeshRendererComponent>(entity);
+		if (renderer == nullptr || !renderer->visible || m_selected[transformIndex]) return eastl::nullopt;
+		m_selected[transformIndex] = 1;
+		return DrawCandidate{transformIndex, *renderer};
+	}
+
+	bool RenderSystem::IsOccluded(const World& world, Entity entity, const MeshRendererComponent& renderer,
+	                              const glm::mat4& projection) const
+	{
+		if (renderer.occluder || !renderer.shaderPath.empty() || renderer.primitiveType == PrimitiveType::DebugLine)
+			return false;
+		const auto* bounds = world.GetVisibilityRegistry().FindBounds(entity);
+		return bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(projection, **bounds);
+	}
+
 	void RenderSystem::CollectDrawRecords(World& world, eastl::span<const Entity> candidates,
 	                                      const glm::mat4* occlusionProjection)
 	{
@@ -360,68 +354,31 @@ namespace NeneEngine::ECS
 		                                                            : "Render Collect (CPU)");
 		m_drawRecords.clear();
 		m_selected.assign(m_entities.size(), 0);
-		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
+		RenderGeometryResolver geometry(m_assets, *m_renderer);
+		RenderMaterialResolver materials(m_assets, *m_renderer);
+		using RequestOrder = RenderMaterialResolver::RequestOrder;
 
-		const auto& registry = world.GetRegistry();
-		const auto& visibility = world.GetVisibilityRegistry();
 		for (const Entity entity : candidates)
 		{
-			const uint32_t transformIndex = FindTransformIndex(entity);
-			if (transformIndex == kNoIndex) continue;
-			const auto* renderer = registry.try_get<MeshRendererComponent>(entity);
-			if (renderer == nullptr || !renderer->visible) continue;
-			if (m_selected[transformIndex]) continue;
-			m_selected[transformIndex] = 1;
-			const auto& meshRenderer = *renderer;
-			// Custom vertex shaders may move geometry beyond its registered bounds.
-			if (occlusionProjection != nullptr && !meshRenderer.occluder && meshRenderer.shaderPath.empty() &&
-			    meshRenderer.primitiveType != PrimitiveType::DebugLine)
-			{
-				const auto* bounds = visibility.FindBounds(entity);
-				if (bounds != nullptr && *bounds && m_occlusionBuffer.IsOccluded(*occlusionProjection, **bounds))
-					continue;
-			}
+			const auto candidate = TrySelectCandidate(world, entity);
+			if (!candidate) continue;
+			const auto& [transformIndex, meshRenderer] = *candidate;
+			if (occlusionProjection && IsOccluded(world, entity, meshRenderer, *occlusionProjection)) continue;
 			++m_stats.selectedObjectCount;
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
-			const auto* skin = registry.try_get<SkinnedMeshComponent>(entity);
-			if (skin != nullptr && skin->Matches(meshRenderer) &&
-			    (skin->HasPoseGeometry() || skin->selectedSource == SkinGeometrySource::GPU))
-			{
-				if (skin->selectedSource == SkinGeometrySource::GPU && skin->palette)
-				{
-					const auto geometry = skin->gpuGeometry.find(m_renderer->GetResourceDomainKey());
-					if (geometry == skin->gpuGeometry.end()) continue;
-					record.skin = eastl::make_shared<SkinDraw>(SkinDraw{geometry->second, skin->palette});
-				}
-				else if (skin->geometry)
-					record.frameMesh = skin->geometry;
-				else
-					continue;
-				record.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
-				record.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
-				m_drawRecords.push_back(std::move(record));
-				continue;
-			}
-			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
-			{
-				const RenderAssetKey key{{meshRenderer.meshPath.data(), meshRenderer.meshPath.size()},
-				                         {meshRenderer.texturePath.data(), meshRenderer.texturePath.size()},
-				                         {meshRenderer.shaderPath.data(), meshRenderer.shaderPath.size()},
-				                         meshRenderer.meshPart, meshRenderer.primitiveType};
-				const auto [entry, inserted] = bindings.try_emplace(key);
-				if (inserted)
-					entry->second =
-					    m_assets.Resolve(meshRenderer.meshPath, meshRenderer.meshPart, meshRenderer.texturePath,
-					                     meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
-				const auto& binding = entry->second;
-				if (!binding.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
-				record.meshId = binding.meshId;
-				record.shaderId = binding.shaderId;
-				record.textureId = binding.textureId;
-			}
+			const auto result = geometry.ResolveSkinned(world, entity, meshRenderer, record.geometry);
+			if (result == RenderGeometryResolver::Result::Unavailable) continue;
+			const bool skinned = result == RenderGeometryResolver::Result::Resolved;
+			if (!skinned) record.geometry.meshId = geometry.ResolveStatic(meshRenderer);
 
-			m_drawRecords.push_back(record);
+			const auto order = skinned ? RequestOrder::ShaderFirst : RequestOrder::TextureFirst;
+			const auto material = materials.Resolve(meshRenderer, order);
+			if (!skinned && !record.geometry.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
+
+			record.shaderId = material.shaderId;
+			record.textureId = material.textureId;
+			m_drawRecords.push_back(std::move(record));
 		}
 	}
 
@@ -446,12 +403,12 @@ namespace NeneEngine::ECS
 				             item.modelViewProjectionMatrix = viewProjectionMatrix * item.modelMatrix;
 				             item.primitiveType = record.primitiveType;
 				             item.tint = record.tint;
-				             item.meshId = record.meshId;
+				             item.meshId = record.geometry.meshId;
 				             item.materialId = {};
 				             item.shaderId = record.shaderId;
 				             item.textureId = record.textureId;
-				             item.frameMesh = record.frameMesh;
-				             item.skin = record.skin;
+				             item.frameMesh = record.geometry.frameMesh;
+				             item.skin = record.geometry.skin;
 				             item.objectCount = 1;
 			             }
 		             });
