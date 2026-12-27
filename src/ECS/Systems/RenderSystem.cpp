@@ -19,6 +19,7 @@
 #include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
+#include <utility>
 
 namespace NeneEngine::ECS
 {
@@ -368,21 +369,16 @@ namespace NeneEngine::ECS
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
 			const auto result = geometry.ResolveSkinned(world, entity, meshRenderer, record.geometry);
 			if (result == RenderGeometryResolver::Result::Unavailable) continue;
-			if (result == RenderGeometryResolver::Result::Resolved)
-			{
-				const auto material = materials.Resolve(meshRenderer, RequestOrder::ShaderFirst);
-				record.shaderId = material.shaderId;
-				record.textureId = material.textureId;
-				m_drawRecords.push_back(std::move(record));
-				continue;
-			}
-			record.geometry.meshId = geometry.ResolveStatic(meshRenderer);
-			const auto material = materials.Resolve(meshRenderer, RequestOrder::TextureFirst);
+			const bool skinned = result == RenderGeometryResolver::Result::Resolved;
+			if (!skinned) record.geometry.meshId = geometry.ResolveStatic(meshRenderer);
+
+			const auto order = skinned ? RequestOrder::ShaderFirst : RequestOrder::TextureFirst;
+			const auto material = materials.Resolve(meshRenderer, order);
+			if (!skinned && !record.geometry.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
+
 			record.shaderId = material.shaderId;
 			record.textureId = material.textureId;
-			if (!record.geometry.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
-
-			m_drawRecords.push_back(record);
+			m_drawRecords.push_back(std::move(record));
 		}
 	}
 
