@@ -19,7 +19,6 @@
 #include <EASTL/unordered_map.h>
 #include <bit>
 #include <chrono>
-#include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
 
@@ -32,26 +31,27 @@ namespace NeneEngine::ECS
 		constexpr uint32_t kVisitingDepth = kNoIndex - 1;
 		constexpr uint32_t kMinJobRange = 256;
 
-		struct RenderAssetKey
+		struct MaterialKey
 		{
-			eastl::string_view meshPath;
 			eastl::string_view texturePath;
 			eastl::string_view shaderPath;
-			int meshPart;
-			PrimitiveType primitive;
 
-			bool operator==(const RenderAssetKey&) const = default;
+			bool operator==(const MaterialKey&) const = default;
 		};
 
-		struct RenderAssetKeyHash
+		struct MaterialKeyHash
 		{
-			size_t operator()(const RenderAssetKey& key) const
+			size_t operator()(const MaterialKey& key) const
 			{
 				const eastl::hash<eastl::string_view> pathHash;
-				return pathHash(key.meshPath) ^ std::rotl(pathHash(key.texturePath), 7) ^
-				       std::rotl(pathHash(key.shaderPath), 13) ^ std::rotl(std::hash<int>{}(key.meshPart), 19) ^
-				       std::rotl(std::hash<PrimitiveType>{}(key.primitive), 23);
+				return pathHash(key.texturePath) ^ std::rotl(pathHash(key.shaderPath), 13);
 			}
+		};
+
+		struct MaterialBinding
+		{
+			TextureId textureId{};
+			ShaderId shaderId{};
 		};
 
 		uint32_t ToEntitySlot(Entity entity)
@@ -378,7 +378,8 @@ namespace NeneEngine::ECS
 		                                                            : "Render Collect (CPU)");
 		m_drawRecords.clear();
 		m_selected.assign(m_entities.size(), 0);
-		eastl::unordered_map<RenderAssetKey, MeshRenderRuntimeBinding, RenderAssetKeyHash> bindings;
+		RenderGeometryResolver geometry(m_assets, *m_renderer);
+		eastl::unordered_map<MaterialKey, MaterialBinding, MaterialKeyHash> materials;
 
 		for (const Entity entity : candidates)
 		{
@@ -389,8 +390,7 @@ namespace NeneEngine::ECS
 			++m_stats.selectedObjectCount;
 
 			DrawRecord record{transformIndex, meshRenderer.primitiveType, meshRenderer.tint};
-			const auto result = RenderGeometryResolver::ResolveSkinned(world, entity, meshRenderer, *m_renderer,
-			                                                           record.geometry);
+			const auto result = geometry.ResolveSkinned(world, entity, meshRenderer, record.geometry);
 			if (result == RenderGeometryResolver::Result::Unavailable) continue;
 			if (result == RenderGeometryResolver::Result::Resolved)
 			{
@@ -399,23 +399,21 @@ namespace NeneEngine::ECS
 				m_drawRecords.push_back(std::move(record));
 				continue;
 			}
-			if (!meshRenderer.meshPath.empty() || !meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
+			record.geometry.meshId = geometry.ResolveStatic(meshRenderer);
+			if (!meshRenderer.texturePath.empty() || !meshRenderer.shaderPath.empty())
 			{
-				const RenderAssetKey key{{meshRenderer.meshPath.data(), meshRenderer.meshPath.size()},
-				                         {meshRenderer.texturePath.data(), meshRenderer.texturePath.size()},
-				                         {meshRenderer.shaderPath.data(), meshRenderer.shaderPath.size()},
-				                         meshRenderer.meshPart, meshRenderer.primitiveType};
-				const auto [entry, inserted] = bindings.try_emplace(key);
+				const MaterialKey key{{meshRenderer.texturePath.data(), meshRenderer.texturePath.size()},
+				                      {meshRenderer.shaderPath.data(), meshRenderer.shaderPath.size()}};
+				const auto [entry, inserted] = materials.try_emplace(key);
 				if (inserted)
-					entry->second =
-					    m_assets.Resolve(meshRenderer.meshPath, meshRenderer.meshPart, meshRenderer.texturePath,
-					                     meshRenderer.shaderPath, meshRenderer.primitiveType, *m_renderer);
-				const auto& binding = entry->second;
-				if (!binding.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
-				record.geometry.meshId = binding.meshId;
-				record.shaderId = binding.shaderId;
-				record.textureId = binding.textureId;
+				{
+					entry->second.textureId = m_assets.Texture(meshRenderer.texturePath, *m_renderer).textureId;
+					entry->second.shaderId = m_assets.Shader(meshRenderer.shaderPath, *m_renderer).shaderId;
+				}
+				record.shaderId = entry->second.shaderId;
+				record.textureId = entry->second.textureId;
 			}
+			if (!record.geometry.meshId.IsValid() && !meshRenderer.meshPath.empty()) continue;
 
 			m_drawRecords.push_back(record);
 		}

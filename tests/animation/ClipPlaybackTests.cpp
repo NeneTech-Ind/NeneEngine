@@ -15,6 +15,7 @@
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/PlayerControllerSystem.h"
 #include "ECS/Systems/RenderSystem.h"
+#include "ECS/Systems/Rendering/RenderGeometryResolver.h"
 #include "ECS/VisibilityRegistry.h"
 #include "ECS/World.h"
 #include "Graphics/Loaders/AnimatedModelLoader.h"
@@ -851,6 +852,38 @@ namespace
 		}
 	}
 
+	void CheckStaticGeometry()
+	{
+		using namespace NeneEngine;
+		Tests::TestRenderAdapter renderer;
+		SceneAssetResolver assets;
+		ECS::RenderGeometryResolver geometry(assets, renderer);
+		ECS::MeshRendererComponent cube;
+		cube.primitiveType = PrimitiveType::Cube;
+		auto textured = cube;
+		textured.texturePath = "wood.png";
+		auto shaded = cube;
+		shaded.shaderPath = "custom.shader";
+		const auto id = geometry.ResolveStatic(textured);
+		Expect(id.IsValid() && geometry.ResolveStatic(shaded) == id && !geometry.ResolveStatic(cube).IsValid(),
+		       "Materials must share cube geometry without changing the untextured primitive");
+
+		auto quad = textured;
+		quad.primitiveType = PrimitiveType::Quad;
+		const auto quadId = geometry.ResolveStatic(quad);
+		Expect(quadId.IsValid() && quadId != id, "Distinct primitives must not share a material's mesh");
+
+		ECS::MeshRendererComponent first;
+		first.meshPath = "@cube";
+		first.meshPart = 0;
+		auto second = first;
+		second.meshPart = 1;
+		const auto firstId = geometry.ResolveStatic(first);
+		const auto secondId = geometry.ResolveStatic(second);
+		Expect(firstId.IsValid() && secondId.IsValid() && firstId != secondId && geometry.ResolveStatic(first) == firstId,
+		       "Mesh parts must retain distinct geometry within a frame");
+	}
+
 	void CheckAnimationStressScene()
 	{
 		using namespace NeneEngine;
@@ -1193,6 +1226,7 @@ int main()
 	CheckAnimationStateTransitions();
 	CheckSharedAnimationInstances();
 	CheckAnimationDemoScene();
+	CheckStaticGeometry();
 	CheckAnimationStressScene();
 	CheckMissingAnimationClip();
 	CheckInvalidInputs();
