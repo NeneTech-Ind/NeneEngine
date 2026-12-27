@@ -43,31 +43,6 @@ namespace NeneEngine::ECS
 		constexpr glm::vec4 kStaticColliderColor{0.3f, 0.6f, 1.0f, 1.0f};
 		constexpr glm::vec4 kDynamicColliderColor{0.2f, 1.0f, 0.2f, 1.0f};
 		constexpr glm::vec4 kTouchingColliderColor{1.0f, 0.15f, 0.15f, 1.0f};
-
-		// World-space AABB enclosing the collider after the entity's rotation and scale are applied.
-		void ComputeColliderBounds(const glm::mat4& worldMatrix, const ColliderComponent& collider, glm::vec3& min,
-		                           glm::vec3& max)
-		{
-			const glm::vec3 center = glm::vec3(worldMatrix * glm::vec4(collider.offset, 1.0f));
-			const glm::vec3 basisX = glm::vec3(worldMatrix[0]);
-			const glm::vec3 basisY = glm::vec3(worldMatrix[1]);
-			const glm::vec3 basisZ = glm::vec3(worldMatrix[2]);
-
-			glm::vec3 extent{0.0f};
-			if (collider.type == ColliderType::Sphere)
-			{
-				const float maxScaleAxis = (eastl::max)({glm::length(basisX), glm::length(basisY), glm::length(basisZ)});
-				extent = glm::vec3(collider.radius * maxScaleAxis);
-			}
-			else
-			{
-				const glm::mat3 absoluteBasis{glm::abs(basisX), glm::abs(basisY), glm::abs(basisZ)};
-				extent = absoluteBasis * collider.halfExtents;
-			}
-
-			min = center - extent;
-			max = center + extent;
-		}
 	} // namespace
 
 	void RenderSystem::Render(World& world, eastl::optional<eastl::span<const Entity>> candidates)
@@ -425,9 +400,7 @@ namespace NeneEngine::ECS
 	void RenderSystem::RenderColliderBounds(World& world, const glm::mat4& viewProjectionMatrix)
 	{
 		NENE_PROFILE_SCOPE("Render Collider Bounds");
-		m_colliders.clear();
-		m_colliderTransforms.clear();
-		m_colliderBounds.clear();
+		m_colliderDebugRenderer.Clear();
 
 		auto view = world.GetRegistry().view<const TransformComponent, const ColliderComponent>();
 		for (auto [entity, transform, collider] : view.each())
@@ -437,24 +410,18 @@ namespace NeneEngine::ECS
 			    world.HasComponent<RigidbodyComponent>(entity) ? kDynamicColliderColor : kStaticColliderColor;
 			if (contactState != nullptr && contactState->contactCount > 0) color = kTouchingColliderColor;
 
-			m_colliders.push_back(&collider);
-			m_colliderTransforms.push_back(FindTransformIndex(entity));
-			m_colliderBounds.push_back({.color = color});
+			m_colliderDebugRenderer.Add(collider, FindTransformIndex(entity), color);
 		}
 
-		ForEachRange("Collider Bounds", static_cast<uint32_t>(m_colliders.size()),
+		const auto bounds = m_colliderDebugRenderer.GetBounds();
+		ForEachRange("Collider Bounds", static_cast<uint32_t>(bounds.size()),
 		             [this](uint32_t begin, uint32_t end)
 		             {
-			             for (uint32_t index = begin; index < end; ++index)
-			             {
-				             DebugBounds& bounds = m_colliderBounds[index];
-				             ComputeColliderBounds(m_worldMatrices[m_colliderTransforms[index]], *m_colliders[index],
-				                                   bounds.min, bounds.max);
-			             }
+			             m_colliderDebugRenderer.ComputeBounds(m_worldMatrices, begin, end);
 		             });
 
-		for (const DebugBounds& bounds : m_colliderBounds)
-			m_renderer->DrawDebugAABB(bounds.min, bounds.max, bounds.color, viewProjectionMatrix);
+		for (const auto& box : bounds)
+			m_renderer->DrawDebugAABB(box.min, box.max, box.color, viewProjectionMatrix);
 	}
 
 	void RenderSystem::ForEachRange(const char* name, uint32_t count, const JobSystem::RangeFunction& function)

@@ -6,6 +6,7 @@
 #include "ECS/Entity.h"
 #include "ECS/OcclusionBuffer.h"
 #include "ECS/RenderSettings.h"
+#include "ECS/Systems/Rendering/ColliderDebugRenderer.h"
 #include "ECS/Systems/Rendering/RenderGeometryResolver.h"
 #include "Graphics/Backend/IRenderAdapter.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
@@ -19,7 +20,6 @@ namespace NeneEngine::ECS
 {
 
 	class World;
-	struct ColliderComponent;
 	struct MeshRendererComponent;
 	struct TransformComponent;
 
@@ -39,13 +39,6 @@ namespace NeneEngine::ECS
 		[[nodiscard]] const RenderStats& GetStats() const { return m_stats; }
 
 	  private:
-		struct DebugBounds
-		{
-			glm::vec3 min{0.0f};
-			glm::vec3 max{0.0f};
-			glm::vec4 color{1.0f};
-		};
-
 		struct DrawCandidate
 		{
 			uint32_t transformIndex;
@@ -101,9 +94,7 @@ namespace NeneEngine::ECS
 		OcclusionBuffer m_occlusionBuffer;
 		eastl::vector<DrawRecord> m_drawRecords;
 		eastl::vector<RenderItem> m_items;
-		eastl::vector<const ColliderComponent*> m_colliders;
-		eastl::vector<uint32_t> m_colliderTransforms;
-		eastl::vector<DebugBounds> m_colliderBounds;
+		ColliderDebugRenderer m_colliderDebugRenderer;
 	};
 
 } // namespace NeneEngine::ECS
