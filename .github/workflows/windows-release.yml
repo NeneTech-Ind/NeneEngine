@@ -37,7 +37,8 @@ jobs:
 
       - name: Configure and build NeneEngine
         run: |
-          cmake --preset x64-relwithdebinfo "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows
+          $buildTesting = if ($env:GITHUB_REF_TYPE -eq 'tag') { 'ON' } else { 'OFF' }
+          cmake --preset x64-relwithdebinfo "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows "-DBUILD_TESTING=$buildTesting"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build out/build/x64-relwithdebinfo --config RelWithDebInfo --target NeneEngine
 
@@ -55,6 +56,12 @@ jobs:
               throw "Expected a non-empty build output at '$path'."
             }
           }
+
+      - name: Run RelWithDebInfo tests for the release tag
+        if: github.ref_type == 'tag'
+        run: |
+          cmake --build out/build/x64-relwithdebinfo --config RelWithDebInfo --target check-tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package and verify both Windows archives
         id: packages
