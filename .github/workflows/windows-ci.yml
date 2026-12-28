@@ -1,0 +1,101 @@
+name: Windows CI
+
+on:
+  push:
+    branches:
+      - '*/*'
+      - 'release/**'
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'assets/readme/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    if: github.event.deleted == false
+    name: Windows x64 ${{ matrix.config }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [debug, release]
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+
+      - name: Check out the pushed commit and submodules
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Prepare vcpkg binary cache
+        id: vcpkg
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/vcpkg-cache" | Out-Null
+          "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-windows-2022-x64-${{ steps.vcpkg.outputs.image }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-ports/**') }}
+          restore-keys: |
+            vcpkg-windows-2022-x64-${{ steps.vcpkg.outputs.image }}-
+            vcpkg-windows-2022-x64-
+
+      - name: Configure, build the editor and run CTest
+        env:
+          CONFIG: ${{ matrix.config }}
+          VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}/vcpkg-cache,readwrite
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vsPath) {
+            throw 'Visual Studio with the MSVC x64 toolchain was not found.'
+          }
+          & "$vsPath\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $env:VCPKG_ROOT -or
+              -not (Test-Path -LiteralPath "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -PathType Leaf)) {
+            throw 'The vcpkg toolchain was not found on the runner.'
+          }
+
+          $python = (Get-Command python.exe -CommandType Application -TotalCount 1).Source
+          $preset = "$env:CONFIG-tests"
+          $buildDir = "out/build/x64-$preset"
+          cmake --preset "x64-$preset" "-DPython3_EXECUTABLE=$python" -DVCPKG_TARGET_TRIPLET=x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build $buildDir --target NeneEngine
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build --preset $preset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.config }}-diagnostics-${{ github.run_attempt }}
+          path: |
+            out/build/x64-${{ matrix.config }}-tests/vcpkg-manifest-install.log
+            out/build/x64-${{ matrix.config }}-tests/CMakeFiles/CMakeConfigureLog.yaml
+            out/build/x64-${{ matrix.config }}-tests/Testing/Temporary/Last*.log
+            out/build/x64-${{ matrix.config }}-tests/tests/render-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
