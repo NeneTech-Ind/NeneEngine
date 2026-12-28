@@ -89,6 +89,7 @@ jobs:
             SymbolsPackagePath = $symbolsPackage
             ExpectedVersion = $version
             ExpectedSha = $expectedSha
+            DiagnosticsDirectory = "$buildDirectory/package-check"
           }
           ./tools/Test-ReleasePackage.ps1 @packageCheck
 
@@ -106,6 +107,12 @@ jobs:
             ${{ steps.packages.outputs.symbols-path }}
           if-no-files-found: error
           compression-level: 0
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: ./.github/actions/upload-windows-diagnostics
+        with:
+          preset: x64-relwithdebinfo
 
   publish:
     name: Prepare the Windows release draft

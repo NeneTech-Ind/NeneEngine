@@ -41,3 +41,21 @@ runs:
           if ($value) { "$name=$value" >> $env:GITHUB_ENV }
         }
         "PYTHON_EXECUTABLE=$python" >> $env:GITHUB_ENV
+
+    - name: Prepare vcpkg binary cache
+      id: vcpkg
+      shell: pwsh
+      run: |
+        $cache = Join-Path $env:RUNNER_TEMP 'vcpkg-cache'
+        New-Item -ItemType Directory -Force $cache | Out-Null
+        "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
+        "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
+    - name: Cache vcpkg packages
+      uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/vcpkg-cache
+        key: vcpkg-windows-2022-x64-${{ steps.vcpkg.outputs.image }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-ports/**') }}
+        restore-keys: |
+          vcpkg-windows-2022-x64-${{ steps.vcpkg.outputs.image }}-
+          vcpkg-windows-2022-x64-

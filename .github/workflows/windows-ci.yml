@@ -45,25 +45,9 @@ jobs:
       - name: Set up Windows build environment
         uses: ./.github/actions/setup-windows-build
 
-      - name: Prepare vcpkg binary cache
-        id: vcpkg
-        run: |
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/vcpkg-cache" | Out-Null
-          "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
-
-      - name: Cache vcpkg packages
-        uses: actions/cache@v5
-        with:
-          path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-windows-2022-x64-${{ steps.vcpkg.outputs.image }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-ports/**') }}
-          restore-keys: |
-            vcpkg-windows-2022-x64-${{ steps.vcpkg.outputs.image }}-
-            vcpkg-windows-2022-x64-
-
       - name: Configure, build the editor and run CTest
         env:
           CONFIG: ${{ matrix.config }}
-          VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}/vcpkg-cache,readwrite
         run: |
           $preset = "$env:CONFIG-tests"
           $buildDir = "out/build/x64-$preset"
@@ -78,13 +62,6 @@ jobs:
 
       - name: Upload diagnostics on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-windows-diagnostics
         with:
-          name: windows-${{ matrix.config }}-diagnostics-${{ github.run_attempt }}
-          path: |
-            out/build/x64-${{ matrix.config }}-tests/vcpkg-manifest-install.log
-            out/build/x64-${{ matrix.config }}-tests/CMakeFiles/CMakeConfigureLog.yaml
-            out/build/x64-${{ matrix.config }}-tests/Testing/Temporary/Last*.log
-            out/build/x64-${{ matrix.config }}-tests/tests/render-artifacts/
-          if-no-files-found: ignore
-          retention-days: 7
+          preset: x64-${{ matrix.config }}-tests
