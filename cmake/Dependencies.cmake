@@ -25,16 +25,3 @@ find_package(unofficial-lua CONFIG REQUIRED)
 find_package(sol2           CONFIG REQUIRED)
 
 target_compile_definitions(EnTT::EnTT INTERFACE ENTT_USE_ATOMIC)
-
-file(GLOB NENEENGINE_VCPKG_DEBUG_DLLS   "${NENEENGINE_VCPKG_ROOT_DIR}/debug/bin/*.dll")
-file(GLOB NENEENGINE_VCPKG_RELEASE_DLLS "${NENEENGINE_VCPKG_ROOT_DIR}/bin/*.dll")
-# Lua and Tracy are deployed from their imported targets for the active configuration.
-list(FILTER NENEENGINE_VCPKG_DEBUG_DLLS EXCLUDE REGEX "/(lua|TracyClient)[.]dll$")
-list(FILTER NENEENGINE_VCPKG_RELEASE_DLLS EXCLUDE REGEX "/(lua|TracyClient)[.]dll$")
-list(FILTER NENEENGINE_VCPKG_DEBUG_DLLS EXCLUDE REGEX "/draco[.]dll$")
-list(FILTER NENEENGINE_VCPKG_RELEASE_DLLS EXCLUDE REGEX "/draco[.]dll$")
-
-set(NENEENGINE_VCPKG_RUNTIME_DLLS "${NENEENGINE_VCPKG_RELEASE_DLLS}")
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(NENEENGINE_VCPKG_RUNTIME_DLLS "${NENEENGINE_VCPKG_DEBUG_DLLS}")
-endif()

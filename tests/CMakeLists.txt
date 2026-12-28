@@ -96,13 +96,7 @@ target_compile_definitions(NeneAnimationTests PRIVATE
 target_link_libraries(NeneAnimationTests PRIVATE
     EASTL glm::glm assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline spdlog::spdlog
 )
-if(NENEENGINE_VCPKG_RUNTIME_DLLS)
-    add_custom_command(TARGET NeneAnimationTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneAnimationTests>"
-        COMMAND_EXPAND_LISTS VERBATIM
-    )
-endif()
+neneengine_copy_runtime_dlls(NeneAnimationTests)
 add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
 
 add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
@@ -175,26 +169,8 @@ target_link_libraries(NeneRenderTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARI
 )
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneRenderTests PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
-    add_custom_command(TARGET NeneRenderTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}" "$<TARGET_FILE_DIR:NeneRenderTests>"
-        VERBATIM
-    )
 endif()
-if(NENEENGINE_VCPKG_RUNTIME_DLLS)
-    add_custom_command(TARGET NeneRenderTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneRenderTests>"
-        COMMAND_EXPAND_LISTS VERBATIM
-    )
-endif()
-add_custom_command(TARGET NeneRenderTests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:Diligent-GraphicsEngineD3D12-shared>" "$<TARGET_FILE_DIR:NeneRenderTests>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:unofficial::lua::lua>" "$<TARGET_FILE_DIR:NeneRenderTests>"
-    VERBATIM
-)
+neneengine_deploy_render_runtime(NeneRenderTests)
 
 add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     editor/MultiSelectionTests.cpp
@@ -249,13 +225,7 @@ target_compile_definitions(NeneRuntimeLibraryTests PRIVATE
 target_link_libraries(NeneRuntimeLibraryTests PRIVATE
     EASTL glm::glm assimp::assimp enkiTS::enkiTS spdlog::spdlog
 )
-if(NENEENGINE_VCPKG_RUNTIME_DLLS)
-    add_custom_command(TARGET NeneRuntimeLibraryTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneRuntimeLibraryTests>"
-        COMMAND_EXPAND_LISTS VERBATIM
-    )
-endif()
+neneengine_copy_runtime_dlls(NeneRuntimeLibraryTests)
 add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
     "${PROJECT_SOURCE_DIR}/assets/engine/editor/about_banner.jpg")
 
@@ -269,13 +239,7 @@ add_executable(NeneResourceManagerTests EXCLUDE_FROM_ALL
 )
 target_include_directories(NeneResourceManagerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneResourceManagerTests PRIVATE EASTL spdlog::spdlog)
-if(NENEENGINE_VCPKG_RUNTIME_DLLS)
-    add_custom_command(TARGET NeneResourceManagerTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${NENEENGINE_VCPKG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:NeneResourceManagerTests>"
-        COMMAND_EXPAND_LISTS VERBATIM
-    )
-endif()
+neneengine_copy_runtime_dlls(NeneResourceManagerTests)
 add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
 
 add_executable(NeneInputTests EXCLUDE_FROM_ALL

@@ -80,19 +80,6 @@ target_compile_definitions(NeneEngine PRIVATE
 
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
-    add_custom_command(TARGET NeneEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}"
-            "$<TARGET_FILE_DIR:NeneEngine>"
-        VERBATIM
-    )
-    install(FILES "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}" DESTINATION . COMPONENT Runtime)
-    install(FILES
-        "${CMAKE_BINARY_DIR}/WinPixEventRuntime/license.txt"
-        "${CMAKE_BINARY_DIR}/WinPixEventRuntime/ThirdPartyNotices.txt"
-        DESTINATION licenses/WinPixEventRuntime
-        COMPONENT Runtime
-    )
 endif()
 
 if(NENEENGINE_ENABLE_TRACY)
@@ -103,14 +90,6 @@ if(NENEENGINE_ENABLE_TRACY)
         NENEENGINE_ENABLE_TRACY
         NENEENGINE_TRACY_VERSION="${TRACY_VERSION_STRING}"
     )
-
-    # Deploy the active client DLL from its imported target for both configurations.
-    add_custom_command(TARGET NeneEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:Tracy::TracyClient>
-            $<TARGET_FILE_DIR:NeneEngine>
-    )
-    install(FILES $<TARGET_FILE:Tracy::TracyClient> DESTINATION . COMPONENT Runtime)
 endif()
 
 target_include_directories(NeneEngine PRIVATE ${Stb_INCLUDE_DIR})
@@ -135,88 +114,7 @@ target_link_libraries(NeneEngine
 		comdlg32
 )
 
-get_target_property(NENEENGINE_LUA_LIBRARY_TYPE unofficial::lua::lua TYPE)
-if(WIN32 AND NENEENGINE_LUA_LIBRARY_TYPE STREQUAL "SHARED_LIBRARY")
-    add_custom_command(TARGET NeneEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:unofficial::lua::lua>"
-            "$<TARGET_FILE_DIR:NeneEngine>"
-        VERBATIM
-    )
-    install(FILES "$<TARGET_FILE:unofficial::lua::lua>" DESTINATION . COMPONENT Runtime)
-endif()
-
-if(NENEENGINE_VCPKG_RUNTIME_DLLS)
-    add_custom_command(TARGET NeneEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${NENEENGINE_VCPKG_RUNTIME_DLLS}
-            $<TARGET_FILE_DIR:NeneEngine>
-        COMMAND_EXPAND_LISTS
-    )
-endif()
-
-install(TARGETS
-    NeneEngine
-    Diligent-GraphicsEngineD3D12-shared
-    RUNTIME DESTINATION .
-    COMPONENT Runtime
-)
-
-install(FILES "${build_info_json}" DESTINATION . COMPONENT Runtime)
-
-if(WIN32 AND MSVC)
-    install(FILES
-        "$<TARGET_PDB_FILE:NeneEngine>"
-        "$<TARGET_PDB_FILE:Diligent-GraphicsEngineD3D12-shared>"
-        "${build_info_json}"
-        DESTINATION .
-        CONFIGURATIONS RelWithDebInfo
-        COMPONENT Symbols
-    )
-endif()
-
-if(NENEENGINE_VCPKG_DEBUG_DLLS)
-    install(FILES ${NENEENGINE_VCPKG_DEBUG_DLLS}
-        CONFIGURATIONS Debug
-        DESTINATION .
-        COMPONENT Runtime
-    )
-endif()
-
-if(NENEENGINE_VCPKG_RELEASE_DLLS)
-    install(FILES ${NENEENGINE_VCPKG_RELEASE_DLLS}
-        CONFIGURATIONS Release RelWithDebInfo MinSizeRel
-        DESTINATION .
-        COMPONENT Runtime
-    )
-endif()
-
-configure_file("${CMAKE_SOURCE_DIR}/packaging/README.txt.in" "${CMAKE_CURRENT_BINARY_DIR}/README.txt" @ONLY NEWLINE_STYLE CRLF)
-install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/README.txt"
-    "${CMAKE_SOURCE_DIR}/LICENSE.txt"
-    "${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
-    DESTINATION .
-    COMPONENT Runtime
-)
-
-set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
-include(InstallRequiredSystemLibraries)
-list(FILTER CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS INCLUDE REGEX "/(msvcp140(_2)?|vcruntime140|vcruntime140_1)[.]dll$")
-install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION . COMPONENT Runtime)
-
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../assets"
-    DESTINATION .
-    COMPONENT Runtime
-    PATTERN "readme" EXCLUDE
-    PATTERN "icons" EXCLUDE
-    PATTERN "config/editor_theme.json" EXCLUDE
-)
-
-if(COMMAND copy_required_dlls)
-    copy_required_dlls(NeneEngine)
-else()
-    message(WARNING "copy_required_dlls was not found; Diligent may not be configured correctly")
-endif()
-
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
+
+neneengine_deploy_app_runtime()
+include("${PROJECT_SOURCE_DIR}/cmake/Install.cmake")
