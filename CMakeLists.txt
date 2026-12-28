@@ -70,6 +70,7 @@ endif()
 
 include(cmake/Diligent.cmake)
 include(cmake/OzzAnimation.cmake)
+include(cmake/Dependencies.cmake)
 
 set(NENEENGINE_VENDOR "NeneTech Ind")
 option(BUILD_TESTING "Build NeneEngine test targets" ON)
@@ -81,6 +82,9 @@ else()
 endif()
 
 add_subdirectory("src")
+if(BUILD_TESTING)
+    add_subdirectory("tests")
+endif()
 
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT NeneEngine)
 
