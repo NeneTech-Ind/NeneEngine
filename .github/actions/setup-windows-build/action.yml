@@ -1,0 +1,43 @@
+name: Set up Windows build environment
+description: Prepare x64 MSVC, the Windows SDK, vcpkg and Python for CMake.
+
+runs:
+  using: composite
+  steps:
+    - name: Initialize Windows x64 toolchain
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($LASTEXITCODE -ne 0 -or -not $vsPath) {
+          throw 'Visual Studio with the MSVC x64 toolchain was not found.'
+        }
+
+        $originalPath = $env:PATH -split ';'
+        & "$vsPath\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+        if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64' -or -not $env:INCLUDE -or -not $env:LIB) {
+          throw 'Failed to initialize the MSVC x64 developer environment.'
+        }
+
+        $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+        if (-not $env:VCPKG_ROOT -or
+            -not (Test-Path -LiteralPath "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -PathType Leaf)) {
+          throw 'The vcpkg toolchain was not found on the runner.'
+        }
+        $python = (Get-Command python.exe -CommandType Application -TotalCount 1).Source
+
+        $paths = @($env:PATH -split ';' | Where-Object { $_ -and $_ -notin $originalPath })
+        [array]::Reverse($paths)
+        $paths >> $env:GITHUB_PATH
+
+        $variables = @(
+          'INCLUDE', 'LIB', 'LIBPATH', 'VSINSTALLDIR', 'VCINSTALLDIR', 'VCToolsInstallDir',
+          'VCToolsVersion', 'VCToolsRedistDir', 'VSCMD_ARG_HOST_ARCH', 'VSCMD_ARG_TGT_ARCH',
+          'WindowsSdkDir', 'WindowsSDKVersion', 'WindowsSDKLibVersion', 'WindowsSdkVerBinPath',
+          'UniversalCRTSdkDir', 'UCRTVersion', 'VCPKG_ROOT'
+        )
+        foreach ($name in $variables) {
+          $value = [Environment]::GetEnvironmentVariable($name)
+          if ($value) { "$name=$value" >> $env:GITHUB_ENV }
+        }
+        "PYTHON_EXECUTABLE=$python" >> $env:GITHUB_ENV

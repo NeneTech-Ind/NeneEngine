@@ -42,6 +42,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Set up Windows build environment
+        uses: ./.github/actions/setup-windows-build
+
       - name: Prepare vcpkg binary cache
         id: vcpkg
         run: |
@@ -62,23 +65,9 @@ jobs:
           CONFIG: ${{ matrix.config }}
           VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}/vcpkg-cache,readwrite
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if ($LASTEXITCODE -ne 0 -or -not $vsPath) {
-            throw 'Visual Studio with the MSVC x64 toolchain was not found.'
-          }
-          & "$vsPath\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-
-          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
-          if (-not $env:VCPKG_ROOT -or
-              -not (Test-Path -LiteralPath "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -PathType Leaf)) {
-            throw 'The vcpkg toolchain was not found on the runner.'
-          }
-
-          $python = (Get-Command python.exe -CommandType Application -TotalCount 1).Source
           $preset = "$env:CONFIG-tests"
           $buildDir = "out/build/x64-$preset"
-          cmake --preset "x64-$preset" "-DPython3_EXECUTABLE=$python" -DVCPKG_TARGET_TRIPLET=x64-windows
+          cmake --preset "x64-$preset" "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           cmake --build $buildDir --target NeneEngine
