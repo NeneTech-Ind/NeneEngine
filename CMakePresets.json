@@ -72,5 +72,42 @@
                 "BUILD_TESTING": "ON"
             }
         }
+    ],
+    "buildPresets": [
+        {
+            "name": "debug",
+            "configurePreset": "x64-debug",
+            "targets": ["NeneEngine"]
+        },
+        {
+            "name": "release",
+            "configurePreset": "x64-release",
+            "targets": ["NeneEngine"]
+        },
+        {
+            "name": "relwithdebinfo",
+            "configurePreset": "x64-relwithdebinfo",
+            "targets": ["NeneEngine"]
+        },
+        {
+            "name": "debug-tests",
+            "configurePreset": "x64-debug-tests",
+            "targets": ["check-tests"]
+        },
+        {
+            "name": "release-tests",
+            "configurePreset": "x64-release-tests",
+            "targets": ["check-tests"]
+        },
+        {
+            "name": "debug-render",
+            "configurePreset": "x64-debug-tests",
+            "targets": ["check-render"]
+        },
+        {
+            "name": "release-render",
+            "configurePreset": "x64-release-tests",
+            "targets": ["check-render"]
+        }
     ]
 }

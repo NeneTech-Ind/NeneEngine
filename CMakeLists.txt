@@ -73,7 +73,13 @@ include(cmake/OzzAnimation.cmake)
 
 set(NENEENGINE_VENDOR "NeneTech Ind")
 option(BUILD_TESTING "Build NeneEngine test targets" ON)
-enable_testing()
+if(BUILD_TESTING)
+    enable_testing()
+else()
+    # CTest can still discover tests from a previous configuration in this directory.
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/CTestTestfile.cmake")
+endif()
+
 add_subdirectory("src")
 
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT NeneEngine)
