@@ -182,9 +182,10 @@ INCLUDED COMPONENTS
    Purpose:
    Editor viewport transform gizmo
    License:
-   MIT
-   Packaged license file:
+   MIT - Cedric Guillemet and contributors
+   Packaged license files:
    licenses/imguizmo/LICENSE
+   licenses/imguizmo/ImGuizmo-source-LICENSE.txt
 
 
 19. Lua
@@ -349,6 +350,24 @@ INCLUDED COMPONENTS
    Packaged license directory:
    licenses/DiligentEngine/DiligentTools/ThirdParty/
 
+38. ProggyClean.ttf
+   Purpose:
+   Default font embedded in Dear ImGui
+   License:
+   MIT - Tristan Grimmer
+   Source:
+   https://github.com/bluescan/proggyfonts
+   Packaged license file:
+   licenses/imgui/ProggyClean-LICENSE.txt
+
+39. Dear ImGui Japanese character ranges
+   Purpose:
+   Joyo and Jinmeiyo Kanji data in ImFontAtlas::GetGlyphRangesJapanese()
+   License:
+   CC BY 4.0 - Agency for Cultural Affairs and Ministry of Justice, Japan
+   Packaged attribution file:
+   licenses/imgui/Japanese-glyph-ranges.txt
+
 
 WINDOWS RUNTIME
 ===============
@@ -382,6 +401,10 @@ NOTES
 
 - Tracy and WinPixEventRuntime are optional. Their notices apply when the
   corresponding libraries are included.
+
+- Source checkouts keep supplemental Dear ImGui and ImGuizmo notices in
+  packaging/licenses/. The ImGuizmo source notice preserves the credits
+  from ImGuizmo.cpp and ImGuizmo.h alongside the repository license.
 
 - Source checkouts keep library licenses in external/DiligentEngine,
   external/imgui, external/imguizmo and external/ozz-animation. For vcpkg

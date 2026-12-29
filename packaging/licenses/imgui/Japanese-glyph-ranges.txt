@@ -1,0 +1,21 @@
+Japanese character ranges in Dear ImGui
+======================================
+
+ImFontAtlas::GetGlyphRangesJapanese() in imgui_draw.cpp includes data
+from the following sources:
+
+Joyo Kanji - Agency for Cultural Affairs, Japan
+https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kijun/naikaku/kanji/
+
+Jinmeiyo Kanji - Ministry of Justice, Japan
+http://www.moj.go.jp/MINJI/minji86.html
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Dear ImGui combines the lists and encodes 2,999 code points as cumulative
+offsets starting at U+4E00. The table omits U+20B9F. NeneEngine distributes
+the table as supplied by Dear ImGui.
+
+Generation script referenced by Dear ImGui:
+https://github.com/vaiorabbit/everyday_use_kanji
