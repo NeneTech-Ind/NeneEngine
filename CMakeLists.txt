@@ -68,6 +68,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     endif()
 endif()
 
+include(cmake/MsvcIncludes.cmake)
 include(cmake/Diligent.cmake)
 include(cmake/OzzAnimation.cmake)
 include(cmake/Dependencies.cmake)
@@ -80,6 +81,10 @@ if(BUILD_TESTING)
 else()
     # CTest can still discover tests from a previous configuration in this directory.
     file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/CTestTestfile.cmake")
+endif()
+
+if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 endif()
 
 add_subdirectory("src")
