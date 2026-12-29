@@ -1,22 +1,33 @@
-target_sources(NeneEngine PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/AnimatedModelLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AnimatedModelLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AnimationClipLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/AnimationStateMachineLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AnimationStateMachineLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/MeshImport.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SkeletalImport.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/MeshLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/ResourceLoaderRegistration.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/ShaderLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/SkeletonLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/SkinnedModelLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Loaders/TextureLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/MeshLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ResourceLoaderRegistration.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ShaderLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SkeletonLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SkinnedModelLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/StbImage.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/TextureLoader.cpp"
+add_library(NeneLoaders STATIC
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/AnimatedModelLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/AnimationStateMachineLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/MeshLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/ResourceLoaderRegistration.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/ShaderLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/SkeletonLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/SkinnedModelLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/TextureLoader.h"
+    AnimatedModelLoader.cpp
+    AnimationClipLoader.cpp
+    AnimationStateMachineLoader.cpp
+    MeshImport.h
+    MeshLoader.cpp
+    ResourceLoaderRegistration.cpp
+    ShaderLoader.cpp
+    SkeletalImport.h
+    SkeletonLoader.cpp
+    SkinnedModelLoader.cpp
+    StbImage.cpp
+    TextureLoader.cpp
+)
+add_library(Nene::Loaders ALIAS NeneLoaders)
+
+target_compile_features(NeneLoaders PUBLIC cxx_std_20)
+target_include_directories(NeneLoaders
+    PUBLIC "${PROJECT_SOURCE_DIR}/include"
+    PRIVATE ${Stb_INCLUDE_DIR}
+)
+target_link_libraries(NeneLoaders
+    PUBLIC Nene::Core Nene::Geometry Nene::Animation
+    PRIVATE assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline
 )

@@ -82,20 +82,19 @@ if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
 endif()
 
-target_include_directories(NeneEngine PRIVATE ${Stb_INCLUDE_DIR})
-
 target_link_libraries(NeneEngine
     PRIVATE
         Nene::Core
         Nene::Input
-        assimp::assimp
+        Nene::Geometry
+        Nene::Animation
+        Nene::Loaders
         spdlog::spdlog
         nlohmann_json::nlohmann_json
         EASTL
         EnTT::EnTT
         glm::glm
         Jolt::Jolt
-        ozz_animation_offline
         unofficial::lua::lua
         sol2::sol2
         Diligent-Win32Platform

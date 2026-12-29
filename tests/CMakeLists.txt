@@ -4,8 +4,6 @@ set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/PhysicsSystem.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/World.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/IRenderAdapter.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/MeshLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/GeometryBounds.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/SceneAssetResolver.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scene/EntitySerializer.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scene/Prefab/PrefabLibrary.cpp"
@@ -15,7 +13,7 @@ set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/WorldBindings.cpp"
 )
 set(NENEENGINE_HEADLESS_TEST_LIBRARIES
-    Nene::Core EnTT::EnTT glm::glm assimp::assimp
+    Nene::Core Nene::Geometry Nene::Loaders EnTT::EnTT glm::glm
     nlohmann_json::nlohmann_json unofficial::lua::lua sol2::sol2
 )
 
@@ -61,24 +59,12 @@ set_target_properties(NeneScriptingTests PROPERTIES
 
 add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
     animation/SkeletonImportTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimatedModelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimationClipLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/MeshLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/ResourceLoaderRegistration.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/ShaderLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/SkeletonLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/SkinnedModelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/TextureLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/GeometryBounds.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/MeshSkinning.cpp"
 )
 target_compile_definitions(NeneAnimationTests PRIVATE
     NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     NENE_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets"
 )
-target_link_libraries(NeneAnimationTests PRIVATE
-    Nene::Core glm::glm assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline
-)
+target_link_libraries(NeneAnimationTests PRIVATE Nene::Loaders)
 neneengine_copy_runtime_dlls(NeneAnimationTests)
 add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
 
@@ -93,28 +79,14 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Components/AnimationPlaybackComponent.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/AnimationPlaybackSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimationStateMachineLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/AnimationStateMachine.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimatedModelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimationClipLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/SkeletonLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/SkinnedModelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/AnimationClip.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/ClipPlayer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/MeshSkinning.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/PoseBlend.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/SkeletonPose.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_compile_definitions(NeneClipPlaybackTests PRIVATE NENE_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
-target_link_libraries(NeneClipPlaybackTests PRIVATE Nene::Input ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
+target_link_libraries(NeneClipPlaybackTests PRIVATE Nene::Input Nene::Animation ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
 add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
 
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimatedModelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimationClipLoader.cpp"
     render/OffscreenRenderTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/StbImage.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/OcclusionBuffer.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/RenderSystem.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/ColliderDebugRenderer.cpp"
@@ -130,12 +102,6 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12ResourceStore.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12ResourceUploader.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12SharedDevice.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/ResourceLoaderRegistration.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/ShaderLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/SkeletonLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/SkinnedModelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/TextureLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/MeshSkinning.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
@@ -189,16 +155,12 @@ set_tests_properties(editor.multi-selection ecs.visibility scripting.lua-sandbox
 
 add_executable(NeneRuntimeLibraryTests EXCLUDE_FROM_ALL
     core/RuntimeLibraryTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/MeshLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/StbImage.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/GeometryBounds.cpp"
 )
 target_compile_definitions(NeneRuntimeLibraryTests PRIVATE
     NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 )
-target_link_libraries(NeneRuntimeLibraryTests PRIVATE
-    Nene::Core glm::glm assimp::assimp
-)
+target_include_directories(NeneRuntimeLibraryTests PRIVATE ${Stb_INCLUDE_DIR})
+target_link_libraries(NeneRuntimeLibraryTests PRIVATE Nene::Core Nene::Loaders)
 neneengine_copy_runtime_dlls(NeneRuntimeLibraryTests)
 add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
     "${PROJECT_SOURCE_DIR}/assets/engine/editor/about_banner.jpg")
