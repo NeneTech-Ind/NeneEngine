@@ -7,15 +7,25 @@ https://github.com/NeneTech-Ind/NeneEngine
 
 "Engine" means the NeneEngine source code, binaries, tools, documentation
 and assets supplied under this license, including any portion of them
-incorporated into a modified version or another project. Third-party
-components remain subject to their own terms. See THIRD_PARTY_NOTICES.txt
-and the license files supplied with those components.
+incorporated into a modified version or another project. This includes
+the project's original mascot artwork, banners, application icon and
+NeneFont logo glyph described in assets/engine/BRANDING.txt.
+
+The Engine excludes third-party materials, even when bundled with it,
+linked into its binaries or shown in its documentation. These materials
+include third-party libraries and their dependencies, fonts, icons,
+models, textures and other artwork. Each remains subject to its own
+license and any other applicable rights.
 
 Subject to the conditions below, the copyright holders grant you a worldwide,
 non-exclusive, royalty-free license to use, study, copy, modify and distribute
 the Engine in source or binary form for non-commercial purposes. You may
 create, run, publish and distribute non-commercial games, applications and
 other works made with the Engine ("Projects").
+
+Using third-party materials alone does not make a work a Project.
+This license imposes no non-commercial, attribution or other conditions
+on rights you hold independently in those materials.
 
 You retain your rights in your original work. You may choose your own terms
 for that work and need not disclose your source code. Any Engine code or
@@ -40,6 +50,11 @@ Voluntary donations with no benefits in return and prizes awarded for
 game jam entries do not by themselves make an otherwise non-commercial
 use commercial.
 
+Permission to use the Engine, including separate commercial permission,
+does not grant rights to third-party materials. Check the terms for each
+material you use and obtain any additional permissions required. For
+example, a license to a demo model may not cover the character it depicts.
+
 3. Attribution and distribution
 
 Keep this license, the original copyright notices and the project URL
@@ -48,11 +63,21 @@ For private Projects, keep the credit below in the project files. You
 do not have to publish a private Project.
 
 Whenever you distribute any part of the Engine, including a runtime bundled
-with a Project, give each recipient a copy of this license and preserve
-the applicable third-party notices. Identify any changes you made to the
-Engine in the source files or accompanying documentation. In a distributed
-fork, also identify NeneEngine as the original project and link to the
-repository above in the README or equivalent documentation.
+with a Project, give each recipient a copy of this license. Identify
+any changes you made to the Engine in the source files or accompanying
+documentation. In a distributed fork, also identify NeneEngine as the
+original project and link to the repository above in the README or
+equivalent documentation.
+
+When distributing third-party materials with the Engine or a Project,
+follow the terms for each material. Supply any required license texts,
+copyright notices, credits, disclaimers and descriptions of changes.
+The NeneEngine credit below does not replace those obligations.
+
+See THIRD_PARTY_NOTICES.txt for sources and license locations. In the
+runtime package, library notices are under licenses/. Font and icon
+notices are in assets/engine/fonts/ and model notices are alongside
+the models in assets/models/.
 
 Whenever you share, publish, publicly demonstrate or provide access to
 a Project, include the following legible credit, even if you distribute
