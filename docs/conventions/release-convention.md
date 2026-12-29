@@ -44,7 +44,7 @@ After the local checks pass, push `main` and the named tag from the original che
 git push origin main vX.Y.Z
 ```
 
-Open the **Windows build and release** run for the tag under **Actions**. The workflow checks out the tagged commit and its submodules, then builds `x64-relwithdebinfo` and checks both ZIPs. Pushes to `release/**` run those same checks.
+Open the **Windows build and release** run for the tag under **Actions**. Before configuring the build, the workflow checks that the annotated tag points directly to the pushed commit and matches the project version in `CMakeLists.txt`. It then builds `x64-relwithdebinfo`, runs CTest and checks both ZIPs. Pushes to `release/**` build and check both ZIPs without the tag validation or RelWithDebInfo CTest run.
 
 The tag run creates a draft titled `NeneEngine vX.Y.Z`, uploads both ZIPs to **Assets**, and checks their SHA-256 digests. The description includes the `buildId`, full commit SHA, and a link to the run.
 
