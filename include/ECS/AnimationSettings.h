@@ -14,6 +14,7 @@ namespace NeneEngine::ECS
 		float farDistance = 25.0f;
 		std::uint32_t mediumUpdateInterval = 2;
 		std::uint32_t farUpdateInterval = 4;
+		bool useJobSystem = false;
 	};
 
 	enum class AnimationLOD
