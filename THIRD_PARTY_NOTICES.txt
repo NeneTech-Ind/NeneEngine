@@ -124,7 +124,11 @@ INCLUDED COMPONENTS
    Purpose:
    Editor user interface text (Latin, Cyrillic)
    License:
-   SIL Open Font License 1.1
+   SIL OFL 1.1 - The Nunito Project Authors
+   Designer:
+   Vernon Adams
+   Source:
+   https://github.com/google/fonts/tree/main/ofl/nunito
    Local license file:
    assets/engine/fonts/nunito_license.txt
 
@@ -133,7 +137,11 @@ INCLUDED COMPONENTS
    Purpose:
    Editor monospaced numbers and paths
    License:
-   SIL Open Font License 1.1
+   SIL OFL 1.1 - The JetBrains Mono Project Authors
+   Designers:
+   Philipp Nurullin and Konstantin Bulenkov
+   Source:
+   https://github.com/JetBrains/JetBrainsMono
    Local license file:
    assets/engine/fonts/jetbrains_mono_license.txt
 
@@ -142,16 +150,21 @@ INCLUDED COMPONENTS
    Purpose:
    Editor Japanese text (subset: kana and JIS level 1 kanji)
    License:
-   SIL Open Font License 1.1
+   SIL OFL 1.1 - The Rounded M+ Project Authors
+   Source:
+   https://github.com/google/fonts/tree/main/ofl/roundedmplus1c
    Local license file:
    assets/engine/fonts/m_plus_rounded_1c_license.txt
 
 
 16. Lucide icons
    Purpose:
-   Editor icon font (subset of lucide-static 0.460.0 font)
+   Editor icon font (subset of lucide-static 0.460.0)
    License:
-   ISC (portions from Feather under MIT)
+   ISC - Lucide Contributors; MIT - Cole Bemis (Feather)
+   Sources:
+   https://github.com/lucide-icons/lucide/tree/0.460.0
+   https://github.com/feathericons/feather
    Local license file:
    assets/engine/fonts/lucide_icons_license.txt
 
@@ -347,6 +360,16 @@ NOTES
   external/imgui, external/imguizmo and external/ozz-animation. For vcpkg
   packages, see vcpkg_installed/<triplet>/share/<port>/copyright in the
   build directory.
+
+- Nunito, JetBrains Mono and M PLUS Rounded 1c remain under the SIL Open
+  Font License 1.1, including subsets. Keep the corresponding copyright
+  notice and license with each font. The fonts may be bundled with
+  software but may not be sold on their own.
+  https://openfontlicense.org/open-font-license-official-text/
+
+- Keep both the Lucide ISC and Feather MIT notices with the editor icon
+  font. The engine's non-commercial terms do not replace the licenses
+  of these third-party fonts or icons.
 
 - Both demo models are unofficial fan works. The engine license does not
   grant rights to the characters. See the notices alongside each model
