@@ -1,31 +1,40 @@
-target_sources(NeneEngine PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Adapter.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12DrawExecutor.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12DrawPreparation.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12FrameGeometry.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12RenderTargets.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12Resources.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12ResourceStore.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentDX12SharedDevice.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/DiligentImGuiBackend.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/IImGuiBackend.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/IRenderAdapter.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/Graphics/Backend/ScopedRenderDebugGroup.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12Adapter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12DrawExecutor.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12DrawPreparation.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12FrameGeometry.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12FrameSkinPalettes.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12PipelineFactory.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12PipelineFactory.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12BuiltinShaders.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12RenderTargets.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceStore.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceUploader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12ResourceUploader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12SharedDevice.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentDX12TextureViews.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DiligentImGuiBackend.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/IRenderAdapter.cpp"
+add_library(NeneGraphics STATIC
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12Adapter.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12DrawExecutor.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12DrawPreparation.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12FrameGeometry.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12FrameSkinPalettes.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12RenderTargets.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12Resources.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12ResourceStore.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12SharedDevice.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentImGuiBackend.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/IImGuiBackend.h"
+    DiligentDX12Adapter.cpp
+    DiligentDX12DrawExecutor.cpp
+    DiligentDX12DrawPreparation.cpp
+    DiligentDX12FrameGeometry.cpp
+    DiligentDX12FrameSkinPalettes.cpp
+    DiligentDX12PipelineFactory.cpp
+    DiligentDX12PipelineFactory.h
+    DiligentDX12BuiltinShaders.h
+    DiligentDX12RenderTargets.cpp
+    DiligentDX12ResourceStore.cpp
+    DiligentDX12ResourceUploader.cpp
+    DiligentDX12ResourceUploader.h
+    DiligentDX12SharedDevice.cpp
+    DiligentDX12TextureViews.h
+    DiligentImGuiBackend.cpp
 )
+add_library(Nene::Graphics ALIAS NeneGraphics)
+
+target_compile_features(NeneGraphics PUBLIC cxx_std_20)
+target_include_directories(NeneGraphics PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(NeneGraphics
+    PUBLIC Nene::GraphicsRuntime Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared
+    PRIVATE Diligent-TextureLoader Diligent-Imgui
+)
+
+if(NENEENGINE_ENABLE_RENDER_MARKERS)
+    target_compile_definitions(NeneGraphics PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
+endif()

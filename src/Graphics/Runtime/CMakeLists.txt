@@ -30,8 +30,16 @@ target_compile_features(NeneAnimation PUBLIC cxx_std_20)
 target_include_directories(NeneAnimation PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneAnimation PUBLIC Nene::Core ozz_animation)
 
-target_sources(NeneEngine PRIVATE
+add_library(NeneGraphicsRuntime STATIC
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/IRenderAdapter.h"
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/ScopedRenderDebugGroup.h"
+    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/IRenderAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/include/Graphics/Runtime/MeshRenderBinding.h"
     "${PROJECT_SOURCE_DIR}/include/Graphics/Runtime/SceneAssetResolver.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SceneAssetResolver.cpp"
+    SceneAssetResolver.cpp
 )
+add_library(Nene::GraphicsRuntime ALIAS NeneGraphicsRuntime)
+
+target_compile_features(NeneGraphicsRuntime PUBLIC cxx_std_20)
+target_include_directories(NeneGraphicsRuntime PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(NeneGraphicsRuntime PUBLIC Nene::Core Nene::Geometry Nene::Loaders)

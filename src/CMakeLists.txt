@@ -49,15 +49,15 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../include/Win32ResourceIds.h"
 )
 
-add_subdirectory(App)
 add_subdirectory(Core)
-add_subdirectory(ECS)
-add_subdirectory(Editor)
-add_subdirectory(Graphics)
 add_subdirectory(Input)
-add_subdirectory(Platform)
+add_subdirectory(Graphics)
+add_subdirectory(ECS)
 add_subdirectory(Scene)
 add_subdirectory(Scripting)
+add_subdirectory(App)
+add_subdirectory(Editor)
+add_subdirectory(Platform)
 add_subdirectory(GameStates)
 
 target_include_directories(NeneEngine
@@ -78,10 +78,6 @@ target_compile_definitions(NeneEngine PRIVATE
     NENEENGINE_BUILD_CONFIGURATION="${build_configuration}"
 )
 
-if(NENEENGINE_ENABLE_RENDER_MARKERS)
-    target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
-endif()
-
 target_link_libraries(NeneEngine
     PRIVATE
         Nene::Core
@@ -89,17 +85,16 @@ target_link_libraries(NeneEngine
         Nene::Geometry
         Nene::Animation
         Nene::Loaders
+        Nene::Graphics
+        Nene::ECS
+        Nene::Scene
+        Nene::Scripting
         spdlog::spdlog
         nlohmann_json::nlohmann_json
         EASTL
         EnTT::EnTT
         glm::glm
         Jolt::Jolt
-        unofficial::lua::lua
-        sol2::sol2
-        Diligent-Win32Platform
-        Diligent-GraphicsEngineD3D12-shared
-        Diligent-TextureLoader
         Diligent-Imgui
 		comdlg32
 )

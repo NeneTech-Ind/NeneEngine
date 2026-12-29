@@ -1,35 +1,14 @@
-set(NENEENGINE_HEADLESS_TEST_SOURCES
-    "${PROJECT_SOURCE_DIR}/src/ECS/VisibilityRegistry.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/MovementSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/PhysicsSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/World.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/IRenderAdapter.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/SceneAssetResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/EntitySerializer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/Prefab/PrefabLibrary.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/EntityBindings.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/ScriptEntity.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/VectorBindings.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/WorldBindings.cpp"
-)
-set(NENEENGINE_HEADLESS_TEST_LIBRARIES
-    Nene::Core Nene::Geometry Nene::Loaders EnTT::EnTT glm::glm
-    nlohmann_json::nlohmann_json unofficial::lua::lua sol2::sol2
-)
-
 add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
     ecs/AsyncMeshGeometryTests.cpp
     ecs/VisibilityRegistryTests.cpp
     "${PROJECT_SOURCE_DIR}/src/Editor/EditorHistory.cpp"
     "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneSnapshot.cpp"
-    ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_compile_definitions(NeneVisibilityTests PRIVATE NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-target_link_libraries(NeneVisibilityTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES})
+target_link_libraries(NeneVisibilityTests PRIVATE Nene::ECS Nene::Scene Nene::Scripting)
 
 add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     scripting/LuaSandboxTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/ScriptSystem.cpp"
     "${PROJECT_SOURCE_DIR}/src/Editor/EditorHistory.cpp"
     "${PROJECT_SOURCE_DIR}/src/Editor/EditorPlayActions.cpp"
     "${PROJECT_SOURCE_DIR}/src/Editor/EditorScriptActions.cpp"
@@ -41,18 +20,8 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/GameStates/GameStateMachine.cpp"
     "${PROJECT_SOURCE_DIR}/src/GameStates/PauseState.cpp"
     "${PROJECT_SOURCE_DIR}/src/GameStates/PlayState.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/RuntimeLevelLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/BehaviourBindings.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/InputBindings.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/LogBindings.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/LuaBehaviour.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/LuaInstructionLimit.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/ScriptEngine.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scripting/ScriptReloadJob.cpp"
-    ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
-target_link_libraries(NeneScriptingTests PRIVATE Nene::Input ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
+target_link_libraries(NeneScriptingTests PRIVATE Nene::Input Nene::Scene Nene::Scripting Diligent-Imgui)
 set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
@@ -70,52 +39,20 @@ add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
 
 add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     animation/ClipPlaybackTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/ECS/OcclusionBuffer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/PlayerControllerSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/RenderSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/ColliderDebugRenderer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/RenderGeometryResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/RenderMaterialResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Components/AnimationPlaybackComponent.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/AnimationPlaybackSystem.cpp"
-    ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_compile_definitions(NeneClipPlaybackTests PRIVATE NENE_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
-target_link_libraries(NeneClipPlaybackTests PRIVATE Nene::Input Nene::Animation ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
+target_link_libraries(NeneClipPlaybackTests PRIVATE Nene::Input Nene::Animation Nene::Scene ozz_animation_offline)
 add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
 
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     render/OffscreenRenderTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/ECS/OcclusionBuffer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/RenderSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/ColliderDebugRenderer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/RenderGeometryResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/RenderMaterialResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12Adapter.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12DrawExecutor.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12DrawPreparation.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12FrameGeometry.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12FrameSkinPalettes.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12PipelineFactory.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12RenderTargets.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12ResourceStore.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12ResourceUploader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Graphics/Backend/DiligentDX12SharedDevice.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
-    ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneRenderTests PRIVATE ${Stb_INCLUDE_DIR})
 target_compile_definitions(NeneRenderTests PRIVATE
     NENE_RENDER_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/render_offscreen"
     NENE_RENDER_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/render-artifacts"
 )
-target_link_libraries(NeneRenderTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES}
-    Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared Diligent-TextureLoader ozz_animation_offline
-)
-if(NENEENGINE_ENABLE_RENDER_MARKERS)
-    target_compile_definitions(NeneRenderTests PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
-endif()
+target_link_libraries(NeneRenderTests PRIVATE Nene::Graphics Nene::Scene ozz_animation_offline)
 neneengine_deploy_render_runtime(NeneRenderTests)
 
 add_executable(NeneEditorTests EXCLUDE_FROM_ALL
@@ -138,11 +75,9 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Editor/HierarchyTreeQueries.cpp"
     "${PROJECT_SOURCE_DIR}/src/Editor/InspectorMaterialEdits.cpp"
     "${PROJECT_SOURCE_DIR}/src/Editor/ViewportTransformEdit.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
-    ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
 target_include_directories(NeneEditorTests PRIVATE "${PROJECT_SOURCE_DIR}/src/Editor")
-target_link_libraries(NeneEditorTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
+target_link_libraries(NeneEditorTests PRIVATE Nene::Scene Diligent-Imgui)
 add_test(NAME editor.multi-selection COMMAND NeneEditorTests)
 
 add_test(NAME ecs.visibility COMMAND NeneVisibilityTests)
