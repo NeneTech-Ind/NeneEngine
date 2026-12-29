@@ -28,14 +28,10 @@ namespace NeneEngine
 			     it != std::filesystem::recursive_directory_iterator{}; ++it)
 			{
 				const auto& entry = *it;
-				if (it.depth() == 0 && entry.is_directory())
+				if (it.depth() == 0 && entry.is_directory() && entry.path().filename() == "engine")
 				{
-					const auto name = entry.path().filename();
-					if (name == "engine" || name == "readme" || name == "icons")
-					{
-						it.disable_recursion_pending();
-						continue;
-					}
+					it.disable_recursion_pending();
+					continue;
 				}
 				if (!entry.is_regular_file()) continue;
 				std::string extension = GenericPathToUtf8(entry.path().extension());

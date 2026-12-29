@@ -1,0 +1,73 @@
+assets/animations/character.state-machine.json
+assets/benchmarks/render_workload/cube.obj
+assets/benchmarks/render_workload/pattern_0.png
+assets/benchmarks/render_workload/pattern_0.texture.json
+assets/benchmarks/render_workload/pattern_1.png
+assets/benchmarks/render_workload/pattern_1.texture.json
+assets/benchmarks/render_workload/pattern_2.png
+assets/benchmarks/render_workload/pattern_2.texture.json
+assets/benchmarks/render_workload/pattern_3.png
+assets/benchmarks/render_workload/pattern_3.texture.json
+assets/benchmarks/render_workload/pyramid.obj
+assets/benchmarks/render_workload/quad.obj
+assets/config/engine.json
+assets/engine/editor/about_banner.jpg
+assets/engine/editor/mascot/mascot_happy_256.png
+assets/engine/editor/mascot/mascot_scared_256.png
+assets/engine/editor/mascot/mascot_search_256.png
+assets/engine/editor/mascot/mascot_sleep_256.png
+assets/engine/fonts/jetbrains_mono_license.txt
+assets/engine/fonts/jetbrains_mono_regular.ttf
+assets/engine/fonts/lucide_icons.ttf
+assets/engine/fonts/lucide_icons_license.txt
+assets/engine/fonts/m_plus_rounded_1c_license.txt
+assets/engine/fonts/m_plus_rounded_1c_regular.ttf
+assets/engine/fonts/nene_font.ttf
+assets/engine/fonts/nunito_license.txt
+assets/engine/fonts/nunito_regular.ttf
+assets/engine/shaders/textured_mesh.psh
+assets/engine/shaders/textured_mesh.shader
+assets/engine/shaders/textured_mesh.vsh
+assets/models/chibi_princess/LICENSE.txt
+assets/models/chibi_princess/chibi_princess.glb
+assets/models/chibi_princess/material_palette.png
+assets/models/momosuzu_nene_posed/LICENSE.txt
+assets/models/momosuzu_nene_posed/model.instance.json
+assets/models/momosuzu_nene_posed/momosuzu_nene.bin
+assets/models/momosuzu_nene_posed/momosuzu_nene.gltf
+assets/models/momosuzu_nene_posed/momosuzu_nene_posed.mtl
+assets/models/momosuzu_nene_posed/momosuzu_nene_posed.obj
+assets/models/momosuzu_nene_posed/momosuzu_nene_posed_base_color.png
+assets/models/momosuzu_nene_posed/momosuzu_nene_posed_base_color.texture.json
+assets/models/parappa_anime/LICENSE.txt
+assets/models/parappa_anime/PaRappa The Rapper/PaRappa.mtl
+assets/models/parappa_anime/PaRappa The Rapper/PaRappa.obj
+assets/models/parappa_anime/PaRappa The Rapper/Parappa.png
+assets/models/parappa_anime/PaRappa The Rapper/Parappa.texture.json
+assets/models/parappa_anime/PaRappa The Rapper/ParappaFace.png
+assets/models/parappa_anime/PaRappa The Rapper/ParappaFace.texture.json
+assets/models/parappa_anime/PaRappa The Rapper/frog.png
+assets/models/parappa_anime/PaRappa The Rapper/frog.texture.json
+assets/models/parappa_anime/PaRappa The Rapper/model.instance.json
+assets/models/parappa_anime/READ ME PLEASE.txt
+assets/models/spawn_manifest.json
+assets/prefabs/duel_hero.prefab.json
+assets/prefabs/ice_guardian.prefab.json
+assets/prefabs/spin_test.prefab.json
+assets/scenes/demo.json
+assets/scenes/examples/animation.json
+assets/scenes/examples/depth_sort.json
+assets/scenes/examples/ice_guardian_duel.json
+assets/scenes/examples/inspector_fields.json
+assets/scenes/examples/multi_selection.json
+assets/scenes/examples/script_fields.json
+assets/scenes/stress/animation.json
+assets/scenes/stress/cube_hierarchy.json
+assets/scenes/stress/physics.json
+assets/scenes/stress/render.json
+assets/scripts/duel_controller.lua
+assets/scripts/duel_hero.lua
+assets/scripts/ice_guardian.lua
+assets/scripts/inspector_fields_demo.lua
+assets/scripts/modules/duel_rules.lua
+assets/scripts/spin_cube.lua

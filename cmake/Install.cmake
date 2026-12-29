@@ -66,10 +66,14 @@ include(InstallRequiredSystemLibraries)
 list(FILTER CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS INCLUDE REGEX "/(msvcp140(_2)?|vcruntime140|vcruntime140_1)[.]dll$")
 install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION . COMPONENT Runtime)
 
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/assets"
-    DESTINATION .
-    COMPONENT Runtime
-    PATTERN "readme" EXCLUDE
-    PATTERN "icons" EXCLUDE
-    PATTERN "config/editor_theme.json" EXCLUDE
-)
+set(runtime_manifest "${PROJECT_SOURCE_DIR}/packaging/runtime-assets.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime_manifest}")
+file(STRINGS "${runtime_manifest}" runtime_assets ENCODING UTF-8)
+foreach(asset IN LISTS runtime_assets)
+    if(NOT asset MATCHES "^assets/" OR asset MATCHES "(^|/)[.][.](/|$)"
+       OR NOT EXISTS "${PROJECT_SOURCE_DIR}/${asset}" OR IS_DIRECTORY "${PROJECT_SOURCE_DIR}/${asset}")
+        message(FATAL_ERROR "Invalid runtime asset in ${runtime_manifest}: ${asset}")
+    endif()
+    get_filename_component(asset_directory "${asset}" DIRECTORY)
+    install(FILES "${PROJECT_SOURCE_DIR}/${asset}" DESTINATION "${asset_directory}" COMPONENT Runtime)
+endforeach()

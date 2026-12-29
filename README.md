@@ -1,4 +1,4 @@
-![NeneEngine](assets/readme/banner.png)
+![NeneEngine](docs/assets/banner.png)
 
 <p align="center">
   <a href="LICENSE.txt"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-6B3FC4?labelColor=1E1A24"></a>
@@ -9,20 +9,20 @@
 
 <p align="center"><b>A small C++20 game engine for Windows with a built-in editor</b></p>
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_wave.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_wave.png">
 
 NeneEngine renders with DirectX 12 and keeps its world in an Entity-Component-System, with Jolt for physics and an editor. Engine settings, scenes and asset descriptions are plain JSON files, so you can change them without recompiling.
 
 Built with [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine), [EnTT](https://github.com/skypjack/entt), [Jolt Physics](https://github.com/jrouwe/JoltPhysics), [Dear ImGui](https://github.com/ocornut/imgui), [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo), [Assimp](https://github.com/assimp/assimp), [ozz-animation](https://github.com/guillaumeblanc/ozz-animation), [EASTL](https://github.com/electronicarts/EASTL), [enkiTS](https://github.com/dougbinks/enkiTS), [spdlog](https://github.com/gabime/spdlog), [Tracy](https://github.com/wolfpld/tracy), [Lua](https://www.lua.org/) and [sol2](https://github.com/ThePhD/sol2).
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/readme/screenshots/main-day.png">
-  <img alt="NeneEngine editor with the demo scene" src="assets/readme/screenshots/main-evening.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/main-day.png">
+  <img alt="NeneEngine editor with the demo scene" src="docs/assets/screenshots/main-evening.png">
 </picture>
 
 ## Features
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_cheer.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_cheer.png">
 
 ### Editor
 
@@ -52,7 +52,7 @@ Built with [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine)
 
 ## Getting started
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_tip.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_tip.png">
 
 ### Requirements
 
@@ -116,7 +116,7 @@ The engine uses Tracy 0.15.0; connect with the matching 0.15 profiler.
 
 Put helper modules in `assets/scripts/modules/` and load them by name, for example `require("duel_rules")`. The editor's Script menu skips the `modules/` and `meta/` folders.
 
-Install the Lua extension (`sumneko.lua`) with LuaLS 3.16.0 or later and open `assets/scripts` as a folder in VS Code. The folder's `.luarc.json` selects Lua 5.5 to match the engine and loads the engine API definitions from `meta/nene.lua`.
+For Lua completion in a source checkout, install the Lua extension (`sumneko.lua`) with LuaLS 3.16.0 or later and open `assets/scripts` as a folder in VS Code. The folder's `.luarc.json` selects Lua 5.5 to match the engine and loads the engine API definitions from `meta/nene.lua`.
 
 In a Lua script under `assets/scripts`, type `nene.` and press `Ctrl+Space` to see the available API members. Use `---@field` on the behaviour class to give LuaLS the types of fields copied from `Behaviour.fields` onto `self`.
 
@@ -151,7 +151,7 @@ Inside `on_start`, use `Ctrl+Space` after `self.` to look for `speed`, then hove
 
 #### Debug Lua in Play mode
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_surprise.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_surprise.png">
 
 Build NeneEngine in x64 Debug, then open the repository root in VS Code. Install [OneLuaPro Local Lua Debugger](https://marketplace.visualstudio.com/items?itemName=OneLuaPro.oneluapro-local-lua-debugger) for Lua 5.5. If you have `tomblind.local-lua-debugger-vscode` installed, disable it for this workspace so OneLuaPro handles the `lua-local` launch profile.
 
@@ -170,18 +170,20 @@ When VS Code pauses at the breakpoint, select the callback in **Call Stack**.
 | `src/`      | Sources: `App`, `Core`, `ECS`, `Editor`, `GameStates`, `Graphics`, `Input`, `Platform`, `Scene` |
 | `assets/`   | Engine config, scenes, models, shaders, fonts and editor artwork                                |
 | `external/` | Submodules: Diligent Engine, Dear ImGui, ImGuizmo, ozz-animation                                |
-| `docs/`     | Project conventions                                                                             |
+| `docs/`     | Project conventions and README artwork                                                          |
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_peek.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_peek.png">
 
-Editor artwork, fonts and built-in shaders live in `assets/engine/`. The startup demo is in `assets/scenes/`, with feature examples in `assets/scenes/examples/` and stress scenes in `assets/scenes/stress/`. Models are in `assets/models/` and scripts in `assets/scripts/`. The Asset Browser skips `assets/engine/`, `assets/readme/` and `assets/icons/`.
+Editor artwork, fonts and built-in shaders live in `assets/engine/`. The startup demo is in `assets/scenes/`, with feature examples in `assets/scenes/examples/` and stress scenes in `assets/scenes/stress/`. Models are in `assets/models/` and scripts in `assets/scripts/`. The Asset Browser skips `assets/engine/`.
+
+The [runtime asset manifest](packaging/runtime-assets.txt) lists the files installed under `assets/`. Add new files there when a shipped scene, model or script needs them. Keep one repository-relative path per line. Local files, LuaLS metadata and source artwork stay out of the ZIP. The depth sorting example and render stress scene use the models and textures in `assets/benchmarks/render_workload/`.
 
 The editor saves the theme to `%LOCALAPPDATA%/NeneEngine/editor_theme.json` and the window layout to `%LOCALAPPDATA%/NeneEngine/imgui.ini`. Logs are in `%LOCALAPPDATA%/NeneEngine/logs/`. At startup, the editor keeps the 20 most recent logs. Older logs that are still open are kept until a later startup.
 
 
 ## Contributing
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_salute.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_salute.png">
 
 Only developers who have been granted access to this repository can currently create new branches. Pull requests are temporarily unavailable.
 
@@ -201,6 +203,6 @@ We also use AI to generate mascot illustrations for stickers and banners, based 
 
 ## License
 
-<img align="right" width="96" alt="" src="assets/stickers/NeneStickers/mascot_heart.png">
+<img align="right" width="96" alt="" src="docs/assets/stickers/mascot_heart.png">
 
 NeneEngine is released under the [MIT License](LICENSE.txt). Third-party libraries, fonts, icons and models keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
