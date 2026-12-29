@@ -54,6 +54,7 @@ function Read-ZipBuildInfo($Zip, [string]$ArchiveName, [string]$RootFile) {
         $bytes = $buffer.ToArray()
         $json = [System.Text.Encoding]::UTF8.GetString($bytes)
         [pscustomobject]@{
+            RootPath = $rootPath
             Metadata = ConvertFrom-Json -InputObject $json -ErrorAction Stop
             Base64 = [Convert]::ToBase64String($bytes)
         }
@@ -114,6 +115,30 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $runtimeZip = [System.IO.Compression.ZipFile]::OpenRead($archive.FullName)
 try {
     $runtimeBuildInfo = Read-ZipBuildInfo $runtimeZip $archive.Name 'NeneEngine.exe'
+    # Keep the release inventory independent of the build machine's vcpkg directory.
+    $requiredDlls = @(
+        'GraphicsEngineD3D12_64r.dll', 'assimp.dll', 'enkiTS.dll', 'fmt.dll', 'kubazip.dll'
+        'lua.dll', 'minizip.dll', 'poly2tri.dll', 'pugixml.dll', 'spdlog.dll', 'zlib1.dll'
+        'msvcp140.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
+    )
+    $optionalDlls = @('TracyClient.dll', 'WinPixEventRuntime.dll')
+    $actualDlls = foreach ($entry in $runtimeZip.Entries) {
+        if ($entry.Name -notlike '*.dll') { continue }
+        if ($entry.FullName -cne ($runtimeBuildInfo.RootPath + $entry.Name) -or $entry.Length -eq 0) {
+            throw "Invalid runtime DLL: $($entry.FullName)"
+        }
+        $entry.Name -replace '^assimp-vc[0-9]+-mt\.dll$', 'assimp.dll'
+    }
+    $expectedDlls = $requiredDlls + @($optionalDlls | Where-Object { $_ -in $actualDlls })
+    $dllChanges = Compare-Object $expectedDlls @($actualDlls)
+    if ($dllChanges) {
+        $details = foreach ($change in $dllChanges) {
+            $reason = if ($change.SideIndicator -eq '<=') { 'Missing' } else { 'Unexpected' }
+            "$reason DLL: $($change.InputObject)"
+        }
+        throw ($details -join "`n")
+    }
+
     $manifest = Join-Path $PSScriptRoot '../packaging/runtime-assets.txt'
     $expectedAssets = Get-Content -LiteralPath $manifest -Encoding UTF8
     $actualAssets = @($runtimeZip.Entries | Where-Object {
@@ -193,10 +218,6 @@ try {
         'README.txt'
         'LICENSE.txt'
         'THIRD_PARTY_NOTICES.txt'
-        'msvcp140.dll'
-        'msvcp140_2.dll'
-        'vcruntime140.dll'
-        'vcruntime140_1.dll'
         'assets/config/engine.json'
         'assets/scenes/demo.json'
         'assets/scenes/stress/cube_hierarchy.json'

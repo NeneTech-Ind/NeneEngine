@@ -26,7 +26,6 @@ target_compile_definitions(NeneAnimationTests PRIVATE
     NENE_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets"
 )
 target_link_libraries(NeneAnimationTests PRIVATE Nene::Loaders)
-neneengine_copy_runtime_dlls(NeneAnimationTests)
 add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
 
 add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
@@ -70,7 +69,6 @@ target_compile_definitions(NeneRuntimeLibraryTests PRIVATE
 )
 target_include_directories(NeneRuntimeLibraryTests PRIVATE ${Stb_INCLUDE_DIR})
 target_link_libraries(NeneRuntimeLibraryTests PRIVATE Nene::Core Nene::Loaders)
-neneengine_copy_runtime_dlls(NeneRuntimeLibraryTests)
 add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
     "${PROJECT_SOURCE_DIR}/assets/engine/editor/about_banner.jpg")
 
@@ -78,7 +76,6 @@ add_executable(NeneResourceManagerTests EXCLUDE_FROM_ALL
     core/ResourceManagerTests.cpp
 )
 target_link_libraries(NeneResourceManagerTests PRIVATE Nene::Core)
-neneengine_copy_runtime_dlls(NeneResourceManagerTests)
 add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
 
 add_executable(NeneInputTests EXCLUDE_FROM_ALL

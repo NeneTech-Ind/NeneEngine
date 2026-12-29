@@ -12,10 +12,6 @@ if(NENEENGINE_ENABLE_RENDER_MARKERS)
     )
 endif()
 
-if(NENEENGINE_APP_DLLS)
-    install(FILES ${NENEENGINE_APP_DLLS} DESTINATION . COMPONENT Runtime)
-endif()
-
 install(TARGETS
     NeneEngine
     Diligent-GraphicsEngineD3D12-shared
@@ -36,21 +32,15 @@ if(WIN32 AND MSVC)
     )
 endif()
 
-if(NENEENGINE_VCPKG_DEBUG_DLLS)
-    install(FILES ${NENEENGINE_VCPKG_DEBUG_DLLS}
-        CONFIGURATIONS Debug
-        DESTINATION .
-        COMPONENT Runtime
-    )
+if(NENEENGINE_ENABLE_RENDER_MARKERS)
+    install(FILES "${DILIGENT_PIX_EVENT_RUNTIME_DLL_PATH}" DESTINATION . COMPONENT Runtime)
 endif()
 
-if(NENEENGINE_VCPKG_RELEASE_DLLS)
-    install(FILES ${NENEENGINE_VCPKG_RELEASE_DLLS}
-        CONFIGURATIONS Release RelWithDebInfo MinSizeRel
-        DESTINATION .
-        COMPONENT Runtime
-    )
-endif()
+install(CODE "
+    set(engine \"$<TARGET_FILE:NeneEngine>\")
+    set(bin \"${NENEENGINE_VCPKG_ROOT_DIR}/$<$<CONFIG:Debug>:debug/>bin\")
+    include(\"${CMAKE_CURRENT_LIST_DIR}/InstallRuntimeDependencies.cmake\")
+" COMPONENT Runtime)
 
 configure_file("${CMAKE_SOURCE_DIR}/packaging/README.txt.in" "${CMAKE_CURRENT_BINARY_DIR}/README.txt" @ONLY NEWLINE_STYLE CRLF)
 install(FILES
