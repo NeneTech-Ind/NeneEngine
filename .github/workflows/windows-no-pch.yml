@@ -1,0 +1,48 @@
+name: Windows without precompiled headers
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-no-pch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Windows x64 Release without PCH
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+
+      - name: Check out the selected commit and submodules
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Windows build environment
+        uses: ./.github/actions/setup-windows-build
+
+      - name: Configure without precompiled headers
+        run: cmake --preset x64-release-no-pch "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build the editor and run CTest
+        run: cmake --build --preset release-no-pch
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: ./.github/actions/upload-windows-diagnostics
+        with:
+          preset: x64-release-no-pch
