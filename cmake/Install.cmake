@@ -1,16 +1,4 @@
-install(FILES "${NENEENGINE_OZZ_ANIMATION_ROOT}/LICENSE.md"
-    DESTINATION licenses/ozz-animation
-    COMPONENT Runtime
-)
-
-if(NENEENGINE_ENABLE_RENDER_MARKERS)
-    install(FILES
-        "${CMAKE_BINARY_DIR}/WinPixEventRuntime/license.txt"
-        "${CMAKE_BINARY_DIR}/WinPixEventRuntime/ThirdPartyNotices.txt"
-        DESTINATION licenses/WinPixEventRuntime
-        COMPONENT Runtime
-    )
-endif()
+include("${CMAKE_CURRENT_LIST_DIR}/InstallLicenses.cmake")
 
 if(NENEENGINE_APP_DLLS)
     install(FILES ${NENEENGINE_APP_DLLS} DESTINATION . COMPONENT Runtime)

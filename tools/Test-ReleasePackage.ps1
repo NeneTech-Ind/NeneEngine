@@ -34,6 +34,48 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Test-LibraryLicenses([string]$PackageRoot) {
+    $root = Join-Path $PackageRoot 'licenses'
+    $entries = @{}
+    foreach ($line in Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS')) {
+        if ($line -cnotmatch '^([0-9a-f]{64})  ((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)$') {
+            throw "Invalid entry in licenses/SHA256SUMS: '$line'."
+        }
+        $digest = $Matches[1]
+        $name = $Matches[2]
+        if ($entries.ContainsKey($name)) {
+            throw "Duplicate library license: '$name'."
+        }
+        $entries[$name] = $digest
+        $path = Join-Path $root $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+            throw "Missing or empty library license: '$name'."
+        }
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $digest) {
+            throw "Library license checksum mismatch: '$name'."
+        }
+    }
+
+    $required = @('DiligentEngine/License.txt', 'imgui/LICENSE.txt', 'imguizmo/LICENSE', 'ozz-animation/LICENSE.md')
+    foreach ($line in Get-Content -LiteralPath (Join-Path $PackageRoot 'THIRD_PARTY_NOTICES.txt')) {
+        if ($line.Trim() -match '^licenses/(vcpkg/[^/]+/copyright)$' -and $Matches[1] -ne 'vcpkg/tracy/copyright') {
+            $required += $Matches[1]
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $PackageRoot 'TracyClient.dll')) {
+        $required += 'vcpkg/tracy/copyright'
+    }
+    if (Test-Path -LiteralPath (Join-Path $PackageRoot 'WinPixEventRuntime.dll')) {
+        $required += 'WinPixEventRuntime/license.txt', 'WinPixEventRuntime/ThirdPartyNotices.txt'
+    }
+    foreach ($name in $required) {
+        if (-not $entries.ContainsKey($name)) {
+            throw "Required library license missing from licenses/SHA256SUMS: '$name'."
+        }
+    }
+    Write-Output "Library license check passed: $($entries.Count) files."
+}
+
 function Read-ZipBuildInfo($Zip, [string]$ArchiveName, [string]$RootFile) {
     $entries = @($Zip.Entries | Where-Object Name -EQ 'build-info.json')
     $rootEntries = @($Zip.Entries | Where-Object Name -EQ $RootFile)
@@ -193,6 +235,7 @@ try {
         'README.txt'
         'LICENSE.txt'
         'THIRD_PARTY_NOTICES.txt'
+        'licenses/SHA256SUMS'
         'msvcp140.dll'
         'msvcp140_2.dll'
         'vcruntime140.dll'
@@ -210,6 +253,7 @@ try {
         throw "Package is missing required files: $($missingFiles -join ', ')."
     }
 
+    Test-LibraryLicenses $packageRoot
     Invoke-EngineTest $executable '--smoke-test' (Join-Path $tempDirectory 'profile') 0
     Write-Output "Package smoke test passed: $($archive.Name)"
 
