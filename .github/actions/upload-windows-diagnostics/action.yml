@@ -1,0 +1,23 @@
+name: Upload Windows build diagnostics
+description: Collect dependency, configuration, test and package verification logs.
+
+inputs:
+  preset:
+    description: CMake configure preset used for this build
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Upload diagnostic files
+      uses: actions/upload-artifact@v7
+      with:
+        name: windows-${{ inputs.preset }}-diagnostics-${{ github.run_attempt }}
+        path: |
+          out/build/${{ inputs.preset }}/vcpkg-manifest-install.log
+          out/build/${{ inputs.preset }}/CMakeFiles/CMakeConfigureLog.yaml
+          out/build/${{ inputs.preset }}/Testing/Temporary/Last*.log
+          out/build/${{ inputs.preset }}/tests/render-artifacts/
+          out/build/${{ inputs.preset }}/package-check/
+        if-no-files-found: ignore
+        retention-days: 7

@@ -26,7 +26,10 @@ param(
     [string]$SymbolsPackagePath,
 
     [ValidatePattern('\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z')]
-    [string]$ExpectedSha
+    [string]$ExpectedSha,
+
+    [ValidateNotNullOrEmpty()]
+    [string]$DiagnosticsDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -213,6 +216,29 @@ try {
         throw "Crash report buildId or SHA does not match build-info.json in '$($archive.Name)'."
     }
     Write-Output "Package crash test passed: $($archive.Name) (buildId $($metadata.buildId), SHA $($metadata.sha))"
+}
+catch {
+    if ($DiagnosticsDirectory) {
+        try {
+            $null = New-Item -ItemType Directory -Force -Path $DiagnosticsDirectory
+            $_.Exception.Message | Set-Content -LiteralPath (Join-Path $DiagnosticsDirectory 'error.log') -Encoding UTF8
+            foreach ($profileName in 'profile', 'crash-profile') {
+                $root = Join-Path $tempDirectory "$profileName/NeneEngine"
+                $destination = Join-Path $DiagnosticsDirectory $profileName
+                foreach ($pattern in 'logs/*.log', 'crash-reports/*.json') {
+                    $source = Join-Path $root $pattern
+                    if (Test-Path -Path $source -PathType Leaf) {
+                        $null = New-Item -ItemType Directory -Force -Path $destination
+                        Copy-Item -Path $source -Destination $destination
+                    }
+                }
+            }
+        }
+        catch {
+            Write-Warning "Could not save package diagnostics: $_"
+        }
+    }
+    throw
 }
 finally {
     $cleanupPath = (Resolve-Path -LiteralPath $tempDirectory).ProviderPath

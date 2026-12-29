@@ -1,0 +1,67 @@
+name: Windows CI
+
+on:
+  push:
+    branches:
+      - '*/*'
+      - 'release/**'
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'assets/readme/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    if: github.event.deleted == false
+    name: Windows x64 ${{ matrix.config }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [debug, release]
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+
+      - name: Check out the pushed commit and submodules
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Windows build environment
+        uses: ./.github/actions/setup-windows-build
+
+      - name: Configure, build the editor and run CTest
+        env:
+          CONFIG: ${{ matrix.config }}
+        run: |
+          $preset = "$env:CONFIG-tests"
+          $buildDir = "out/build/x64-$preset"
+          cmake --preset "x64-$preset" "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build $buildDir --target NeneEngine
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build --preset $preset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: ./.github/actions/upload-windows-diagnostics
+        with:
+          preset: x64-${{ matrix.config }}-tests
