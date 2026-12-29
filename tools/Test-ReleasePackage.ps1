@@ -57,7 +57,8 @@ function Test-LibraryLicenses([string]$PackageRoot) {
     }
 
     $required = @('DiligentEngine/License.txt', 'imgui/LICENSE.txt', 'imguizmo/LICENSE', 'ozz-animation/LICENSE.md')
-    foreach ($line in Get-Content -LiteralPath (Join-Path $PackageRoot 'THIRD_PARTY_NOTICES.txt')) {
+    $notices = Get-Content -LiteralPath (Join-Path $PackageRoot 'THIRD_PARTY_NOTICES.txt') -Encoding UTF8
+    foreach ($line in $notices) {
         if ($line.Trim() -match '^licenses/(vcpkg/[^/]+/copyright)$' -and $Matches[1] -ne 'vcpkg/tracy/copyright') {
             $required += $Matches[1]
         }
@@ -68,9 +69,27 @@ function Test-LibraryLicenses([string]$PackageRoot) {
     if (Test-Path -LiteralPath (Join-Path $PackageRoot 'WinPixEventRuntime.dll')) {
         $required += 'WinPixEventRuntime/license.txt', 'WinPixEventRuntime/ThirdPartyNotices.txt'
     }
-    foreach ($name in $required) {
+    $supplemental = @(
+        'imgui/ProggyClean-LICENSE.txt'
+        'imgui/Japanese-glyph-ranges.txt'
+        'imguizmo/ImGuizmo-source-LICENSE.txt'
+    )
+    foreach ($name in ($required + $supplemental)) {
         if (-not $entries.ContainsKey($name)) {
             throw "Required library license missing from licenses/SHA256SUMS: '$name'."
+        }
+    }
+    # Compare against the checkout even if the packaged checksums were regenerated.
+    $noticePaths = $notices | ForEach-Object { $_.Trim() }
+    foreach ($name in $supplemental) {
+        if ($noticePaths -cnotcontains "licenses/$name") {
+            throw "Missing reference to 'licenses/$name' in THIRD_PARTY_NOTICES.txt."
+        }
+        $source = Join-Path $PSScriptRoot "../packaging/licenses/$name"
+        $expected = Get-Content -LiteralPath $source -Raw -Encoding UTF8
+        $actual = Get-Content -LiteralPath (Join-Path $root $name) -Raw -Encoding UTF8
+        if (($actual -replace '\r\n', "`n") -cne ($expected -replace '\r\n', "`n")) {
+            throw "Packaged notice differs from packaging/licenses/$name."
         }
     }
     Write-Output "Library license check passed: $($entries.Count) files."
