@@ -14,8 +14,3 @@ block()
     set(ozz_build_msvc_rt_dll ON)
     add_subdirectory("${NENEENGINE_OZZ_ANIMATION_ROOT}" EXCLUDE_FROM_ALL)
 endblock()
-
-install(FILES "${NENEENGINE_OZZ_ANIMATION_ROOT}/LICENSE.md"
-    DESTINATION licenses/ozz-animation
-    COMPONENT Runtime
-)
