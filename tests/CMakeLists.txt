@@ -1,12 +1,4 @@
 set(NENEENGINE_HEADLESS_TEST_SOURCES
-    "${PROJECT_SOURCE_DIR}/src/Core/EASTLAllocator.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/JobSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/JoltJobSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/LogHistorySink.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/NeneLogger.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/PathResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/ResourceLoadQueue.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/ResourceManager.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/VisibilityRegistry.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/MovementSystem.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/PhysicsSystem.cpp"
@@ -23,8 +15,8 @@ set(NENEENGINE_HEADLESS_TEST_SOURCES
     "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/WorldBindings.cpp"
 )
 set(NENEENGINE_HEADLESS_TEST_LIBRARIES
-    EASTL EnTT::EnTT glm::glm assimp::assimp enkiTS::enkiTS spdlog::spdlog
-    Jolt::Jolt nlohmann_json::nlohmann_json unofficial::lua::lua sol2::sol2
+    Nene::Core EnTT::EnTT glm::glm assimp::assimp
+    nlohmann_json::nlohmann_json unofficial::lua::lua sol2::sol2
 )
 
 add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
@@ -34,7 +26,6 @@ add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneSnapshot.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
-target_include_directories(NeneVisibilityTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(NeneVisibilityTests PRIVATE NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_link_libraries(NeneVisibilityTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES})
 
@@ -52,7 +43,6 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/GameStates/GameStateMachine.cpp"
     "${PROJECT_SOURCE_DIR}/src/GameStates/PauseState.cpp"
     "${PROJECT_SOURCE_DIR}/src/GameStates/PlayState.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Input/KeyCodeStrings.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scene/RuntimeLevelLoader.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scripting/Bindings/BehaviourBindings.cpp"
@@ -64,8 +54,7 @@ add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Scripting/ScriptReloadJob.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
-target_include_directories(NeneScriptingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(NeneScriptingTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
+target_link_libraries(NeneScriptingTests PRIVATE Nene::Input ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
 set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
@@ -74,11 +63,6 @@ add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
     animation/SkeletonImportTests.cpp
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimatedModelLoader.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/AnimationClipLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/EASTLAllocator.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/LogHistorySink.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/NeneLogger.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/PathResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/ResourceManager.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/MeshLoader.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/ResourceLoaderRegistration.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/ShaderLoader.cpp"
@@ -88,13 +72,12 @@ add_executable(NeneAnimationTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/GeometryBounds.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/MeshSkinning.cpp"
 )
-target_include_directories(NeneAnimationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(NeneAnimationTests PRIVATE
     NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     NENE_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets"
 )
 target_link_libraries(NeneAnimationTests PRIVATE
-    EASTL glm::glm assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline spdlog::spdlog
+    Nene::Core glm::glm assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline
 )
 neneengine_copy_runtime_dlls(NeneAnimationTests)
 add_test(NAME animation.skeleton-import COMMAND NeneAnimationTests)
@@ -107,8 +90,6 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/ColliderDebugRenderer.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/RenderGeometryResolver.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/Rendering/RenderMaterialResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Input/InputDevice.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Input/InputManager.cpp"
     "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Components/AnimationPlaybackComponent.cpp"
     "${PROJECT_SOURCE_DIR}/src/ECS/Systems/AnimationPlaybackSystem.cpp"
@@ -125,9 +106,8 @@ add_executable(NeneClipPlaybackTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/SkeletonPose.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
-target_include_directories(NeneClipPlaybackTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(NeneClipPlaybackTests PRIVATE NENE_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
-target_link_libraries(NeneClipPlaybackTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
+target_link_libraries(NeneClipPlaybackTests PRIVATE Nene::Input ${NENEENGINE_HEADLESS_TEST_LIBRARIES} ozz_animation_offline)
 add_test(NAME animation.clip-playback COMMAND NeneClipPlaybackTests)
 
 add_executable(NeneRenderTests EXCLUDE_FROM_ALL
@@ -159,7 +139,7 @@ add_executable(NeneRenderTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
-target_include_directories(NeneRenderTests PRIVATE "${PROJECT_SOURCE_DIR}/include" ${Stb_INCLUDE_DIR})
+target_include_directories(NeneRenderTests PRIVATE ${Stb_INCLUDE_DIR})
 target_compile_definitions(NeneRenderTests PRIVATE
     NENE_RENDER_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/render_offscreen"
     NENE_RENDER_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/render-artifacts"
@@ -195,7 +175,7 @@ add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/src/Scene/SceneSerializer.cpp"
     ${NENEENGINE_HEADLESS_TEST_SOURCES}
 )
-target_include_directories(NeneEditorTests PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/Editor")
+target_include_directories(NeneEditorTests PRIVATE "${PROJECT_SOURCE_DIR}/src/Editor")
 target_link_libraries(NeneEditorTests PRIVATE ${NENEENGINE_HEADLESS_TEST_LIBRARIES} Diligent-Imgui)
 add_test(NAME editor.multi-selection COMMAND NeneEditorTests)
 
@@ -209,21 +189,15 @@ set_tests_properties(editor.multi-selection ecs.visibility scripting.lua-sandbox
 
 add_executable(NeneRuntimeLibraryTests EXCLUDE_FROM_ALL
     core/RuntimeLibraryTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Core/EASTLAllocator.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/JobSystem.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/LogHistorySink.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/NeneLogger.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/PathResolver.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/MeshLoader.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Loaders/StbImage.cpp"
     "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/GeometryBounds.cpp"
 )
-target_include_directories(NeneRuntimeLibraryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(NeneRuntimeLibraryTests PRIVATE
     NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 )
 target_link_libraries(NeneRuntimeLibraryTests PRIVATE
-    EASTL glm::glm assimp::assimp enkiTS::enkiTS spdlog::spdlog
+    Nene::Core glm::glm assimp::assimp
 )
 neneengine_copy_runtime_dlls(NeneRuntimeLibraryTests)
 add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
@@ -231,24 +205,15 @@ add_test(NAME core.runtime-libraries COMMAND NeneRuntimeLibraryTests
 
 add_executable(NeneResourceManagerTests EXCLUDE_FROM_ALL
     core/ResourceManagerTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Core/EASTLAllocator.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/LogHistorySink.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/NeneLogger.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/PathResolver.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Core/ResourceManager.cpp"
 )
-target_include_directories(NeneResourceManagerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(NeneResourceManagerTests PRIVATE EASTL spdlog::spdlog)
+target_link_libraries(NeneResourceManagerTests PRIVATE Nene::Core)
 neneengine_copy_runtime_dlls(NeneResourceManagerTests)
 add_test(NAME core.resource-manager COMMAND NeneResourceManagerTests)
 
 add_executable(NeneInputTests EXCLUDE_FROM_ALL
     input/InputDeviceTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Core/EASTLAllocator.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Input/InputDevice.cpp"
 )
-target_include_directories(NeneInputTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(NeneInputTests PRIVATE EASTL glm::glm)
+target_link_libraries(NeneInputTests PRIVATE Nene::Input)
 add_test(NAME input.device COMMAND NeneInputTests)
 
 add_custom_target(check-tests

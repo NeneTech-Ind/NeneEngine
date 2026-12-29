@@ -82,26 +82,17 @@ if(NENEENGINE_ENABLE_RENDER_MARKERS)
     target_compile_definitions(NeneEngine PRIVATE NENEENGINE_ENABLE_RENDER_MARKERS)
 endif()
 
-if(NENEENGINE_ENABLE_TRACY)
-    find_package(Tracy 0.15.0 EXACT CONFIG REQUIRED)
-    target_link_libraries(NeneEngine PRIVATE Tracy::TracyClient)
-    # Archives can preserve older header timestamps; changing the version must rebuild instrumented objects.
-    target_compile_definitions(NeneEngine PRIVATE
-        NENEENGINE_ENABLE_TRACY
-        NENEENGINE_TRACY_VERSION="${TRACY_VERSION_STRING}"
-    )
-endif()
-
 target_include_directories(NeneEngine PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(NeneEngine
     PRIVATE
+        Nene::Core
+        Nene::Input
         assimp::assimp
         spdlog::spdlog
         nlohmann_json::nlohmann_json
         EASTL
         EnTT::EnTT
-        enkiTS::enkiTS
         glm::glm
         Jolt::Jolt
         ozz_animation_offline

@@ -23,5 +23,8 @@ find_package(Stb            MODULE REQUIRED)
 find_package(Jolt           CONFIG REQUIRED)
 find_package(unofficial-lua CONFIG REQUIRED)
 find_package(sol2           CONFIG REQUIRED)
+if(NENEENGINE_ENABLE_TRACY)
+    find_package(Tracy 0.15.0 EXACT CONFIG REQUIRED)
+endif()
 
 target_compile_definitions(EnTT::EnTT INTERFACE ENTT_USE_ATOMIC)
