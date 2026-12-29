@@ -43,6 +43,58 @@ function Assert-NoBundledVCRuntime($Zip, [string]$ArchiveName) {
     }
 }
 
+function Test-PackageNotices([System.IO.FileInfo]$Executable, [string[]]$Assets) {
+    $branding = 'assets/engine/BRANDING.txt'
+    $assetNotices = @($Assets | Where-Object { $_ -match '\.txt$' })
+    if ($assetNotices -cnotcontains $branding) {
+        throw "Missing $branding in the runtime asset manifest."
+    }
+
+    $texts = @{}
+    foreach ($name in (@('LICENSE.txt', 'THIRD_PARTY_NOTICES.txt') + $assetNotices)) {
+        $path = Join-Path $Executable.DirectoryName $name
+        $actual = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+        if ([string]::IsNullOrWhiteSpace($actual)) {
+            throw "Empty package notice: '$name'."
+        }
+        $source = Join-Path $PSScriptRoot "../$name"
+        $expected = Get-Content -LiteralPath $source -Raw -Encoding UTF8
+        $texts[$name] = $actual -replace '\r\n', "`n"
+        if ($texts[$name] -cne ($expected -replace '\r\n', "`n")) {
+            throw "Package notice differs from the checkout: '$name'."
+        }
+    }
+
+    $licenseLines = $texts['LICENSE.txt'] -split "`n"
+    $copyright = @($licenseLines | Where-Object { $_ -cmatch '^Copyright \(c\) \d{4}(-\d{4})? .+' })
+    $credit = @($licenseLines | Where-Object { $_ -cmatch '^\s+Copyright ' })
+    if ($copyright.Count -ne 1 -or $credit.Count -ne 1 -or $credit[0].Trim() -cne $copyright[0]) {
+        throw 'LICENSE.txt must use the same copyright in its header and attribution.'
+    }
+    if (($texts[$branding] -split "`n") -cnotcontains $copyright[0] -or
+        $Executable.VersionInfo.LegalCopyright -cne $copyright[0]) {
+        throw 'Copyright mismatch between LICENSE.txt, BRANDING.txt and NeneEngine.exe.'
+    }
+
+    $notices = $texts['THIRD_PARTY_NOTICES.txt']
+    if (-not $notices.Contains($branding)) {
+        throw "Missing reference to '$branding' in THIRD_PARTY_NOTICES.txt."
+    }
+    $references = @($notices -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -cmatch '^assets/.+\.txt$' })
+    $licenses = @($assetNotices | Where-Object { $_ -match '[/_]license\.txt$' })
+    foreach ($name in $licenses) {
+        if ($references -cnotcontains $name) {
+            throw "Missing reference to '$name' in THIRD_PARTY_NOTICES.txt."
+        }
+    }
+    foreach ($name in $references) {
+        if ($assetNotices -cnotcontains $name) {
+            throw "THIRD_PARTY_NOTICES.txt references an unpackaged asset notice: '$name'."
+        }
+    }
+    Write-Output "Package notice check passed: $($texts.Count) files, including $($licenses.Count) asset licenses."
+}
+
 function Test-LibraryLicenses([string]$PackageRoot) {
     $root = Join-Path $PackageRoot 'licenses'
     $entries = @{}
@@ -260,6 +312,7 @@ try {
         throw "Package is missing required files: $($missingFiles -join ', ')."
     }
 
+    Test-PackageNotices $executable $expectedAssets
     Test-LibraryLicenses $packageRoot
     Invoke-EngineTest $executable '--smoke-test' (Join-Path $tempDirectory 'profile') 0
     Write-Output "Package smoke test passed: $($archive.Name)"
