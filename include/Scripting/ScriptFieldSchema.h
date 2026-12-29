@@ -1,10 +1,9 @@
 #pragma once
 
-#include "ECS/Entity.h"
+#include "ECS/ScriptFieldValue.h"
 
 #include <EASTL/algorithm.h>
 #include <EASTL/optional.h>
-#include <EASTL/variant.h>
 #include <EASTL/vector.h>
 #include <glm/vec3.hpp>
 #include <cmath>
@@ -12,15 +11,6 @@
 
 namespace NeneEngine
 {
-
-	struct ScriptEntityReference
-	{
-		ECS::Entity target = ECS::NullEntity;
-
-		bool operator==(const ScriptEntityReference&) const = default;
-	};
-
-	using ScriptFieldValue = eastl::variant<bool, int, float, std::string, glm::vec3, ScriptEntityReference>;
 
 	struct ScriptFieldDefinition
 	{

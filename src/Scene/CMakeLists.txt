@@ -1,18 +1,26 @@
-target_sources(NeneEngine PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/SceneSerializer.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/RuntimeLevelLoader.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/EntitySerializer.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/Prefab/PrefabLibrary.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/DemoScene.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/Instantiation/ModelInstanceConfig.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/Instantiation/ModelSpawner.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Scene/Instantiation/ModelSpawnManifest.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SceneSerializer.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/RuntimeLevelLoader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/EntitySerializer.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Prefab/PrefabLibrary.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/DemoScene.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Instantiation/ModelInstanceConfig.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Instantiation/ModelSpawner.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Instantiation/ModelSpawnManifest.cpp"
+add_library(NeneScene STATIC
+    "${PROJECT_SOURCE_DIR}/include/Scene/SceneSerializer.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/RuntimeLevelLoader.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/EntitySerializer.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/Prefab/PrefabLibrary.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/DemoScene.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelInstanceConfig.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelSpawner.h"
+    "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelSpawnManifest.h"
+    SceneSerializer.cpp
+    RuntimeLevelLoader.cpp
+    EntitySerializer.cpp
+    Prefab/PrefabLibrary.cpp
+    DemoScene.cpp
+    Instantiation/ModelInstanceConfig.cpp
+    Instantiation/ModelSpawner.cpp
+    Instantiation/ModelSpawnManifest.cpp
+)
+add_library(Nene::Scene ALIAS NeneScene)
+
+target_compile_features(NeneScene PUBLIC cxx_std_20)
+target_include_directories(NeneScene PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(NeneScene
+    PUBLIC Nene::ECS nlohmann_json::nlohmann_json
+    PRIVATE Nene::GraphicsRuntime
 )

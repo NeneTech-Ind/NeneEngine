@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Scripting/ScriptFieldSchema.h"
+#include "ECS/ScriptFieldValue.h"
 
 #include <EASTL/map.h>
 #include <optional>

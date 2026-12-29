@@ -1,4 +1,4 @@
-target_sources(NeneEngine PRIVATE
+add_library(NeneEditor STATIC
 	"${CMAKE_CURRENT_SOURCE_DIR}/AssetCatalog.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/EditorAssetActions.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/EditorEntityActions.cpp"
@@ -98,4 +98,22 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/Theme/EditorThemeLoader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Theme/EditorThemeService.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Theme/EditorWidgets.cpp"
+)
+add_library(Nene::Editor ALIAS NeneEditor)
+
+set(NENEENGINE_IMGUIZMO_DIR "${PROJECT_SOURCE_DIR}/external/imguizmo/src")
+target_sources(NeneEditor PRIVATE
+    "${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.cpp"
+    "${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.h"
+)
+set_property(SOURCE EditorAboutWindow.cpp APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}")
+
+target_compile_features(NeneEditor PUBLIC cxx_std_20)
+target_include_directories(NeneEditor
+    PUBLIC "${PROJECT_SOURCE_DIR}/include"
+    PRIVATE "${NENEENGINE_IMGUIZMO_DIR}"
+)
+target_link_libraries(NeneEditor
+    PUBLIC Nene::Core Nene::ECS Nene::GraphicsRuntime Nene::Scene Diligent-Imgui
+    PRIVATE Nene::GameStates Nene::Input Nene::Scripting NeneBuildInfo comdlg32
 )
