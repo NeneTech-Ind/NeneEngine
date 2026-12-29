@@ -3,7 +3,7 @@ THIRD-PARTY NOTICES
 
 The Windows runtime package includes library licenses under licenses/.
 Paths below are relative to the directory containing NeneEngine.exe.
-See licenses/SHA256SUMS for the complete list of packaged library notices.
+See licenses/SHA256SUMS for the files installed under licenses/.
 The list includes installed vcpkg ports, including build tools that may
 not be linked into the executable.
 
@@ -348,6 +348,40 @@ INCLUDED COMPONENTS
    See individual notices for libjpeg-9e, libpng, libtiff, stb, zlib and json
    Packaged license directory:
    licenses/DiligentEngine/DiligentTools/ThirdParty/
+
+
+WINDOWS RUNTIME
+===============
+
+40. Microsoft Visual C++ Runtime (x64)
+   Purpose:
+   C and C++ runtime support for the Windows application
+   License:
+   Microsoft Visual Studio License Terms - Distributable Code
+   Copyright:
+   Copyright (c) Microsoft Corporation. All rights reserved.
+   Files installed alongside NeneEngine.exe:
+   msvcp140.dll, msvcp140_2.dll, vcruntime140.dll, vcruntime140_1.dll
+
+   These DLLs are supplied for use with NeneEngine. The NeneEngine license
+   grants no independent rights to modify or redistribute Microsoft code.
+   Permission to redistribute the application with these DLLs does not
+   extend to distributing the DLLs separately or with another application.
+
+   If you ship your own application, check the terms for your licensed
+   Visual Studio version and edition. Use only eligible, unmodified
+   redistributable files. Do not ship debug or pre-release runtimes.
+   Your application must add significant primary functionality. You
+   must require distributors and external end users to agree to terms
+   that protect the runtime at least as much as the applicable Microsoft
+   terms. Do not imply Microsoft endorsement. See the applicable terms
+   for additional obligations, including the indemnity provision in
+   Visual Studio Community 2026.
+
+   License terms and lists of redistributable files:
+   https://visualstudio.microsoft.com/license-terms/
+   https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+   https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
 
 
 NOTES
