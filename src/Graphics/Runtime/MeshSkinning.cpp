@@ -1,6 +1,7 @@
 #include "Graphics/Runtime/MeshSkinning.h"
 
 #include "Graphics/Loaders/SkinnedModelLoader.h"
+#include "Graphics/Runtime/SkeletonPose.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,13 +73,8 @@ namespace NeneEngine
 
 		std::ranges::fill(skinningMatrices.first(modelSpacePose.size()), glm::mat4(1.0f));
 		for (const auto& joint : skin.joints)
-		{
-			glm::mat4 jointModelMatrix(1.0f);
-			const auto& pose = modelSpacePose[joint.jointIndex];
-			for (int column = 0; column < 4; ++column)
-				ozz::math::StorePtrU(pose.cols[column], &jointModelMatrix[column].x);
-			skinningMatrices[joint.jointIndex] = jointModelMatrix * joint.inverseBindMatrix;
-		}
+			skinningMatrices[joint.jointIndex] =
+			    ToGlmJointMatrix(modelSpacePose[joint.jointIndex]) * joint.inverseBindMatrix;
 		return true;
 	}
 

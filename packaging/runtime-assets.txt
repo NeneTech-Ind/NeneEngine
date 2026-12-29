@@ -56,6 +56,7 @@ assets/prefabs/ice_guardian.prefab.json
 assets/prefabs/spin_test.prefab.json
 assets/scenes/demo.json
 assets/scenes/examples/animation.json
+assets/scenes/examples/animation_sockets.json
 assets/scenes/examples/depth_sort.json
 assets/scenes/examples/ice_guardian_duel.json
 assets/scenes/examples/inspector_fields.json

@@ -19,6 +19,7 @@
 #include "ECS/Systems/PlayerControllerSystem.h"
 #include "ECS/Systems/PrimitiveControlSystem.h"
 #include "ECS/Systems/ScriptSystem.h"
+#include "ECS/Systems/SocketAttachmentSystem.h"
 #include "GameStates/GameStateMachine.h"
 #include "GameStates/PlayState.h"
 #include "Graphics/Loaders/ResourceLoaderRegistration.h"
@@ -88,6 +89,7 @@ namespace NeneEngine
 		world.AddSystem(eastl::make_unique<ECS::ScriptSystem>(app.GetScriptEngine(), world));
 		world.AddSystem(eastl::make_unique<ECS::AnimationPlaybackSystem>(&jobSystem));
 		world.AddSystem(eastl::make_unique<ECS::PhysicsSystem>(jobSystem));
+		world.AddSystem(eastl::make_unique<ECS::SocketAttachmentSystem>(&app.GetInputManager()));
 		SubscribeCollisionLogger(world);
 		DemoScene::LoadOrCreate(world, app.GetResourceLoads(), width, height);
 		NENE_LOG_INFO("Demo scene loaded from {}", DemoScene::GetDefaultScenePath().string());

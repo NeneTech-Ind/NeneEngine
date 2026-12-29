@@ -242,6 +242,15 @@ namespace NeneEngine::ECS
 			(void)ComputeGlobalPose(*m_skeleton, GetLocalPose(), {m_modelSpacePose.data(), m_modelSpacePose.size()});
 	}
 
+	std::optional<glm::mat4> AnimationPlaybackComponent::FindJointModelMatrix(std::string_view joint) const noexcept
+	{
+		if (!m_skeleton) return std::nullopt;
+		const auto names = m_skeleton->joint_names();
+		for (size_t index = 0; index < names.size() && index < m_modelSpacePose.size(); ++index)
+			if (joint == names[index]) return ToGlmJointMatrix(m_modelSpacePose[index]);
+		return std::nullopt;
+	}
+
 	void AnimationPlaybackComponent::ResetTransition()
 	{
 		m_poseTransition = {};

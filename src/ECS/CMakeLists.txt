@@ -27,6 +27,7 @@ add_library(NeneECS STATIC
     "${PROJECT_SOURCE_DIR}/include/ECS/Components/RigidbodyComponent.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Components/ScriptComponent.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Components/SkinnedMeshComponent.h"
+    "${PROJECT_SOURCE_DIR}/include/ECS/Components/SocketAttachmentComponent.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Components/TagComponent.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Components/TransformComponent.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/AnimationPlaybackSystem.h"
@@ -38,6 +39,7 @@ add_library(NeneECS STATIC
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/PlayerControllerSystem.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/PrimitiveControlSystem.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/RenderSystem.h"
+    "${PROJECT_SOURCE_DIR}/include/ECS/Systems/SocketAttachmentSystem.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/Rendering/ColliderDebugRenderer.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/Rendering/RenderGeometryResolver.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/Systems/Rendering/RenderJobRange.h"
@@ -54,6 +56,7 @@ add_library(NeneECS STATIC
     Systems/PlayerControllerSystem.cpp
     Systems/PrimitiveControlSystem.cpp
     Systems/RenderSystem.cpp
+    Systems/SocketAttachmentSystem.cpp
     Systems/Rendering/ColliderDebugRenderer.cpp
     Systems/Rendering/RenderGeometryResolver.cpp
     Systems/Rendering/RenderMaterialResolver.cpp
