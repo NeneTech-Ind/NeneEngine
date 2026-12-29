@@ -214,4 +214,6 @@ The [NeneEngine Non-Commercial License 1.0](LICENSE.txt) allows you to use, modi
 
 Keep the credit in section 3 with your project and display it when you share the project. Include `LICENSE.txt` whenever you distribute the engine, including a runtime bundled with a game.
 
+The same license covers the project's original mascot artwork, banners, application icon and NeneFont logo. See [Artwork and branding](assets/engine/BRANDING.txt) for details and screenshot credits.
+
 Third-party libraries, fonts, icons and models keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

@@ -361,6 +361,10 @@ NOTES
   packages, see vcpkg_installed/<triplet>/share/<port>/copyright in the
   build directory.
 
+- The NeneFont logo glyph, application icon, mascot and banners are
+  NeneEngine artwork. See assets/engine/BRANDING.txt for the project
+  license and credits for third-party material in editor screenshots.
+
 - Nunito, JetBrains Mono and M PLUS Rounded 1c remain under the SIL Open
   Font License 1.1, including subsets. Keep the corresponding copyright
   notice and license with each font. The fonts may be bundled with

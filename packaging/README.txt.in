@@ -76,5 +76,8 @@ prior written permission from the relevant copyright holders.
 See section 3 of LICENSE.txt for the required project credit. Include
 LICENSE.txt when distributing the engine or its runtime with a game.
 
+The same license covers the original mascot artwork, About banner,
+application icon and NeneFont logo. See assets/engine/BRANDING.txt.
+
 Third-party libraries, fonts, icons and models keep their own licenses,
 listed in THIRD_PARTY_NOTICES.txt.
