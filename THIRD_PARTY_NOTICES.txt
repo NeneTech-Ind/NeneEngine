@@ -81,7 +81,13 @@ INCLUDED COMPONENTS
    Purpose:
    Demo mesh asset used by the sample application
    License:
-   Creative Commons Attribution 4.0 International (CC BY 4.0)
+   CC BY 4.0 - kingBobston (model); character subject to COVER guidelines
+   Source:
+   https://sketchfab.com/3d-models/momosuzu-nene-4e05b1f2fb704a9586756f48e2f539e7
+   License URL:
+   https://creativecommons.org/licenses/by/4.0/
+   Changes:
+   NeneEngine added a skeleton, skin weights and three animation clips.
    Local license file:
    assets/models/momosuzu_nene_posed/LICENSE.txt
 
@@ -91,7 +97,7 @@ INCLUDED COMPONENTS
    Source:
    https://models.spriters-resource.com/custom_edited/parappatherappercustoms/asset/318899/
    Author / uploader credit:
-   CrashinAbox (Aksu)
+   CrashinAbox (Aksu); additional credit: AxuXB - The Models Resource
    Local notice file:
    assets/models/parappa_anime/LICENSE.txt
 
@@ -342,11 +348,14 @@ NOTES
   packages, see vcpkg_installed/<triplet>/share/<port>/copyright in the
   build directory.
 
-- The bundled Momosuzu Nene model is sourced from Sketchfab and requires
-  attribution under CC BY 4.0. The local asset license file also records the
-  original source URL and author name.
+- Both demo models are unofficial fan works. The engine license does not
+  grant rights to the characters. See the notices alongside each model
+  for credits, modifications and restrictions on use and redistribution.
 
-- The bundled PaRappa fan model is sourced from The Models Resource and is
-  credited to CrashinAbox / Aksu. PaRappa the Rapper is a Sony / NanaOn-Sha
-  property; review the original source page and rights before redistributing or
-  using the asset commercially.
+- Momosuzu Nene: COVER Corporation's derivative works guidelines apply
+  separately from the model author's CC BY 4.0 license.
+  https://hololivepro.com/en/terms/
+
+- PaRappa the Rapper: Sony / NanaOn-Sha. The Models Resource restricts
+  commercial use, including free releases on established marketplaces.
+  https://models.spriters-resource.com/page/tou/
