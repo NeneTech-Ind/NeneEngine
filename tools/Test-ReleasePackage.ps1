@@ -34,6 +34,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Assert-NoBundledVCRuntime($Zip, [string]$ArchiveName) {
+    $runtimeFiles = @($Zip.Entries | Where-Object {
+        $_.FullName -match '(^|[\\/])(?:(?:msvcp|vcruntime|concrt|vcomp|vccorlib|vcamp)14\d\w*\.dll|vc_redist\.\w+\.exe)$'
+    })
+    if ($runtimeFiles.Count -gt 0) {
+        throw "Microsoft Visual C++ Runtime must be installed separately. Found in '$ArchiveName': $($runtimeFiles.FullName -join ', ')."
+    }
+}
+
 function Test-LibraryLicenses([string]$PackageRoot) {
     $root = Join-Path $PackageRoot 'licenses'
     $entries = @{}
@@ -155,6 +164,7 @@ if ($ExpectedVersion -and $archiveVersion -ne $ExpectedVersion) {
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $runtimeZip = [System.IO.Compression.ZipFile]::OpenRead($archive.FullName)
 try {
+    Assert-NoBundledVCRuntime $runtimeZip $archive.Name
     $runtimeBuildInfo = Read-ZipBuildInfo $runtimeZip $archive.Name 'NeneEngine.exe'
     $manifest = Join-Path $PSScriptRoot '../packaging/runtime-assets.txt'
     $expectedAssets = Get-Content -LiteralPath $manifest -Encoding UTF8
@@ -196,6 +206,7 @@ if ($SymbolsPackagePath) {
 
     $symbolsZip = [System.IO.Compression.ZipFile]::OpenRead($symbolsArchive.FullName)
     try {
+        Assert-NoBundledVCRuntime $symbolsZip $symbolsArchive.Name
         $requiredSymbols = @('NeneEngine.pdb', 'GraphicsEngineD3D12_64r.pdb')
         foreach ($symbol in $requiredSymbols) {
             $entries = @($symbolsZip.Entries | Where-Object Name -EQ $symbol)
@@ -236,10 +247,6 @@ try {
         'LICENSE.txt'
         'THIRD_PARTY_NOTICES.txt'
         'licenses/SHA256SUMS'
-        'msvcp140.dll'
-        'msvcp140_2.dll'
-        'vcruntime140.dll'
-        'vcruntime140_1.dll'
         'assets/config/engine.json'
         'assets/scenes/demo.json'
         'assets/scenes/stress/cube_hierarchy.json'

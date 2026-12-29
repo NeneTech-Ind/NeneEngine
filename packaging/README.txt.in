@@ -12,8 +12,11 @@ Requirements
 
 - Windows 10 or 11, 64-bit
 - A graphics card with DirectX 12 support
+- Microsoft Visual C++ Redistributable (v14, x64)
 
-The runtime ZIP includes the Microsoft Visual C++ runtime DLLs.
+The ZIP does not include the Visual C++ runtime. If it is missing or
+outdated, install or update the x64 package from Microsoft before launch:
+https://aka.ms/vc14/vc_redist.x64.exe
 
 
 Run

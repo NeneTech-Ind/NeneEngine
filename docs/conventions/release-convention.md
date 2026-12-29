@@ -29,12 +29,12 @@ $expectedSha = git rev-parse --verify 'vX.Y.Z^{commit}'
 
 Run the commands in order and stop at the first failure. CPack writes two ZIPs from the same build to `out/package/`.
 
-- `NeneEngine-X.Y.Z-win64.zip` contains the executable, runtime DLLs, and demo scene configuration and assets.
+- `NeneEngine-X.Y.Z-win64.zip` contains the executable, application DLLs, demo scene configuration and assets.
 - `NeneEngine-X.Y.Z-win64-symbols.zip` contains the linker PDBs for `NeneEngine.exe` and the bundled Diligent Direct3D 12 DLL.
 
 The [package check](../../tools/Test-ReleasePackage.ps1) looks for the required files, including both PDBs, and checks the archive names and executable version. The two copies of `build-info.json` must match, and the SHA must agree with the local tag. The script runs `--smoke-test` and `--crash-test` from the extracted runtime with fresh profiles, then compares the crash report's `buildId` and SHA with the archive metadata.
 
-Repeat the package check on a clean Windows x64 system with DirectX 12 support and without the Microsoft Visual C++ Redistributable. On the same machine, unpack the runtime ZIP into an empty folder and run `NeneEngine.exe`. Check the demo scene as described in the packaged `README.txt`.
+The package check rejects Microsoft Visual C++ runtime DLLs and the Redistributable installer in either ZIP. On a clean Windows x64 system with DirectX 12 support, install the latest [Microsoft Visual C++ Redistributable (v14, x64)](https://aka.ms/vc14/vc_redist.x64.exe) before repeating the package check. Extract the runtime ZIP into an empty folder and run `NeneEngine.exe`. Check the demo scene as described in the packaged `README.txt`.
 
 ## Publish from the tag
 
@@ -79,8 +79,10 @@ from the Inspector.
 
 ## Download and run
 
-Download `NeneEngine-X.Y.Z-win64.zip` from Assets, extract it, and run
-`NeneEngine.exe`. Requires 64-bit Windows 10 or 11 and a DirectX 12 GPU.
+Requires 64-bit Windows 10 or 11, a DirectX 12 GPU and the Microsoft Visual C++ Redistributable (v14, x64).
+
+1. Install or update the [Visual C++ Redistributable x64](https://aka.ms/vc14/vc_redist.x64.exe) if needed. The ZIP does not include it.
+2. Download `NeneEngine-X.Y.Z-win64.zip` from Assets, extract it into an empty folder and run `NeneEngine.exe`.
 
 - Build ID: X.Y.Z-RelWithDebInfo-<short SHA>
 - Commit: <full SHA>

@@ -355,30 +355,23 @@ WINDOWS RUNTIME
 
 40. Microsoft Visual C++ Runtime (x64)
    Purpose:
-   C and C++ runtime support for the Windows application
+   External runtime dependency for Windows releases
    License:
-   Microsoft Visual Studio License Terms - Distributable Code
+   Microsoft Software License Terms for the Visual C++ Redistributable
    Copyright:
    Copyright (c) Microsoft Corporation. All rights reserved.
-   Files installed alongside NeneEngine.exe:
-   msvcp140.dll, msvcp140_2.dll, vcruntime140.dll, vcruntime140_1.dll
 
-   These DLLs are supplied for use with NeneEngine. The NeneEngine license
-   grants no independent rights to modify or redistribute Microsoft code.
-   Permission to redistribute the application with these DLLs does not
-   extend to distributing the DLLs separately or with another application.
+   NeneEngine does not bundle the Visual C++ runtime DLLs or installer.
+   Install or update the Microsoft Visual C++ Redistributable (v14, x64)
+   directly from Microsoft if needed. The installed version must be at
+   least as recent as the MSVC build tools used to build the application.
+   https://aka.ms/vc14/vc_redist.x64.exe
+   https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 
-   If you ship your own application, check the terms for your licensed
-   Visual Studio version and edition. Use only eligible, unmodified
-   redistributable files. Do not ship debug or pre-release runtimes.
-   Your application must add significant primary functionality. You
-   must require distributors and external end users to agree to terms
-   that protect the runtime at least as much as the applicable Microsoft
-   terms. Do not imply Microsoft endorsement. See the applicable terms
-   for additional obligations, including the indemnity provision in
-   Visual Studio Community 2026.
-
-   License terms and lists of redistributable files:
+   Microsoft licenses the runtime separately. The NeneEngine license
+   grants no rights to redistribute Microsoft code. If you package the
+   runtime with your own application, consult the terms and redistribution
+   list for your Visual Studio version and edition:
    https://visualstudio.microsoft.com/license-terms/
    https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
    https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
