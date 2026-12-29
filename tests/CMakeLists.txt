@@ -1,3 +1,8 @@
+if(CMAKE_GENERATOR MATCHES "^Ninja")
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS nene_test_link=1)
+    set(CMAKE_JOB_POOL_LINK nene_test_link)
+endif()
+
 add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
     ecs/AsyncMeshGeometryTests.cpp
     ecs/VisibilityRegistryTests.cpp

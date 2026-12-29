@@ -102,6 +102,7 @@ add_library(NeneEditor STATIC
 add_library(Nene::Editor ALIAS NeneEditor)
 
 set(NENEENGINE_IMGUIZMO_DIR "${PROJECT_SOURCE_DIR}/external/imguizmo/src")
+set_source_files_properties("${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_sources(NeneEditor PRIVATE
     "${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.cpp"
     "${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.h"

@@ -68,6 +68,15 @@ target_link_libraries(NeneRuntime
 
 add_subdirectory(Editor)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    foreach(target NeneEditor NeneECS NeneScene)
+        target_precompile_headers(${target} PRIVATE <entt/entt.hpp> <glm/glm.hpp>)
+    endforeach()
+    target_precompile_headers(NeneEditor PRIVATE <imgui.h> <EASTL/vector.h> <EASTL/unordered_map.h>)
+    target_precompile_headers(NeneScene PRIVATE <nlohmann/json.hpp>)
+    target_precompile_headers(NeneScripting PRIVATE <sol/sol.hpp>)
+endif()
+
 # Recompile build metadata consumers when HEAD changes without reconfiguring.
 set_property(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
