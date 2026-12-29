@@ -8,7 +8,6 @@ on:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
-      - 'assets/readme/**'
 
 permissions:
   contents: read

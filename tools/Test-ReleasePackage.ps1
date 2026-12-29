@@ -114,6 +114,19 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $runtimeZip = [System.IO.Compression.ZipFile]::OpenRead($archive.FullName)
 try {
     $runtimeBuildInfo = Read-ZipBuildInfo $runtimeZip $archive.Name 'NeneEngine.exe'
+    $manifest = Join-Path $PSScriptRoot '../packaging/runtime-assets.txt'
+    $expectedAssets = Get-Content -LiteralPath $manifest -Encoding UTF8
+    $actualAssets = @($runtimeZip.Entries | Where-Object {
+        $_.Name -and $_.FullName -match '^[^/]+/assets/'
+    } | ForEach-Object { $_.FullName -replace '^[^/]+/', '' })
+    $differences = Compare-Object $expectedAssets $actualAssets -CaseSensitive
+    if ($differences) {
+        $details = foreach ($difference in $differences) {
+            $reason = if ($difference.SideIndicator -eq '<=') { 'Missing' } else { 'Unexpected' }
+            "$reason asset: $($difference.InputObject)"
+        }
+        throw "Runtime assets differ from the manifest.`n$($details -join "`n")"
+    }
 }
 finally {
     $runtimeZip.Dispose()

@@ -40,7 +40,7 @@ target_compile_definitions(NeneBuildInfo INTERFACE
 )
 
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc" PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/assets/icons/app.ico"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.ico"
 )
 
 target_sources(NeneEngine PRIVATE
