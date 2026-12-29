@@ -1,27 +1,14 @@
 add_executable(NeneVisibilityTests EXCLUDE_FROM_ALL
     ecs/AsyncMeshGeometryTests.cpp
     ecs/VisibilityRegistryTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorHistory.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneSnapshot.cpp"
 )
 target_compile_definitions(NeneVisibilityTests PRIVATE NENE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-target_link_libraries(NeneVisibilityTests PRIVATE Nene::ECS Nene::Scene Nene::Scripting)
+target_link_libraries(NeneVisibilityTests PRIVATE Nene::Editor Nene::ECS Nene::Scene Nene::Scripting)
 
 add_executable(NeneScriptingTests EXCLUDE_FROM_ALL
     scripting/LuaSandboxTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorHistory.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorPlayActions.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorScriptActions.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorScriptReloadFlow.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/InspectorScriptEdits.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneSnapshot.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSelection.cpp"
-    "${PROJECT_SOURCE_DIR}/src/GameStates/GameStateMachine.cpp"
-    "${PROJECT_SOURCE_DIR}/src/GameStates/PauseState.cpp"
-    "${PROJECT_SOURCE_DIR}/src/GameStates/PlayState.cpp"
 )
-target_link_libraries(NeneScriptingTests PRIVATE Nene::Input Nene::Scene Nene::Scripting Diligent-Imgui)
+target_link_libraries(NeneScriptingTests PRIVATE Nene::Editor Nene::GameStates Nene::Input Nene::Scene Nene::Scripting)
 set_target_properties(NeneScriptingTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripting-tests"
 )
@@ -57,27 +44,9 @@ neneengine_deploy_render_runtime(NeneRenderTests)
 
 add_executable(NeneEditorTests EXCLUDE_FROM_ALL
     editor/MultiSelectionTests.cpp
-    "${PROJECT_SOURCE_DIR}/src/Editor/Commands/DeleteEntitiesCommand.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/Commands/DuplicateEntitiesCommand.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/Commands/GroupTransformCommand.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/Commands/ReparentEntityCommand.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorEntityActions.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorHistory.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorPanelState.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneActions.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSceneSnapshot.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorSelection.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorTitleBar.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/EditorUnsavedSceneFlow.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/GroupTranslation.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/HierarchyMotionTracker.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/HierarchyReparentDrag.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/HierarchyTreeQueries.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/InspectorMaterialEdits.cpp"
-    "${PROJECT_SOURCE_DIR}/src/Editor/ViewportTransformEdit.cpp"
 )
 target_include_directories(NeneEditorTests PRIVATE "${PROJECT_SOURCE_DIR}/src/Editor")
-target_link_libraries(NeneEditorTests PRIVATE Nene::Scene Diligent-Imgui)
+target_link_libraries(NeneEditorTests PRIVATE Nene::Editor)
 add_test(NAME editor.multi-selection COMMAND NeneEditorTests)
 
 add_test(NAME ecs.visibility COMMAND NeneVisibilityTests)

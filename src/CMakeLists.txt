@@ -31,14 +31,12 @@ add_executable(NeneEngine WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc"
     "${CMAKE_CURRENT_BINARY_DIR}/NeneEngineVersion.rc"
 )
-add_dependencies(NeneEngine NeneEngineBuildInfo)
-
-# Recompile the BuildInfo consumers when the generator changes HEAD metadata.
-set_property(SOURCE
-    "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/App/AppBootstrapService.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Editor/EditorAboutWindow.cpp"
-    APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}"
+add_library(NeneBuildInfo INTERFACE)
+add_dependencies(NeneBuildInfo NeneEngineBuildInfo)
+target_include_directories(NeneBuildInfo INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_compile_definitions(NeneBuildInfo INTERFACE
+    NENEENGINE_VERSION="${PROJECT_VERSION}"
+    NENEENGINE_BUILD_CONFIGURATION="${build_configuration}"
 )
 
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc" PROPERTIES
@@ -55,50 +53,29 @@ add_subdirectory(Graphics)
 add_subdirectory(ECS)
 add_subdirectory(Scene)
 add_subdirectory(Scripting)
-add_subdirectory(App)
-add_subdirectory(Editor)
-add_subdirectory(Platform)
 add_subdirectory(GameStates)
 
-target_include_directories(NeneEngine
-    PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
-        "${CMAKE_CURRENT_BINARY_DIR}/generated"
+add_library(NeneRuntime STATIC)
+add_library(Nene::Runtime ALIAS NeneRuntime)
+add_subdirectory(App)
+add_subdirectory(Platform)
+
+target_compile_features(NeneRuntime PUBLIC cxx_std_20)
+target_include_directories(NeneRuntime PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(NeneRuntime
+    PUBLIC Nene::Core Nene::Input Nene::Graphics Nene::ECS Nene::Scene Nene::Scripting Nene::GameStates
 )
 
-set(NENEENGINE_IMGUIZMO_DIR "${CMAKE_SOURCE_DIR}/external/imguizmo/src")
-target_sources(NeneEngine PRIVATE
-    "${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.cpp"
-    "${NENEENGINE_IMGUIZMO_DIR}/ImGuizmo.h"
-)
-target_include_directories(NeneEngine PRIVATE "${NENEENGINE_IMGUIZMO_DIR}")
+add_subdirectory(Editor)
 
-target_compile_definitions(NeneEngine PRIVATE
-    NENEENGINE_VERSION="${PROJECT_VERSION}"
-    NENEENGINE_BUILD_CONFIGURATION="${build_configuration}"
+# Recompile build metadata consumers when HEAD changes without reconfiguring.
+set_property(SOURCE
+    "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/App/AppBootstrapService.cpp"
+    APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}"
 )
 
-target_link_libraries(NeneEngine
-    PRIVATE
-        Nene::Core
-        Nene::Input
-        Nene::Geometry
-        Nene::Animation
-        Nene::Loaders
-        Nene::Graphics
-        Nene::ECS
-        Nene::Scene
-        Nene::Scripting
-        spdlog::spdlog
-        nlohmann_json::nlohmann_json
-        EASTL
-        EnTT::EnTT
-        glm::glm
-        Jolt::Jolt
-        Diligent-Imgui
-		comdlg32
-)
-
+target_link_libraries(NeneEngine PRIVATE Nene::Runtime Nene::Editor NeneBuildInfo)
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
 neneengine_deploy_app_runtime()
