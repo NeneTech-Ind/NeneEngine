@@ -1,7 +1,12 @@
 ![NeneEngine](docs/assets/banner.png)
 
 <p align="center">
-  <a href="LICENSE.txt"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-6B3FC4?labelColor=1E1A24"></a>
+  <a href="LICENSE.txt"><img alt="NeneEngine Non-Commercial License 1.0" src="https://img.shields.io/badge/license-Non--Commercial%201.0-6B3FC4?labelColor=1E1A24"></a>
+  <a href="LICENSE.txt"><img alt="commercial use: restricted" src="https://img.shields.io/badge/commercial%20use-restricted-C44545?labelColor=1E1A24"></a>
+  <a href="LICENSE.txt"><img alt="attribution: required" src="https://img.shields.io/badge/attribution-required-39865A?labelColor=1E1A24"></a>
+</p>
+
+<p align="center">
   <a href="#getting-started"><img alt="platform: windows" src="https://img.shields.io/badge/platform-windows-6B3FC4?labelColor=1E1A24"></a>
   <a href="https://en.cppreference.com/w/cpp/20"><img alt="C++: 20" src="https://img.shields.io/badge/C%2B%2B-20-6B3FC4?logo=cplusplus&logoColor=F4EDF2&labelColor=1E1A24"></a>
   <a href="https://github.com/NeneTech-Ind/NeneEngine/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/NeneTech-Ind/NeneEngine/main?color=6B3FC4&labelColor=1E1A24&label=last%20commit"></a>
@@ -205,4 +210,8 @@ We also use AI to generate mascot illustrations for stickers and banners, based 
 
 <img align="right" width="96" alt="" src="docs/assets/stickers/mascot_heart.png">
 
-NeneEngine is released under the [MIT License](LICENSE.txt). Third-party libraries, fonts, icons and models keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+The [NeneEngine Non-Commercial License 1.0](LICENSE.txt) allows you to use, modify and distribute the engine for non-commercial purposes with attribution. Commercial use requires prior written permission from the relevant copyright holders.
+
+Keep the credit in section 3 with your project and display it when you share the project. Include `LICENSE.txt` whenever you distribute the engine, including a runtime bundled with a game.
+
+Third-party libraries, fonts, icons and models keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

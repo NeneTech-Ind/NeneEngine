@@ -1,21 +1,92 @@
-MIT License
+NeneEngine Non-Commercial License 1.0
 
-Copyright (c) 2026 Vlasov Daniil, Shabanov Timofey
+Copyright (c) 2026-2027 Vlasov Daniil, Shabanov Timofey
+https://github.com/NeneTech-Ind/NeneEngine
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Scope and permissions
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+"Engine" means the NeneEngine source code, binaries, tools, documentation
+and assets supplied under this license, including any portion of them
+incorporated into a modified version or another project. Third-party
+components remain subject to their own terms. See THIRD_PARTY_NOTICES.txt
+and the license files supplied with those components.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Subject to the conditions below, the copyright holders grant you a worldwide,
+non-exclusive, royalty-free license to use, study, copy, modify and distribute
+the Engine in source or binary form for non-commercial purposes. You may
+create, run, publish and distribute non-commercial games, applications and
+other works made with the Engine ("Projects").
+
+You retain your rights in your original work. You may choose your own terms
+for that work and need not disclose your source code. Any Engine code or
+assets included in your work remain subject to this license.
+
+2. Non-commercial use
+
+You may use the Engine only for purposes that are not directed toward
+commercial advantage or financial compensation, directly or indirectly,
+for yourself or anyone else. Permitted uses include personal experiments,
+education, research and free public releases that meet this condition.
+
+Commercial use requires separate prior written permission from the relevant
+copyright holders. This includes selling or renting the Engine or a Project,
+charging for access, offering paid content or in-app purchases, earning
+advertising or sponsorship revenue from a Project, doing paid client work,
+and using the Engine for internal business operations or product promotion.
+Making a Project available free of charge does not by itself make its use
+non-commercial.
+
+Voluntary donations with no benefits in return and prizes awarded for
+game jam entries do not by themselves make an otherwise non-commercial
+use commercial.
+
+3. Attribution and distribution
+
+Keep this license, the original copyright notices and the project URL
+with every copy of the Engine, including private and modified copies.
+For private Projects, keep the credit below in the project files. You
+do not have to publish a private Project.
+
+Whenever you distribute any part of the Engine, including a runtime bundled
+with a Project, give each recipient a copy of this license and preserve
+the applicable third-party notices. Identify any changes you made to the
+Engine in the source files or accompanying documentation. In a distributed
+fork, also identify NeneEngine as the original project and link to the
+repository above in the README or equivalent documentation.
+
+Whenever you share, publish, publicly demonstrate or provide access to
+a Project, include the following legible credit, even if you distribute
+no Engine files:
+
+    Powered by NeneEngine
+    Copyright (c) 2026 Vlasov Daniil, Shabanov Timofey
+    https://github.com/NeneTech-Ind/NeneEngine
+
+Place the credit in the Project's credits or About screen. If neither
+exists, place it in accompanying documentation, on the Project page or
+in a description visible to the audience. Do not imply that the original
+authors endorse your work.
+
+4. Duration and termination
+
+This license applies for the duration of copyright unless you breach its
+terms. If you do, your rights under this license terminate automatically.
+They are reinstated if you correct the breach within 30 days after first
+learning of it. Otherwise, reinstatement requires written permission from
+the relevant copyright holders. Termination does not affect the rights of
+recipients who comply with this license.
+
+5. Other rights
+
+All rights not expressly granted are reserved. This license does not
+restrict rights you have under applicable law or cancel rights previously
+granted to you under another license.
+
+6. Disclaimer of warranty and limitation of liability
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE ENGINE IS PROVIDED "AS IS",
+WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE AUTHORS AND COPYRIGHT HOLDERS
+ARE NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE
+ENGINE OR ITS USE, WHETHER IN CONTRACT, TORT OR OTHERWISE.
