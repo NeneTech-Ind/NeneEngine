@@ -70,6 +70,14 @@
             "cacheVariables": {
                 "BUILD_TESTING": "ON"
             }
+        },
+        {
+            "name": "x64-release-no-pch",
+            "displayName": "x64 Release with tests without precompiled headers",
+            "inherits": "x64-release-tests",
+            "cacheVariables": {
+                "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -97,6 +105,11 @@
             "name": "release-tests",
             "configurePreset": "x64-release-tests",
             "targets": ["check-tests"]
+        },
+        {
+            "name": "release-no-pch",
+            "configurePreset": "x64-release-no-pch",
+            "targets": ["NeneEngine", "check-tests"]
         },
         {
             "name": "debug-render",
