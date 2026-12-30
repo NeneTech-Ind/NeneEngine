@@ -84,6 +84,10 @@ add_executable(NeneInputTests EXCLUDE_FROM_ALL
 target_link_libraries(NeneInputTests PRIVATE Nene::Input)
 add_test(NAME input.device COMMAND NeneInputTests)
 
+add_test(NAME assets.runtime COMMAND Python3::Interpreter "${runtime_asset_validator}")
+add_test(NAME assets.validator COMMAND Python3::Interpreter -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/test_runtime_assets.py")
+
 add_custom_target(check-tests
     COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG>
         --output-on-failure --no-tests=error
