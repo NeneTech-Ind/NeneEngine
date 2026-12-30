@@ -12,7 +12,12 @@ permissions:
 
 jobs:
   build:
+    if: github.event.deleted == false
     name: Windows x64 RelWithDebInfo
+    timeout-minutes: 90
+    concurrency:
+      group: windows-release-build-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref_type == 'branch' }}
     runs-on: windows-2022
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -31,6 +36,38 @@ jobs:
           ref: ${{ github.sha }}
           submodules: recursive
           persist-credentials: false
+
+      - name: Validate release tag before configuring Windows
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Expected a vX.Y.Z release tag, got '$tag'."
+          }
+
+          $project = Get-Content -Raw -LiteralPath CMakeLists.txt
+          if ($project -notmatch '(?m)^\s*project\s*\(\s*NeneEngine\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)(?=\s|\))') {
+            throw 'Cannot determine the NeneEngine project version from CMakeLists.txt.'
+          }
+          $version = $Matches[1]
+          if ($tag -cne "v$version") {
+            throw "Tag '$tag' does not match CMake version '$version'."
+          }
+
+          $repo = $env:GITHUB_REPOSITORY
+          $tagRef = gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
+          if ($tagRef.object.type -cne 'tag') {
+            throw "Expected an annotated tag at '$tag'."
+          }
+          $tagCommit = gh api "repos/$repo/git/tags/$($tagRef.object.sha)" | ConvertFrom-Json
+          $sha = git rev-parse --verify "${env:GITHUB_SHA}^{commit}"
+          $checkoutSha = git rev-parse --verify HEAD
+          if ($tagCommit.object.type -cne 'commit' -or $tagCommit.object.sha -cne $sha -or $checkoutSha -cne $sha) {
+            throw "Tag '$tag' must point directly to the pushed commit '$env:GITHUB_SHA'."
+          }
 
       - name: Set up Windows build environment
         uses: ./.github/actions/setup-windows-build

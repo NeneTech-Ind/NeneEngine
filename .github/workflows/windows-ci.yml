@@ -1,10 +1,11 @@
 name: Windows CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
-      - '*/*'
-      - 'release/**'
+      - 'main'
+      - '*/**'
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    if: github.event.deleted == false
+    if: github.event_name == 'workflow_dispatch' || github.event.deleted == false
     name: Windows x64 ${{ matrix.config }}
     runs-on: windows-2022
     timeout-minutes: 60
