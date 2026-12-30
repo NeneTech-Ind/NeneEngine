@@ -18,7 +18,8 @@ Set-Location ../NeneEngine-package-X.Y.Z
 git -c core.longpaths=true submodule update --init --recursive
 
 cmake --preset x64-relwithdebinfo
-cmake --build out/build/x64-relwithdebinfo --config RelWithDebInfo
+cmake --build --preset relwithdebinfo
+cmake --build --preset relwithdebinfo-tests
 cpack --config out/build/x64-relwithdebinfo/CPackConfig.cmake -C RelWithDebInfo
 
 $expectedSha = git rev-parse --verify 'vX.Y.Z^{commit}'

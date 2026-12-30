@@ -69,7 +69,7 @@ target_link_libraries(NeneRuntime
 
 add_subdirectory(Editor)
 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
     foreach(target NeneEditor NeneECS NeneScene)
         target_precompile_headers(${target} PRIVATE <entt/entt.hpp> <glm/glm.hpp>)
     endforeach()
