@@ -1,16 +1,39 @@
-Asset: Momosuzu Nene
-Local path: assets/models/momosuzu_nene_posed
+Momosuzu Nene - unofficial fan model
+====================================
 
-Source:
+"Momosuzu Nene" by kingBobston on Sketchfab
 https://sketchfab.com/3d-models/momosuzu-nene-4e05b1f2fb704a9586756f48e2f539e7
+The artist thanks Deda (chained_tan) for guidance:
+https://sketchfab.com/ch_fren
 
-Author:
-kingBobston
-
-License:
+Original model and texture
+--------------------------
 Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The NeneEngine glTF adaptation uses one copy of the original posed mesh
-and its texture. The project added a skeleton, skin weights and the Idle,
-Move and Action clips. These animations are not part of the original model.
+NeneEngine uses a posed mesh and its texture. The glTF adaptation adds
+a new skeleton, skin weights and three animation clips (Idle, Move and
+Action). These additions were made for NeneEngine by the project team.
+
+When sharing the model or an adaptation, credit kingBobston, link to the
+source and license, and identify changes, including earlier modifications.
+Retain any supplied copyright, license and warranty notices. Do not imply
+endorsement or impose additional restrictions on the CC-licensed material.
+The original material is provided without warranties under CC BY 4.0.
+
+Character rights
+----------------
+Momosuzu Nene is a hololive character. This fan work is unofficial and
+is not endorsed by COVER Corporation. CC BY 4.0 permits commercial use
+of the rights licensed by the model author. Neither that license nor
+permission to use NeneEngine grants separate rights to the character.
+
+See COVER Corporation's Overall Guidelines and Derivative Works Guidelines
+for Digital Games: https://hololivepro.com/en/terms/
+
+COVER's general guidelines cover fan and hobby activities and exclude
+business purposes and corporate activities. Do not present fan works as
+official. Paid derivative digital games require prior approval through
+holo Indie. Adult derivative digital games may not be published or
+distributed. Check the current guidelines and obtain any other necessary
+permissions before distributing a project featuring this character.

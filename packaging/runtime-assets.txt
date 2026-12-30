@@ -11,6 +11,7 @@ assets/benchmarks/render_workload/pattern_3.texture.json
 assets/benchmarks/render_workload/pyramid.obj
 assets/benchmarks/render_workload/quad.obj
 assets/config/engine.json
+assets/engine/BRANDING.txt
 assets/engine/editor/about_banner.jpg
 assets/engine/editor/mascot/mascot_happy_256.png
 assets/engine/editor/mascot/mascot_scared_256.png

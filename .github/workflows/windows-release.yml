@@ -217,8 +217,10 @@ jobs:
           $title = "NeneEngine $tag"
           $runUrl = "$env:GITHUB_SERVER_URL/$repo/actions/runs/$env:GITHUB_RUN_ID"
           $notes = @(
-            "Download $runtimeName from Assets, extract it, and run NeneEngine.exe."
-            'Requires 64-bit Windows 10 or 11 and DirectX 12.'
+            'Requires 64-bit Windows 10 or 11, a DirectX 12 GPU and the Microsoft Visual C++ Redistributable (v14, x64).'
+            ''
+            '1. Install or update the [Visual C++ Redistributable x64](https://aka.ms/vc14/vc_redist.x64.exe) if needed. The ZIP does not include it.'
+            "2. Download $runtimeName from Assets, extract it into an empty folder and run NeneEngine.exe."
             ''
             "- Build ID: $buildId"
             "- Commit: $sha"

@@ -1,21 +1,30 @@
-PaRappa Anime Design model notice
-=================================
+PaRappa (Anime Design) - unofficial fan model
+============================================
 
-Source:
+Model and textures: CrashinAbox (also known as Aksu)
+Additional credits as listed by The Models Resource: AxuXB
+Source: The Models Resource, Custom / Edited, asset 318899
 https://models.spriters-resource.com/custom_edited/parappatherappercustoms/asset/318899/
+Terms of use: https://models.spriters-resource.com/page/tou/
 
-Local files:
-assets/models/parappa_anime/PaRappa The Rapper/
+The original model files and textures are in "PaRappa The Rapper/".
+The author's original note is included as "READ ME PLEASE.txt".
+NeneEngine supplies the demo configuration and texture metadata.
 
-Author / uploader credit:
-CrashinAbox, also credited in the bundled README as Aksu.
+Use and redistribution
+----------------------
+The Models Resource allows non-commercial use of custom work with artist
+credit, subject to the submission's own terms and applicable rights.
+Credit CrashinAbox (Aksu), retain the additional credit to AxuXB and
+identify The Models Resource as the source when sharing these files.
 
-Original bundled note:
-"PaRappa, but modeled after his anime design."
-"This model was made from scratch by me, using Blender 2.79."
-"Created by CrashinAbox (a.k.a Aksu)"
+The site's commercial-use restrictions cover paid releases, in-app
+purchases, advertising, monetized videos and distribution on established
+marketplaces such as Steam, Google Play and the App Store, even for free
+downloads. The site's exception for commercial use of custom work with
+artist permission does not clear rights in a third party's character.
 
-Character notice:
-PaRappa the Rapper is a Sony / NanaOn-Sha property. This repository includes this
-fan-made model only as a local demo asset; review the original source page and
-rights before redistributing or using it commercially.
+PaRappa the Rapper is a Sony / NanaOn-Sha property. This fan model is
+unofficial. Neither the model credit nor permission to use NeneEngine
+grants rights to the character. Obtain any necessary permissions from
+the artist and relevant rights holders before use outside these terms.

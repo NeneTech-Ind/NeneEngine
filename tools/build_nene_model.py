@@ -222,7 +222,12 @@ def build():
             samplers.append(dict(input=times if len(values)>1 else zero, output=output, interpolation="LINEAR"))
         animations.append(dict(name=name, channels=channels, samplers=samplers))
 
-    document = dict(asset=dict(version="2.0", generator="NeneEngine", copyright="kingBobston, CC BY 4.0, adapted by NeneEngine"),
+    credit = ("Momosuzu Nene by kingBobston "
+              "(https://sketchfab.com/3d-models/momosuzu-nene-4e05b1f2fb704a9586756f48e2f539e7), "
+              "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). "
+              "Rig, skin weights and animation clips added by NeneEngine. "
+              "Unofficial fan work. Character guidelines: https://hololivepro.com/en/terms/")
+    document = dict(asset=dict(version="2.0", generator="NeneEngine", copyright=credit),
                     scene=0, scenes=[dict(nodes=[0])], nodes=nodes, skins=[skin], animations=animations,
                     meshes=[dict(name="Nene", primitives=[primitive])],
                     materials=[dict(name="Super_Nenechi", doubleSided=True, alphaMode="MASK",

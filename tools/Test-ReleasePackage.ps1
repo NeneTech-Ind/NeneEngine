@@ -34,6 +34,128 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Assert-NoBundledVCRuntime($Zip, [string]$ArchiveName) {
+    $runtimeFiles = @($Zip.Entries | Where-Object {
+        $_.FullName -match '(^|[\\/])(?:(?:msvcp|vcruntime|concrt|vcomp|vccorlib|vcamp)14\d\w*\.dll|vc_redist\.\w+\.exe)$'
+    })
+    if ($runtimeFiles.Count -gt 0) {
+        throw "Microsoft Visual C++ Runtime must be installed separately. Found in '$ArchiveName': $($runtimeFiles.FullName -join ', ')."
+    }
+}
+
+function Test-PackageNotices([System.IO.FileInfo]$Executable, [string[]]$Assets) {
+    $branding = 'assets/engine/BRANDING.txt'
+    $assetNotices = @($Assets | Where-Object { $_ -match '\.txt$' })
+    if ($assetNotices -cnotcontains $branding) {
+        throw "Missing $branding in the runtime asset manifest."
+    }
+
+    $texts = @{}
+    foreach ($name in (@('LICENSE.txt', 'THIRD_PARTY_NOTICES.txt') + $assetNotices)) {
+        $path = Join-Path $Executable.DirectoryName $name
+        $actual = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+        if ([string]::IsNullOrWhiteSpace($actual)) {
+            throw "Empty package notice: '$name'."
+        }
+        $source = Join-Path $PSScriptRoot "../$name"
+        $expected = Get-Content -LiteralPath $source -Raw -Encoding UTF8
+        $texts[$name] = $actual -replace '\r\n', "`n"
+        if ($texts[$name] -cne ($expected -replace '\r\n', "`n")) {
+            throw "Package notice differs from the checkout: '$name'."
+        }
+    }
+
+    $licenseLines = $texts['LICENSE.txt'] -split "`n"
+    $copyright = @($licenseLines | Where-Object { $_ -cmatch '^Copyright \(c\) \d{4}(-\d{4})? .+' })
+    $credit = @($licenseLines | Where-Object { $_ -cmatch '^\s+Copyright ' })
+    if ($copyright.Count -ne 1 -or $credit.Count -ne 1 -or $credit[0].Trim() -cne $copyright[0]) {
+        throw 'LICENSE.txt must use the same copyright in its header and attribution.'
+    }
+    if (($texts[$branding] -split "`n") -cnotcontains $copyright[0] -or
+        $Executable.VersionInfo.LegalCopyright -cne $copyright[0]) {
+        throw 'Copyright mismatch between LICENSE.txt, BRANDING.txt and NeneEngine.exe.'
+    }
+
+    $notices = $texts['THIRD_PARTY_NOTICES.txt']
+    if (-not $notices.Contains($branding)) {
+        throw "Missing reference to '$branding' in THIRD_PARTY_NOTICES.txt."
+    }
+    $references = @($notices -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -cmatch '^assets/.+\.txt$' })
+    $licenses = @($assetNotices | Where-Object { $_ -match '[/_]license\.txt$' })
+    foreach ($name in $licenses) {
+        if ($references -cnotcontains $name) {
+            throw "Missing reference to '$name' in THIRD_PARTY_NOTICES.txt."
+        }
+    }
+    foreach ($name in $references) {
+        if ($assetNotices -cnotcontains $name) {
+            throw "THIRD_PARTY_NOTICES.txt references an unpackaged asset notice: '$name'."
+        }
+    }
+    Write-Output "Package notice check passed: $($texts.Count) files, including $($licenses.Count) asset licenses."
+}
+
+function Test-LibraryLicenses([string]$PackageRoot) {
+    $root = Join-Path $PackageRoot 'licenses'
+    $entries = @{}
+    foreach ($line in Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS')) {
+        if ($line -cnotmatch '^([0-9a-f]{64})  ((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)$') {
+            throw "Invalid entry in licenses/SHA256SUMS: '$line'."
+        }
+        $digest = $Matches[1]
+        $name = $Matches[2]
+        if ($entries.ContainsKey($name)) {
+            throw "Duplicate library license: '$name'."
+        }
+        $entries[$name] = $digest
+        $path = Join-Path $root $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+            throw "Missing or empty library license: '$name'."
+        }
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $digest) {
+            throw "Library license checksum mismatch: '$name'."
+        }
+    }
+
+    $required = @('DiligentEngine/License.txt', 'imgui/LICENSE.txt', 'imguizmo/LICENSE', 'ozz-animation/LICENSE.md')
+    $notices = Get-Content -LiteralPath (Join-Path $PackageRoot 'THIRD_PARTY_NOTICES.txt') -Encoding UTF8
+    foreach ($line in $notices) {
+        if ($line.Trim() -match '^licenses/(vcpkg/[^/]+/copyright)$' -and $Matches[1] -ne 'vcpkg/tracy/copyright') {
+            $required += $Matches[1]
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $PackageRoot 'TracyClient.dll')) {
+        $required += 'vcpkg/tracy/copyright'
+    }
+    if (Test-Path -LiteralPath (Join-Path $PackageRoot 'WinPixEventRuntime.dll')) {
+        $required += 'WinPixEventRuntime/license.txt', 'WinPixEventRuntime/ThirdPartyNotices.txt'
+    }
+    $supplemental = @(
+        'imgui/ProggyClean-LICENSE.txt'
+        'imgui/Japanese-glyph-ranges.txt'
+        'imguizmo/ImGuizmo-source-LICENSE.txt'
+    )
+    foreach ($name in ($required + $supplemental)) {
+        if (-not $entries.ContainsKey($name)) {
+            throw "Required library license missing from licenses/SHA256SUMS: '$name'."
+        }
+    }
+    # Compare against the checkout even if the packaged checksums were regenerated.
+    $noticePaths = $notices | ForEach-Object { $_.Trim() }
+    foreach ($name in $supplemental) {
+        if ($noticePaths -cnotcontains "licenses/$name") {
+            throw "Missing reference to 'licenses/$name' in THIRD_PARTY_NOTICES.txt."
+        }
+        $source = Join-Path $PSScriptRoot "../packaging/licenses/$name"
+        $expected = Get-Content -LiteralPath $source -Raw -Encoding UTF8
+        $actual = Get-Content -LiteralPath (Join-Path $root $name) -Raw -Encoding UTF8
+        if (($actual -replace '\r\n', "`n") -cne ($expected -replace '\r\n', "`n")) {
+            throw "Packaged notice differs from packaging/licenses/$name."
+        }
+    }
+    Write-Output "Library license check passed: $($entries.Count) files."
+}
+
 function Read-ZipBuildInfo($Zip, [string]$ArchiveName, [string]$RootFile) {
     $entries = @($Zip.Entries | Where-Object Name -EQ 'build-info.json')
     $rootEntries = @($Zip.Entries | Where-Object Name -EQ $RootFile)
@@ -113,6 +235,7 @@ if ($ExpectedVersion -and $archiveVersion -ne $ExpectedVersion) {
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $runtimeZip = [System.IO.Compression.ZipFile]::OpenRead($archive.FullName)
 try {
+    Assert-NoBundledVCRuntime $runtimeZip $archive.Name
     $runtimeBuildInfo = Read-ZipBuildInfo $runtimeZip $archive.Name 'NeneEngine.exe'
     $manifest = Join-Path $PSScriptRoot '../packaging/runtime-assets.txt'
     $expectedAssets = Get-Content -LiteralPath $manifest -Encoding UTF8
@@ -154,6 +277,7 @@ if ($SymbolsPackagePath) {
 
     $symbolsZip = [System.IO.Compression.ZipFile]::OpenRead($symbolsArchive.FullName)
     try {
+        Assert-NoBundledVCRuntime $symbolsZip $symbolsArchive.Name
         $requiredSymbols = @('NeneEngine.pdb', 'GraphicsEngineD3D12_64r.pdb')
         foreach ($symbol in $requiredSymbols) {
             $entries = @($symbolsZip.Entries | Where-Object Name -EQ $symbol)
@@ -193,10 +317,7 @@ try {
         'README.txt'
         'LICENSE.txt'
         'THIRD_PARTY_NOTICES.txt'
-        'msvcp140.dll'
-        'msvcp140_2.dll'
-        'vcruntime140.dll'
-        'vcruntime140_1.dll'
+        'licenses/SHA256SUMS'
         'assets/config/engine.json'
         'assets/scenes/demo.json'
         'assets/scenes/stress/cube_hierarchy.json'
@@ -210,6 +331,8 @@ try {
         throw "Package is missing required files: $($missingFiles -join ', ')."
     }
 
+    Test-PackageNotices $executable $expectedAssets
+    Test-LibraryLicenses $packageRoot
     Invoke-EngineTest $executable '--smoke-test' (Join-Path $tempDirectory 'profile') 0
     Write-Output "Package smoke test passed: $($archive.Name)"
 

@@ -1,0 +1,41 @@
+NeneEngine artwork and branding
+===============================
+
+NeneEngine Non-Commercial License 1.0
+Copyright (c) 2026-2027 Vlasov Daniil, Shabanov Timofey
+https://github.com/NeneTech-Ind/NeneEngine
+
+The project distributes its original artwork under LICENSE.txt in the
+repository or package root. Section 3 specifies the credit to use when
+sharing a project. Keep the original notices when redistributing these
+assets and do not imply that the authors endorse your work.
+
+Project artwork
+---------------
+The editor uses the NeneEngine mascot in empty panels and on the About
+banner. The Windows application icon also depicts the mascot. NeneFont
+contains the directional pad logo used in the editor (U+F100).
+
+  assets/engine/editor/mascot/       Editor illustrations
+  assets/engine/editor/about_banner.jpg
+  assets/engine/fonts/nene_font.ttf  NeneFont logo glyph
+  src/resources/app.ico              Icon embedded in NeneEngine.exe
+  docs/assets/banner.png             README banner
+  docs/assets/stickers/              README mascot illustrations
+
+The team used AI tools to create or refine mascot illustrations based
+on the project's original design. The runtime package contains only the
+artwork used by the application.
+
+Third-party material
+--------------------
+The project license applies to the team's contributions to the editor
+screenshots in docs/assets/screenshots/. The screenshots also show
+Momosuzu Nene (model by kingBobston) and PaRappa (model by CrashinAbox,
+also known as Aksu, with additional credit to AxuXB).
+
+See assets/models/momosuzu_nene_posed/LICENSE.txt and
+assets/models/parappa_anime/LICENSE.txt for sources, modifications and
+character rights. The third-party fonts and Lucide icons retain their
+own licenses. See THIRD_PARTY_NOTICES.txt in the repository or package
+root for the corresponding notices.

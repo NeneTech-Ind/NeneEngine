@@ -12,8 +12,11 @@ Requirements
 
 - Windows 10 or 11, 64-bit
 - A graphics card with DirectX 12 support
+- Microsoft Visual C++ Redistributable (v14, x64)
 
-The runtime ZIP includes the Microsoft Visual C++ runtime DLLs.
+The ZIP does not include the Visual C++ runtime. If it is missing or
+outdated, install or update the x64 package from Microsoft before launch:
+https://aka.ms/vc14/vc_redist.x64.exe
 
 
 Run
@@ -75,6 +78,9 @@ prior written permission from the relevant copyright holders.
 
 See section 3 of LICENSE.txt for the required project credit. Include
 LICENSE.txt when distributing the engine or its runtime with a game.
+
+The same license covers the original mascot artwork, About banner,
+application icon and NeneFont logo. See assets/engine/BRANDING.txt.
 
 Third-party libraries, fonts, icons and models keep their own licenses,
 listed in THIRD_PARTY_NOTICES.txt.

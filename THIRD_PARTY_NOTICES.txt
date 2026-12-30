@@ -1,19 +1,13 @@
 THIRD-PARTY NOTICES
 ===================
 
-This project uses third-party open-source software.
+The Windows runtime package includes library licenses under licenses/.
+Paths below are relative to the directory containing NeneEngine.exe.
+See licenses/SHA256SUMS for the files installed under licenses/.
+The list includes installed vcpkg ports, including build tools that may
+not be linked into the executable.
 
-The list below reflects the dependencies that are currently integrated into the
-project through:
-- the vendored external/DiligentEngine subtree
-- the vendored external/imgui and external/imguizmo sources
-- the vendored external/ozz-animation sources
-- the vcpkg.json manifest
-- the current CMake configuration in CMakeLists.txt and src/CMakeLists.txt
-
-This file is intended as a practical notice document, not as a replacement for
-the original license texts. When distributing the project, keep the original
-license files referenced below.
+This software is based in part on the work of the Independent JPEG Group.
 
 
 INCLUDED COMPONENTS
@@ -24,70 +18,76 @@ INCLUDED COMPONENTS
    Rendering backend and graphics infrastructure
    License:
    Apache License 2.0
-   Local license file:
-   external/DiligentEngine/License.txt
+   Packaged license file:
+   licenses/DiligentEngine/License.txt
 
 2. Assimp
    Purpose:
    Model import (.obj, .fbx, etc.)
    License:
    BSD 3-Clause
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/assimp/copyright
+   Packaged license file:
+   licenses/vcpkg/assimp/copyright
 
 3. stb
    Purpose:
    Image loading (stb_image)
    License:
    MIT or Public Domain / Unlicense
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/stb/copyright
+   Packaged license file:
+   licenses/vcpkg/stb/copyright
 
 4. spdlog
    Purpose:
    Logging
    License:
    MIT
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/spdlog/copyright
+   Packaged license file:
+   licenses/vcpkg/spdlog/copyright
 
 5. GLM
    Purpose:
    Math library
    License:
    MIT or Happy Bunny License
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/glm/copyright
+   Packaged license file:
+   licenses/vcpkg/glm/copyright
 
 6. EnTT
    Purpose:
    ECS library
    License:
    MIT
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/entt/copyright
+   Packaged license file:
+   licenses/vcpkg/entt/copyright
 
 7. EASTL
    Purpose:
    Containers and utilities
    License:
    BSD 3-Clause
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/eastl/copyright
+   Packaged license file:
+   licenses/vcpkg/eastl/copyright
 
 8. nlohmann/json
    Purpose:
    JSON serialization
    License:
    MIT
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/nlohmann-json/copyright
+   Packaged license file:
+   licenses/vcpkg/nlohmann-json/copyright
 
 9. Momosuzu Nene 3D model
    Purpose:
    Demo mesh asset used by the sample application
    License:
-   Creative Commons Attribution 4.0 International (CC BY 4.0)
+   CC BY 4.0 - kingBobston (model); character subject to COVER guidelines
+   Source:
+   https://sketchfab.com/3d-models/momosuzu-nene-4e05b1f2fb704a9586756f48e2f539e7
+   License URL:
+   https://creativecommons.org/licenses/by/4.0/
+   Changes:
+   NeneEngine added a skeleton, skin weights and three animation clips.
    Local license file:
    assets/models/momosuzu_nene_posed/LICENSE.txt
 
@@ -97,7 +97,7 @@ INCLUDED COMPONENTS
    Source:
    https://models.spriters-resource.com/custom_edited/parappatherappercustoms/asset/318899/
    Author / uploader credit:
-   CrashinAbox (Aksu)
+   CrashinAbox (Aksu); additional credit: AxuXB - The Models Resource
    Local notice file:
    assets/models/parappa_anime/LICENSE.txt
 
@@ -107,8 +107,8 @@ INCLUDED COMPONENTS
    CPU frame and scope profiling
    License:
    BSD 3-Clause, BSD 2-Clause and MIT (bundled components)
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/tracy/copyright
+   Packaged license file:
+   licenses/vcpkg/tracy/copyright
 
 
 12. Jolt Physics
@@ -116,15 +116,19 @@ INCLUDED COMPONENTS
    Rigid body simulation and collision detection
    License:
    MIT
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/joltphysics/copyright
+   Packaged license file:
+   licenses/vcpkg/joltphysics/copyright
 
 
 13. Nunito font
    Purpose:
    Editor user interface text (Latin, Cyrillic)
    License:
-   SIL Open Font License 1.1
+   SIL OFL 1.1 - The Nunito Project Authors
+   Designer:
+   Vernon Adams
+   Source:
+   https://github.com/google/fonts/tree/main/ofl/nunito
    Local license file:
    assets/engine/fonts/nunito_license.txt
 
@@ -133,7 +137,11 @@ INCLUDED COMPONENTS
    Purpose:
    Editor monospaced numbers and paths
    License:
-   SIL Open Font License 1.1
+   SIL OFL 1.1 - The JetBrains Mono Project Authors
+   Designers:
+   Philipp Nurullin and Konstantin Bulenkov
+   Source:
+   https://github.com/JetBrains/JetBrainsMono
    Local license file:
    assets/engine/fonts/jetbrains_mono_license.txt
 
@@ -142,16 +150,21 @@ INCLUDED COMPONENTS
    Purpose:
    Editor Japanese text (subset: kana and JIS level 1 kanji)
    License:
-   SIL Open Font License 1.1
+   SIL OFL 1.1 - The Rounded M+ Project Authors
+   Source:
+   https://github.com/google/fonts/tree/main/ofl/roundedmplus1c
    Local license file:
    assets/engine/fonts/m_plus_rounded_1c_license.txt
 
 
 16. Lucide icons
    Purpose:
-   Editor icon font (subset of lucide-static 0.460.0 font)
+   Editor icon font (subset of lucide-static 0.460.0)
    License:
-   ISC (portions from Feather under MIT)
+   ISC - Lucide Contributors; MIT - Cole Bemis (Feather)
+   Sources:
+   https://github.com/lucide-icons/lucide/tree/0.460.0
+   https://github.com/feathericons/feather
    Local license file:
    assets/engine/fonts/lucide_icons_license.txt
 
@@ -161,17 +174,18 @@ INCLUDED COMPONENTS
    Editor user interface
    License:
    MIT
-   Local license file:
-   external/imgui/LICENSE.txt
+   Packaged license file:
+   licenses/imgui/LICENSE.txt
 
 
 18. ImGuizmo
    Purpose:
    Editor viewport transform gizmo
    License:
-   BSD 2-Clause
-   Local license file:
-   external/imguizmo/LICENSE
+   MIT - Cedric Guillemet and contributors
+   Packaged license files:
+   licenses/imguizmo/LICENSE
+   licenses/imguizmo/ImGuizmo-source-LICENSE.txt
 
 
 19. Lua
@@ -179,8 +193,8 @@ INCLUDED COMPONENTS
    Embedded scripting runtime
    License:
    MIT
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/lua/copyright
+   Packaged license file:
+   licenses/vcpkg/lua/copyright
 
 
 20. sol2
@@ -188,8 +202,8 @@ INCLUDED COMPONENTS
    C++ bindings for Lua
    License:
    MIT
-   Local license file:
-   out/build/x64-debug/vcpkg_installed/x64-windows/share/sol2/copyright
+   Packaged license file:
+   licenses/vcpkg/sol2/copyright
 
 
 21. WinPixEventRuntime (when render markers are enabled)
@@ -197,9 +211,6 @@ INCLUDED COMPONENTS
    Direct3D12 render stage annotations for RenderDoc and PIX
    License:
    MIT, with additional notices included in the NuGet package
-   Local license files:
-   out/build/<configuration>/WinPixEventRuntime/license.txt
-   out/build/<configuration>/WinPixEventRuntime/ThirdPartyNotices.txt
    Packaged license files:
    licenses/WinPixEventRuntime/license.txt
    licenses/WinPixEventRuntime/ThirdPartyNotices.txt
@@ -210,8 +221,6 @@ INCLUDED COMPONENTS
    Skeletal animation runtime and asset conversion libraries
    License:
    MIT
-   Local license file:
-   external/ozz-animation/LICENSE.md
    Packaged license file:
    licenses/ozz-animation/LICENSE.md
 
@@ -229,42 +238,201 @@ INCLUDED COMPONENTS
    assets/models/chibi_princess/LICENSE.txt
 
 
+24. enkiTS
+   Purpose:
+   Task scheduling
+   License:
+   zlib
+   Packaged license file:
+   licenses/vcpkg/enkits/copyright
+
+25. fmt
+   Purpose:
+   Text formatting for spdlog
+   License:
+   MIT
+   Packaged license file:
+   licenses/vcpkg/fmt/copyright
+
+26. EABase
+   Purpose:
+   Platform definitions for EASTL
+   License:
+   BSD 3-Clause
+   Packaged license file:
+   licenses/vcpkg/eabase/copyright
+
+27. Draco
+   Purpose:
+   Mesh compression support
+   License:
+   Apache License 2.0
+   Packaged license file:
+   licenses/vcpkg/draco/copyright
+
+28. poly2tri
+   Purpose:
+   Polygon triangulation
+   License:
+   BSD 3-Clause
+   Packaged license file:
+   licenses/vcpkg/jhasse-poly2tri/copyright
+
+29. kubazip
+   Purpose:
+   ZIP archive support
+   License:
+   MIT and bundled miniz notices
+   Packaged license file:
+   licenses/vcpkg/kubazip/copyright
+
+30. MiniZip
+   Purpose:
+   ZIP archive support
+   License:
+   zlib
+   Packaged license file:
+   licenses/vcpkg/minizip/copyright
+
+31. Clipper
+   Purpose:
+   Polygon clipping
+   License:
+   Boost Software License 1.0
+   Packaged license file:
+   licenses/vcpkg/polyclipping/copyright
+
+32. pugixml
+   Purpose:
+   XML parsing
+   License:
+   MIT
+   Packaged license file:
+   licenses/vcpkg/pugixml/copyright
+
+33. RapidJSON
+   Purpose:
+   JSON parsing
+   License:
+   MIT and bundled component notices
+   Packaged license file:
+   licenses/vcpkg/rapidjson/copyright
+
+34. UTF8-CPP
+   Purpose:
+   UTF-8 conversion
+   License:
+   Boost Software License 1.0
+   Packaged license file:
+   licenses/vcpkg/utfcpp/copyright
+
+35. zlib
+   Purpose:
+   Compression
+   License:
+   zlib
+   Packaged license file:
+   licenses/vcpkg/zlib/copyright
+
+36. DiligentCore third-party components
+   Purpose:
+   Hashing, shader utilities and image writing
+   License:
+   See individual notices for xxHash, DirectXShaderCompiler, GPUOpenShaderUtils and stb
+   Packaged license directory:
+   licenses/DiligentEngine/DiligentCore/ThirdParty/
+
+37. DiligentTools third-party components
+   Purpose:
+   Image loading, compression and JSON support
+   License:
+   See individual notices for libjpeg-9e, libpng, libtiff, stb, zlib and json
+   Packaged license directory:
+   licenses/DiligentEngine/DiligentTools/ThirdParty/
+
+38. ProggyClean.ttf
+   Purpose:
+   Default font embedded in Dear ImGui
+   License:
+   MIT - Tristan Grimmer
+   Source:
+   https://github.com/bluescan/proggyfonts
+   Packaged license file:
+   licenses/imgui/ProggyClean-LICENSE.txt
+
+39. Dear ImGui Japanese character ranges
+   Purpose:
+   Joyo and Jinmeiyo Kanji data in ImFontAtlas::GetGlyphRangesJapanese()
+   License:
+   CC BY 4.0 - Agency for Cultural Affairs and Ministry of Justice, Japan
+   Packaged attribution file:
+   licenses/imgui/Japanese-glyph-ranges.txt
+
+
+WINDOWS RUNTIME
+===============
+
+40. Microsoft Visual C++ Runtime (x64)
+   Purpose:
+   External runtime dependency for Windows releases
+   License:
+   Microsoft Software License Terms for the Visual C++ Redistributable
+   Copyright:
+   Copyright (c) Microsoft Corporation. All rights reserved.
+
+   NeneEngine does not bundle the Visual C++ runtime DLLs or installer.
+   Install or update the Microsoft Visual C++ Redistributable (v14, x64)
+   directly from Microsoft if needed. The installed version must be at
+   least as recent as the MSVC build tools used to build the application.
+   https://aka.ms/vc14/vc_redist.x64.exe
+   https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
+   Microsoft licenses the runtime separately. The NeneEngine license
+   grants no rights to redistribute Microsoft code. If you package the
+   runtime with your own application, consult the terms and redistribution
+   list for your Visual Studio version and edition:
+   https://visualstudio.microsoft.com/license-terms/
+   https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+   https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
+
+
 NOTES
 =====
 
-- DiligentEngine contains its own third-party subcomponents. The primary
-  project license is Apache 2.0, but additional notices for bundled
-  subcomponents are present under the external/DiligentEngine tree. If you
-  redistribute that subtree or binaries produced from it, review those nested
-  license files as well.
+- Tracy and WinPixEventRuntime are optional. Their notices apply when the
+  corresponding libraries are included.
 
-- spdlog notes a dependency on fmt. In the current build, fmt is present as a
-  transitive dependency in the vcpkg_installed tree.
+- Source checkouts keep supplemental Dear ImGui and ImGuizmo notices in
+  packaging/licenses/. The ImGuizmo source notice preserves the credits
+  from ImGuizmo.cpp and ImGuizmo.h alongside the repository license.
 
-- The bundled Momosuzu Nene model is sourced from Sketchfab and requires
-  attribution under CC BY 4.0. The local asset license file also records the
-  original source URL and author name.
+- Source checkouts keep library licenses in external/DiligentEngine,
+  external/imgui, external/imguizmo and external/ozz-animation. For vcpkg
+  packages, see vcpkg_installed/<triplet>/share/<port>/copyright in the
+  build directory.
 
-- The bundled PaRappa fan model is sourced from The Models Resource and is
-  credited to CrashinAbox / Aksu. PaRappa the Rapper is a Sony / NanaOn-Sha
-  property; review the original source page and rights before redistributing or
-  using the asset commercially.
+- The NeneFont logo glyph, application icon, mascot and banners are
+  NeneEngine artwork. See assets/engine/BRANDING.txt for the project
+  license and credits for third-party material in editor screenshots.
 
-- The vcpkg_installed paths above are build-tree paths for the current
-  workspace. If the build directory is regenerated elsewhere, the referenced
-  files may move, but the corresponding package copyright files should still
-  exist in the matching vcpkg_installed/<triplet>/share/<package>/ directories.
+- Nunito, JetBrains Mono and M PLUS Rounded 1c remain under the SIL Open
+  Font License 1.1, including subsets. Keep the corresponding copyright
+  notice and license with each font. The fonts may be bundled with
+  software but may not be sold on their own.
+  https://openfontlicense.org/open-font-license-official-text/
 
+- Keep both the Lucide ISC and Feather MIT notices with the editor icon
+  font. The engine's non-commercial terms do not replace the licenses
+  of these third-party fonts or icons.
 
-THIRD-PARTY SOURCE LOCATIONS
-============================
+- Both demo models are unofficial fan works. The engine license does not
+  grant rights to the characters. See the notices alongside each model
+  for credits, modifications and restrictions on use and redistribution.
 
-- Vendored dependencies:
-  external/DiligentEngine
-  external/imgui
-  external/imguizmo
-  external/ozz-animation
+- Momosuzu Nene: COVER Corporation's derivative works guidelines apply
+  separately from the model author's CC BY 4.0 license.
+  https://hololivepro.com/en/terms/
 
-- Manifest-managed dependencies:
-  vcpkg.json
-  out/build/x64-debug/vcpkg_installed/x64-windows/share
+- PaRappa the Rapper: Sony / NanaOn-Sha. The Models Resource restricts
+  commercial use, including free releases on established marketplaces.
+  https://models.spriters-resource.com/page/tou/
