@@ -7,6 +7,9 @@ add_library(NeneLoaders STATIC
     "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/SkeletonLoader.h"
     "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/SkinnedModelLoader.h"
     "${PROJECT_SOURCE_DIR}/include/Graphics/Loaders/TextureLoader.h"
+    # Skinning consumes imported models and is part of the skinned model API.
+    "${PROJECT_SOURCE_DIR}/include/Graphics/Runtime/MeshSkinning.h"
+    "${PROJECT_SOURCE_DIR}/src/Graphics/Runtime/MeshSkinning.cpp"
     AnimatedModelLoader.cpp
     AnimationClipLoader.cpp
     AnimationStateMachineLoader.cpp
@@ -28,6 +31,6 @@ target_include_directories(NeneLoaders
     PRIVATE ${Stb_INCLUDE_DIR}
 )
 target_link_libraries(NeneLoaders
-    PUBLIC Nene::Core Nene::Geometry Nene::Animation
-    PRIVATE assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline
+    PUBLIC Nene::Geometry Nene::Animation
+    PRIVATE Nene::Core assimp::assimp nlohmann_json::nlohmann_json ozz_animation_offline
 )

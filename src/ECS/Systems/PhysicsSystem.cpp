@@ -2,7 +2,6 @@
 
 #include "ECS/Systems/PhysicsSystem.h"
 
-#include "Core/JoltJobSystem.h"
 #include "Core/NeneLogger.h"
 #include "Core/Profiler.h"
 #include "ECS/Components/ColliderComponent.h"
@@ -13,6 +12,7 @@
 #include "ECS/Events/CollisionEvent.h"
 #include "ECS/PhysicsSettings.h"
 #include "ECS/World.h"
+#include "JoltJobSystem.h"
 
 // Jolt.h must be included before any other Jolt header.
 #include <EASTL/algorithm.h>

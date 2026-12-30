@@ -63,7 +63,8 @@ add_subdirectory(Platform)
 target_compile_features(NeneRuntime PUBLIC cxx_std_20)
 target_include_directories(NeneRuntime PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneRuntime
-    PUBLIC Nene::Core Nene::Input Nene::Graphics Nene::ECS Nene::Scene Nene::Scripting Nene::GameStates
+    PUBLIC Nene::Core Nene::Input Nene::Platform Nene::GraphicsRuntime Nene::ECS
+    PRIVATE Nene::Graphics Nene::Scene nlohmann_json::nlohmann_json
 )
 
 add_subdirectory(Editor)
@@ -74,7 +75,8 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     endforeach()
     target_precompile_headers(NeneEditor PRIVATE <imgui.h> <EASTL/vector.h> <EASTL/unordered_map.h>)
     target_precompile_headers(NeneScene PRIVATE <nlohmann/json.hpp>)
-    target_precompile_headers(NeneScripting PRIVATE <sol/sol.hpp>)
+    target_precompile_headers(NeneLuaBindings PRIVATE <sol/sol.hpp>)
+    target_precompile_headers(NeneScripting REUSE_FROM NeneLuaBindings)
 endif()
 
 # Recompile build metadata consumers when HEAD changes without reconfiguring.
@@ -84,7 +86,9 @@ set_property(SOURCE
     APPEND PROPERTY OBJECT_DEPENDS "${build_info_header}"
 )
 
-target_link_libraries(NeneEngine PRIVATE Nene::Runtime Nene::Editor NeneBuildInfo)
+target_link_libraries(NeneEngine PRIVATE
+    Nene::Runtime Nene::Editor Nene::GameStates Nene::Loaders Nene::Scene Nene::Scripting NeneBuildInfo
+)
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
 copy_required_dlls(NeneEngine)

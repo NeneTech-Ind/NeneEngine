@@ -12,6 +12,6 @@ add_library(Nene::GameStates ALIAS NeneGameStates)
 target_compile_features(NeneGameStates PUBLIC cxx_std_20)
 target_include_directories(NeneGameStates PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneGameStates
-    PUBLIC Nene::Core
-    PRIVATE Nene::ECS Nene::Input
+    PUBLIC Nene::EASTL
+    PRIVATE Nene::Core Nene::ECS Nene::Input
 )

@@ -4,6 +4,7 @@
 #include "ECS/Components/MeshRendererComponent.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/World.h"
+#include "Graphics/Loaders/MeshLoader.h"
 #include "Graphics/Runtime/SceneAssetResolver.h"
 #include "../TestRenderAdapter.h"
 

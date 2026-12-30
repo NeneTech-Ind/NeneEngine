@@ -9,7 +9,6 @@ add_library(NeneGraphics STATIC
     "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12ResourceStore.h"
     "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentDX12SharedDevice.h"
     "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/DiligentImGuiBackend.h"
-    "${PROJECT_SOURCE_DIR}/include/Graphics/Backend/IImGuiBackend.h"
     DiligentDX12Adapter.cpp
     DiligentDX12DrawExecutor.cpp
     DiligentDX12DrawPreparation.cpp
@@ -32,7 +31,7 @@ target_compile_features(NeneGraphics PUBLIC cxx_std_20)
 target_include_directories(NeneGraphics PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneGraphics
     PUBLIC Nene::GraphicsRuntime Diligent-Win32Platform Diligent-GraphicsEngineD3D12-shared
-    PRIVATE Diligent-TextureLoader Diligent-Imgui
+    PRIVATE Nene::Loaders Diligent-TextureLoader Diligent-Imgui
 )
 
 if(NENEENGINE_ENABLE_RENDER_MARKERS)
