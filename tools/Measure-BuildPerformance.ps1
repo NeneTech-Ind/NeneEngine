@@ -37,7 +37,8 @@ function Read-NinjaLog {
     if (Test-Path -LiteralPath $path) {
         foreach ($line in [IO.File]::ReadLines($path)) {
             $fields = $line.Split("`t")
-            if ($fields.Count -ge 5 -and $fields[3] -match '\.(obj|lib|exe|dll)$') {
+            if ($fields.Count -ge 5 -and ($fields[3] -match '\.(obj|lib|exe|dll)$' -or
+                $fields[3] -eq 'src/CMakeFiles/NeneEngineRuntime')) {
                 $outputs[$fields[3]] = $line
             }
         }
@@ -68,6 +69,7 @@ function Invoke-Measurement([string]$Name, [string[]]$Arguments) {
         Objects = @($edges | Where-Object Output -Like '*.obj').Count
         TestObjects = @($edges | Where-Object Output -Like 'tests/*.obj').Count
         EditorLinkMs = [long]($edges | Where-Object Output -EQ 'src/NeneEngine.exe').Milliseconds
+        EditorRuntimeMs = [long]($edges | Where-Object Output -EQ 'src/CMakeFiles/NeneEngineRuntime').Milliseconds
     }
     $row | Export-Csv "$run/summary.csv" -Append
     Write-Host "$Name $($row.Seconds) s, $($row.Objects) objects"

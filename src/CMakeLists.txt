@@ -26,11 +26,20 @@ add_custom_target(NeneEngineBuildInfo
     VERBATIM
 )
 
-add_executable(NeneEngine WIN32
-    "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc"
-    "${CMAKE_CURRENT_BINARY_DIR}/NeneEngineVersion.rc"
-)
+block()
+    # Request a deployment log from the same vcpkg command for this executable only.
+    set(import_log "")
+    if(WIN32 AND VCPKG_APPLOCAL_DEPS AND NOT VCPKG_USE_LEGACY_APPLOCAL AND EXISTS "${Z_VCPKG_EXECUTABLE}")
+        set(VCPKG_APPLOCAL_DEPS OFF)
+        set(import_log "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>/runtime-imports.txt")
+    endif()
+    add_executable(NeneEngine WIN32
+        "${CMAKE_CURRENT_SOURCE_DIR}/WinMain.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc"
+        "${CMAKE_CURRENT_BINARY_DIR}/NeneEngineVersion.rc"
+    )
+    neneengine_stage_editor_runtime("${import_log}")
+endblock()
 add_library(NeneBuildInfo INTERFACE)
 add_dependencies(NeneBuildInfo NeneEngineBuildInfo)
 target_include_directories(NeneBuildInfo INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -91,5 +100,4 @@ target_link_libraries(NeneEngine PRIVATE
 )
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
-copy_required_dlls(NeneEngine)
 include("${PROJECT_SOURCE_DIR}/cmake/Install.cmake")
