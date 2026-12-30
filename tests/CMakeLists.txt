@@ -84,6 +84,14 @@ add_executable(NeneInputTests EXCLUDE_FROM_ALL
 target_link_libraries(NeneInputTests PRIVATE Nene::Input)
 add_test(NAME input.device COMMAND NeneInputTests)
 
+add_executable(NeneSceneTests EXCLUDE_FROM_ALL scene/SceneSerializationTests.cpp)
+target_link_libraries(NeneSceneTests PRIVATE Nene::Scene)
+add_test(NAME scene.serialization COMMAND NeneSceneTests)
+
+add_executable(NenePhysicsTests EXCLUDE_FROM_ALL ecs/PhysicsSystemTests.cpp)
+target_link_libraries(NenePhysicsTests PRIVATE Nene::ECS)
+add_test(NAME ecs.physics COMMAND NenePhysicsTests)
+
 add_test(NAME assets.runtime COMMAND Python3::Interpreter "${runtime_asset_validator}")
 add_test(NAME assets.validator COMMAND Python3::Interpreter -B
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/test_runtime_assets.py")
@@ -93,7 +101,7 @@ add_custom_target(check-tests
         --output-on-failure --no-tests=error
     DEPENDS NeneRuntimeLibraryTests NeneResourceManagerTests NeneInputTests
         NeneEditorTests NeneVisibilityTests NeneScriptingTests NeneRenderTests
-        NeneAnimationTests NeneClipPlaybackTests
+        NeneAnimationTests NeneClipPlaybackTests NeneSceneTests NenePhysicsTests
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL VERBATIM
 )
