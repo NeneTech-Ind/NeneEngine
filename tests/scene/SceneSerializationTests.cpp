@@ -8,6 +8,7 @@
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
+#include "ECS/World.h"
 #include "Scene/EntitySerializer.h"
 #include "Scene/SceneSerializer.h"
 

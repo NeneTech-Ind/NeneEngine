@@ -8,6 +8,7 @@ add_library(NeneScene STATIC
     "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelSpawner.h"
     "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelSpawnManifest.h"
     SceneSerializer.cpp
+    SceneFile.cpp
     RuntimeLevelLoader.cpp
     EntitySerializer.cpp
     Prefab/PrefabLibrary.cpp

@@ -6,6 +6,7 @@ add_library(NeneEditor STATIC
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/DeleteEntitiesCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/DuplicateEntitiesCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/GroupTransformCommand.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/IEditorCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/ReparentEntityCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/CreatePrefabCommand.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/DeleteEntitiesCommand.h"

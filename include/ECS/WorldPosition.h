@@ -8,6 +8,7 @@
 
 #include <EASTL/optional.h>
 #include <cstddef>
+#include <entt/entity/registry.hpp>
 
 namespace NeneEngine::ECS
 {

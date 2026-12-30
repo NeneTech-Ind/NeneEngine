@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <entt/entity/fwd.hpp>
+
 namespace NeneEngine
 {
 	namespace ECS
@@ -18,6 +20,9 @@ namespace NeneEngine
 
 		virtual void Execute(ECS::World& world) = 0;
 		virtual void Undo(ECS::World& world) = 0;
+
+	  protected:
+		static entt::registry& GetRegistry(ECS::World& world);
 	};
 
 } // namespace NeneEngine

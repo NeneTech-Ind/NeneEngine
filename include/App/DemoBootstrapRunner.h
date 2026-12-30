@@ -1,11 +1,14 @@
 #pragma once
 
-#include "ECS/World.h"
-
 #include <EASTL/span.h>
 
 namespace NeneEngine
 {
+	namespace ECS
+	{
+		class World;
+	}
+
 	class IRenderAdapter;
 	class ResourceLoadQueue;
 

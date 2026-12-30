@@ -4,6 +4,7 @@
 
 #include "ECS/Components/HierarchyComponent.h"
 
+#include <entt/entity/registry.hpp>
 #include <EASTL/algorithm.h>
 
 namespace NeneEngine
