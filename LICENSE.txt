@@ -84,7 +84,7 @@ a Project, include the following legible credit, even if you distribute
 no Engine files:
 
     Powered by NeneEngine
-    Copyright (c) 2026 Vlasov Daniil, Shabanov Timofey
+    Copyright (c) 2026-2027 Vlasov Daniil, Shabanov Timofey
     https://github.com/NeneTech-Ind/NeneEngine
 
 Place the credit in the Project's credits or About screen. If neither
