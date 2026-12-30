@@ -69,6 +69,12 @@ Controls
 License
 -------
 
-NeneEngine is released under the MIT License, see LICENSE.txt.
+The NeneEngine Non-Commercial License 1.0 allows non-commercial use,
+modification and distribution with attribution. Commercial use requires
+prior written permission from the relevant copyright holders.
+
+See section 3 of LICENSE.txt for the required project credit. Include
+LICENSE.txt when distributing the engine or its runtime with a game.
+
 Third-party libraries, fonts, icons and models keep their own licenses,
 listed in THIRD_PARTY_NOTICES.txt.
