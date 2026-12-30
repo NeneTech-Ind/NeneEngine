@@ -87,5 +87,5 @@ set_property(SOURCE
 target_link_libraries(NeneEngine PRIVATE Nene::Runtime Nene::Editor NeneBuildInfo)
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
-neneengine_deploy_app_runtime()
+copy_required_dlls(NeneEngine)
 include("${PROJECT_SOURCE_DIR}/cmake/Install.cmake")
