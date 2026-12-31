@@ -1,3 +1,4 @@
 #include "Win32ResourceIds.h"
 
 IDI_APP_ICON ICON "resources/app.ico"
+IDR_SPLASH RCDATA "../docs/assets/splash-screen.png"

@@ -1,6 +1,7 @@
 // AppBootstrapService.cpp
 
 #include "App/AppBootstrapService.h"
+#include "SplashScreen.h"
 
 #include "App/AppRuntimeConfigService.h"
 #include "App/AppWindowRuntimeService.h"
@@ -91,6 +92,7 @@ namespace NeneEngine
 		world.AddSystem(eastl::make_unique<ECS::PhysicsSystem>(jobSystem));
 		world.AddSystem(eastl::make_unique<ECS::SocketAttachmentSystem>(&app.GetInputManager()));
 		SubscribeCollisionLogger(world);
+		SplashScreen::SetStage(SplashScreen::Stage::Scene);
 		DemoScene::LoadOrCreate(world, app.GetResourceLoads(), width, height);
 		NENE_LOG_INFO("Demo scene loaded from {}", DemoScene::GetDefaultScenePath().string());
 
@@ -101,8 +103,10 @@ namespace NeneEngine
 			return false;
 		}
 
+		SplashScreen::SetStage(SplashScreen::Stage::Graphics);
 		if (!windowRuntimeService.Initialize(appConfig, world, primaryCameraEntity, width, height)) return false;
 
+		SplashScreen::SetStage(SplashScreen::Stage::Assets);
 		RunDemoBootstrap(world, windowRuntimeService.GetRenderers(), app.GetResourceLoads());
 		applyRuntimeConfig(appConfig);
 

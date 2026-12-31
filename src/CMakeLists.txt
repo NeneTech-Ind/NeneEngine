@@ -49,7 +49,7 @@ target_compile_definitions(NeneBuildInfo INTERFACE
 )
 
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/NeneEngine.rc" PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.ico"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.ico;${PROJECT_SOURCE_DIR}/docs/assets/splash-screen.png"
 )
 
 target_sources(NeneEngine PRIVATE
@@ -96,7 +96,7 @@ set_property(SOURCE
 )
 
 target_link_libraries(NeneEngine PRIVATE
-    Nene::Runtime Nene::Editor Nene::GameStates Nene::Loaders Nene::Scene Nene::Scripting NeneBuildInfo
+    Nene::Runtime Nene::Editor Nene::GameStates Nene::Loaders Nene::Scene Nene::Scripting NeneBuildInfo gdiplus shlwapi
 )
 target_compile_features(NeneEngine PRIVATE cxx_std_20)
 
