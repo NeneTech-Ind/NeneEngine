@@ -17,7 +17,9 @@
 #include <EASTL/unordered_set.h>
 #include <EASTL/vector.h>
 #include <cstdint>
-#include <entt/entt.hpp>
+#include <entt/entity/registry.hpp>
+#include <entt/signal/sigh.hpp>
+#include <functional>
 #include <string>
 #include <utility>
 

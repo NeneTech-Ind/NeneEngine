@@ -1,8 +1,9 @@
-#include "App/NeneEngineApp.h"
+#include "App/RunApplication.h"
 #include "BuildInfo.h"
 #include "Core/PathResolver.h"
 #include "Core/Profiler.h"
 
+#include <Windows.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +11,7 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -103,17 +105,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR commandLine, int)
 		if (crashTestMode) throw std::runtime_error("Controlled crash test");
 		if (HasCommandLineFlag(commandLine, L"--wait-for-profiler")) WaitForProfilerConnection();
 
-		NeneEngine::NeneEngineApp app;
-		if (!app.Init(1280, 720))
+		if (!NeneEngine::RunApplication(smokeTestMode))
 		{
 			ReportFatalError("Failed to initialize the application. See the NeneEngine log in Local AppData or the logs folder next to the executable.",
 			                 showFatalErrorDialog);
 			return -1;
 		}
 
-		if (smokeTestMode) return 0;
-
-		app.Run();
 		return 0;
 	}
 	catch (const std::exception& e)

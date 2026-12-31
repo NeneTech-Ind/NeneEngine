@@ -5,6 +5,7 @@
 
 #include <EASTL/vector.h>
 #include <cstddef>
+#include <entt/entity/registry.hpp>
 #include <string>
 
 namespace NeneEngine::ECS

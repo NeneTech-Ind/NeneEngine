@@ -8,6 +8,7 @@ add_library(NeneScene STATIC
     "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelSpawner.h"
     "${PROJECT_SOURCE_DIR}/include/Scene/Instantiation/ModelSpawnManifest.h"
     SceneSerializer.cpp
+    SceneFile.cpp
     RuntimeLevelLoader.cpp
     EntitySerializer.cpp
     Prefab/PrefabLibrary.cpp
@@ -22,5 +23,5 @@ target_compile_features(NeneScene PUBLIC cxx_std_20)
 target_include_directories(NeneScene PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneScene
     PUBLIC Nene::ECS nlohmann_json::nlohmann_json
-    PRIVATE Nene::GraphicsRuntime
+    PRIVATE Nene::GraphicsRuntime Nene::Loaders
 )

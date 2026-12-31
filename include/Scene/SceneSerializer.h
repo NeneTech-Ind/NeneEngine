@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ECS/World.h"
+#include "ECS/Entity.h"
 
 #include <EASTL/optional.h>
 #include <EASTL/shared_ptr.h>
@@ -13,6 +13,11 @@
 
 namespace NeneEngine
 {
+
+	namespace ECS
+	{
+		class World;
+	}
 
 	struct SceneCamera
 	{

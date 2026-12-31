@@ -1,5 +1,7 @@
 add_library(NeneECS STATIC
     "${PROJECT_SOURCE_DIR}/include/ECS/ScriptFieldValue.h"
+    # Field metadata is shared by the editor and Lua without requiring the Lua runtime.
+    "${PROJECT_SOURCE_DIR}/include/Scripting/ScriptFieldSchema.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/AnimationSettings.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/EventBus.h"
     "${PROJECT_SOURCE_DIR}/include/ECS/DebugDrawSettings.h"
@@ -52,6 +54,8 @@ add_library(NeneECS STATIC
     Systems/CameraControllerSystem.cpp
     Systems/DebugDrawControlSystem.cpp
     Systems/MovementSystem.cpp
+    Systems/JoltJobSystem.cpp
+    Systems/JoltJobSystem.h
     Systems/PhysicsSystem.cpp
     Systems/PlayerControllerSystem.cpp
     Systems/PrimitiveControlSystem.cpp
@@ -67,5 +71,5 @@ target_compile_features(NeneECS PUBLIC cxx_std_20)
 target_include_directories(NeneECS PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(NeneECS
     PUBLIC Nene::Core Nene::GraphicsRuntime Nene::Animation EnTT::EnTT
-    PRIVATE Nene::Input
+    PRIVATE Nene::Input Nene::Loaders Jolt::Jolt enkiTS::enkiTS
 )

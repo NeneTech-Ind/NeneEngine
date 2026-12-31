@@ -1,6 +1,7 @@
 // NeneEngineApp.cpp
 
 #include "App/NeneEngineApp.h"
+#include "RunApplication.h"
 #include "App/AppConfig.h"
 #include "App/AppInputBindings.h"
 #include "Core/NeneLogger.h"
@@ -14,6 +15,14 @@
 
 namespace NeneEngine
 {
+	bool RunApplication(bool smokeTestMode)
+	{
+		NeneEngineApp app;
+		if (!app.Init()) return false;
+		if (!smokeTestMode) app.Run();
+		return true;
+	}
+
 	NeneEngineApp::NeneEngineApp() = default;
 
 	NeneEngineApp::~NeneEngineApp()

@@ -3,7 +3,6 @@
 #include "Core/CachedResource.h"
 #include "Core/EASTLStdHash.h"
 #include "Core/ResourceLoadQueue.h"
-#include "Graphics/Loaders/MeshLoader.h"
 #include "Graphics/Runtime/MeshRenderBinding.h"
 
 #include <filesystem>
@@ -12,6 +11,8 @@
 namespace NeneEngine
 {
 	class IRenderAdapter;
+	struct ImportedModel;
+
 	struct ModelAsset
 	{
 		ResourceLoadState state = ResourceLoadState::Loading;

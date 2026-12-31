@@ -28,4 +28,5 @@ target_sources(NeneEngine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/AppBootstrapService.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/AppFrameLoopService.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/NeneEngineApp.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/RunApplication.h"
 )

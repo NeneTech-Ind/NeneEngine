@@ -49,19 +49,17 @@ jobs:
         env:
           CONFIG: ${{ matrix.config }}
         run: |
-          $preset = "$env:CONFIG-tests"
-          $buildDir = "out/build/x64-$preset"
-          cmake --preset "x64-$preset" "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows
+          cmake --preset "x64-$env:CONFIG" "-DPython3_EXECUTABLE=$env:PYTHON_EXECUTABLE" -DVCPKG_TARGET_TRIPLET=x64-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          cmake --build $buildDir --target NeneEngine
+          cmake --build --preset $env:CONFIG
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          cmake --build --preset $preset
+          cmake --build --preset "$env:CONFIG-tests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload diagnostics on failure
         if: failure()
         uses: ./.github/actions/upload-windows-diagnostics
         with:
-          preset: x64-${{ matrix.config }}-tests
+          preset: x64-${{ matrix.config }}

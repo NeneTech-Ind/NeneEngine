@@ -6,6 +6,7 @@ add_library(NeneEditor STATIC
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/DeleteEntitiesCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/DuplicateEntitiesCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/GroupTransformCommand.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/IEditorCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Commands/ReparentEntityCommand.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/CreatePrefabCommand.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/DeleteEntitiesCommand.h"
@@ -25,6 +26,7 @@ add_library(NeneEditor STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/ComponentPresenceCommand.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/Commands/IEditorCommand.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorAboutWindow.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorComponentActions.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorContext.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorHistory.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorScriptActions.h"
@@ -32,8 +34,13 @@ add_library(NeneEditor STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorLayer.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorPlayActions.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorSceneActions.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorSceneLoader.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorSceneSnapshot.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorSelection.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/EditorUnsavedSceneFlow.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/HierarchyMotionTracker.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/HierarchyReparentDrag.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/HierarchyTreeQueries.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/IEditorPanel.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/InspectorComponentEdits.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../include/Editor/InspectorMaterialEdits.h"
@@ -115,6 +122,6 @@ target_include_directories(NeneEditor
     PRIVATE "${NENEENGINE_IMGUIZMO_DIR}"
 )
 target_link_libraries(NeneEditor
-    PUBLIC Nene::Core Nene::ECS Nene::GraphicsRuntime Nene::Scene Diligent-Imgui
-    PRIVATE Nene::GameStates Nene::Input Nene::Scripting NeneBuildInfo comdlg32
+    PUBLIC Nene::Core Nene::Platform Nene::ECS Nene::GraphicsRuntime Nene::Scene Diligent-Imgui
+    PRIVATE Nene::GameStates Nene::Input Nene::Loaders Nene::Scripting NeneBuildInfo comdlg32
 )

@@ -3,9 +3,9 @@
 #pragma once
 
 #include "ECS/Entity.h"
-#include "ECS/World.h"
 #include "Editor/Commands/IEditorCommand.h"
 
+#include <entt/entity/registry.hpp>
 #include <string>
 #include <utility>
 
@@ -27,7 +27,7 @@ namespace NeneEngine
 	  private:
 		void Apply(ECS::World& world, const Component& value) const
 		{
-			auto& registry = world.GetRegistry();
+			auto& registry = GetRegistry(world);
 			if (registry.valid(m_entity) && registry.all_of<Component>(m_entity))
 				registry.patch<Component>(m_entity, [&value](Component& component) { component = value; });
 		}

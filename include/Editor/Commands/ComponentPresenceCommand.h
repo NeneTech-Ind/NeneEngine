@@ -3,9 +3,9 @@
 #pragma once
 
 #include "ECS/Entity.h"
-#include "ECS/World.h"
 #include "Editor/Commands/IEditorCommand.h"
 
+#include <entt/entity/registry.hpp>
 #include <string>
 #include <utility>
 
@@ -33,7 +33,7 @@ namespace NeneEngine
 	  private:
 		void SetPresent(ECS::World& world, bool present)
 		{
-			entt::registry& registry = world.GetRegistry();
+			entt::registry& registry = GetRegistry(world);
 			if (!registry.valid(m_entity)) return;
 
 			if (present)

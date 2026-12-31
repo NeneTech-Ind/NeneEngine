@@ -46,6 +46,9 @@ include(cmake/OzzAnimation.cmake)
 include(cmake/Dependencies.cmake)
 include(cmake/RuntimeDependencies.cmake)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(runtime_asset_validator "${PROJECT_SOURCE_DIR}/tools/validate_runtime_assets.py")
+
 set(NENEENGINE_VENDOR "NeneTech Ind")
 option(BUILD_TESTING "Build NeneEngine test targets" ON)
 if(BUILD_TESTING)

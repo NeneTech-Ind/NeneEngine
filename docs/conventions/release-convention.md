@@ -18,7 +18,8 @@ Set-Location ../NeneEngine-package-X.Y.Z
 git -c core.longpaths=true submodule update --init --recursive
 
 cmake --preset x64-relwithdebinfo
-cmake --build out/build/x64-relwithdebinfo --config RelWithDebInfo
+cmake --build --preset relwithdebinfo
+cmake --build --preset relwithdebinfo-tests
 cpack --config out/build/x64-relwithdebinfo/CPackConfig.cmake -C RelWithDebInfo
 
 $expectedSha = git rev-parse --verify 'vX.Y.Z^{commit}'
@@ -31,6 +32,10 @@ Run the commands in order and stop at the first failure. CPack writes two ZIPs f
 
 - `NeneEngine-X.Y.Z-win64.zip` contains the executable, application DLLs, demo scene configuration and assets.
 - `NeneEngine-X.Y.Z-win64-symbols.zip` contains the linker PDBs for `NeneEngine.exe` and the bundled Diligent Direct3D 12 DLL.
+
+Run `python tools/validate_runtime_assets.py` to check the [runtime manifest](../../packaging/runtime-assets.txt) without building the editor. CTest and CPack run the same check. List each file once with a project-relative path starting with `assets/`. Include external model files, shader sources and any existing `.texture.json` files for shipped textures.
+
+The validator follows literal Lua calls to `require`, `nene.world.spawn` and `nene.world.load_level`. Check paths assembled at runtime in the extracted build.
 
 The [package check](../../tools/Test-ReleasePackage.ps1) looks for the required files, including both PDBs, and checks the archive names and executable version. The two copies of `build-info.json` must match, and the SHA must agree with the local tag. The script runs `--smoke-test` and `--crash-test` from the extracted runtime with fresh profiles, then compares the crash report's `buildId` and SHA with the archive metadata.
 

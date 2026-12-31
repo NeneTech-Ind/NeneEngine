@@ -2,11 +2,18 @@
 
 #pragma once
 
-#include "Core/ResourceLoadQueue.h"
-#include "ECS/World.h"
-
 #include <cstdint>
 #include <filesystem>
+
+namespace NeneEngine
+{
+	class ResourceLoadQueue;
+
+	namespace ECS
+	{
+		class World;
+	}
+}
 
 namespace NeneEngine::DemoScene
 {

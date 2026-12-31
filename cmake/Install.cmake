@@ -1,3 +1,9 @@
+# CPack also installs Runtime on release branches with BUILD_TESTING disabled.
+install(CODE "
+    execute_process(COMMAND [==[${Python3_EXECUTABLE}]==] [==[${runtime_asset_validator}]==]
+        COMMAND_ERROR_IS_FATAL ANY)
+" COMPONENT Runtime)
+
 include("${CMAKE_CURRENT_LIST_DIR}/InstallLicenses.cmake")
 
 install(TARGETS

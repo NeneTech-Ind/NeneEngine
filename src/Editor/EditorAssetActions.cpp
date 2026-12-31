@@ -10,6 +10,7 @@
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/TagComponent.h"
 #include "ECS/Components/TransformComponent.h"
+#include "ECS/World.h"
 #include "Editor/Commands/CreatePrefabCommand.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorHistory.h"

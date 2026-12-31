@@ -4,6 +4,7 @@
 
 #include "ECS/Components/TransformComponent.h"
 
+#include <entt/entity/registry.hpp>
 #include <glm/common.hpp>
 #include <glm/vector_relational.hpp>
 #include <utility>
