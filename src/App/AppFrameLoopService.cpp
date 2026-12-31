@@ -1,6 +1,7 @@
 // AppFrameLoopService.cpp
 
 #include "App/AppFrameLoopService.h"
+#include "SplashScreen.h"
 
 #include "App/AppRuntimeConfigService.h"
 #include "App/AppWindowRuntimeService.h"
@@ -34,6 +35,13 @@ namespace NeneEngine
 		running = true;
 		timer.Reset();
 
+		bool splashOpen = true;
+		const auto finishStartup = [&]()
+		{
+			if (!splashOpen) return;
+			SplashScreen::Close();
+			splashOpen = false;
+		};
 		bool drawingResizeFrame = false;
 		std::exception_ptr resizeError;
 		const IWindow::SizeMoveHandler handleSizeMove = [&](SizeMoveEvent event)
@@ -72,6 +80,7 @@ namespace NeneEngine
 
 			if (windowRuntimeService.AreAllWindowsMinimized())
 			{
+				finishStartup();
 				timer.Stop();
 				windowRuntimeService.WaitForWindowMessages(kPausedWaitTimeoutMs);
 				continue;
@@ -91,6 +100,7 @@ namespace NeneEngine
 				NENE_PROFILE_SCOPE("Render");
 				windowRuntimeService.Render();
 			}
+			finishStartup();
 			EndFramePhase(timer, windowRuntimeService);
 			NENE_PROFILE_FRAME();
 		}

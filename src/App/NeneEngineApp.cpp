@@ -1,6 +1,7 @@
 // NeneEngineApp.cpp
 
 #include "App/NeneEngineApp.h"
+#include "SplashScreen.h"
 #include "RunApplication.h"
 #include "App/AppConfig.h"
 #include "App/AppInputBindings.h"
@@ -17,6 +18,7 @@ namespace NeneEngine
 {
 	bool RunApplication(bool smokeTestMode)
 	{
+		SplashScreen splash(!smokeTestMode);
 		NeneEngineApp app;
 		if (!app.Init()) return false;
 		if (!smokeTestMode) app.Run();
@@ -52,6 +54,7 @@ namespace NeneEngine
 			        width, height))
 				return false;
 
+			SplashScreen::SetStage(SplashScreen::Stage::Shaders);
 			if (auto* renderer = m_windowRuntimeService.GetMainRenderer())
 			{
 				NENE_PROFILE_SCOPE("Default Shader Warmup");
@@ -64,6 +67,7 @@ namespace NeneEngine
 				}
 			}
 
+			SplashScreen::SetStage(SplashScreen::Stage::Editor);
 			m_editorLayer.Initialize(
 			    m_world, m_scriptEngine, m_runtimeLevelLoader, m_gameStateMachine,
 			    m_windowRuntimeService.GetMainImGuiBackend(),
@@ -78,6 +82,7 @@ namespace NeneEngine
 			m_editorLayer.SetPrefabLibrary(m_prefabLibrary);
 			m_windowRuntimeService.SetMainWindowCloseRequestHandler(
 			    [this]() { return m_editorLayer.HandleWindowCloseRequest(); });
+			SplashScreen::SetStage(SplashScreen::Stage::FirstFrame);
 			return true;
 		}
 		catch (const std::exception& e)
