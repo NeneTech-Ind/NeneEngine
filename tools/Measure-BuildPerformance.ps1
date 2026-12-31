@@ -6,14 +6,20 @@ Measures Windows editor builds in a new Ninja tree under out/performance.
 ./tools/Measure-BuildPerformance.ps1 -Configuration Release -Jobs 12
 .EXAMPLE
 ./tools/Measure-BuildPerformance.ps1 -Sccache C:/tools/sccache.exe
+.EXAMPLE
+./tools/Measure-BuildPerformance.ps1 -Configuration Release -PchPairs 3
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Cache')]
 param(
     [ValidateSet('Debug', 'Release', 'RelWithDebInfo')]
     [string]$Configuration = 'Release',
     [ValidateRange(1, 256)]
     [int]$Jobs = 12,
-    [string]$Sccache
+    [Parameter(ParameterSetName = 'Cache')]
+    [string]$Sccache,
+    [Parameter(ParameterSetName = 'Compare', Mandatory)]
+    [ValidateRange(1, 100)]
+    [int]$PchPairs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -73,7 +79,7 @@ function Invoke-Measurement([string]$Name, [string[]]$Arguments) {
     }
     $row | Export-Csv "$run/summary.csv" -Append
     Write-Host "$Name $($row.Seconds) s, $($row.Objects) objects"
-    if ($Name -in 'source', 'header' -and !$row.Objects) {
+    if ($Name -match '(^|-)(source|header)$' -and !$row.Objects) {
         throw "No objects rebuilt for $Name. Check dependency tracking in $log"
     }
 }
@@ -92,6 +98,32 @@ function Measure-Invalidation([string]$Name, [string]$Source) {
             $file.LastWriteTimeUtc = $original
         }
     }
+}
+
+function Compare-PrecompiledHeaders {
+    for ($pair = 1; $pair -le $PchPairs; $pair++) {
+        $order = if ($pair % 2) { 'on', 'off' } else { 'off', 'on' }
+        foreach ($mode in $order) {
+            $prefix = "$pair-$mode"
+            $disable = if ($mode -eq 'on') { 'OFF' } else { 'ON' }
+            Invoke-Measurement "$prefix-configure" ($configure + @(
+                "-DCMAKE_DISABLE_PRECOMPILE_HEADERS=$disable", '-DCMAKE_CXX_COMPILER_LAUNCHER='))
+            Invoke-Measurement "$prefix-clean" ($editor + '--clean-first')
+            $pch = @(Import-Csv "$run/$prefix-clean.csv" | Where-Object Output -Like '*/cmake_pch.cxx.obj')
+            if (($pch.Count -gt 0) -ne ($mode -eq 'on')) { throw "Unexpected PCH state for $prefix" }
+            Measure-Invalidation "$prefix-source" 'src/Scene/SceneSerializer.cpp'
+            Measure-Invalidation "$prefix-header" 'include/ECS/World.h'
+            Measure-Invalidation "$prefix-sol-header" "$build/vcpkg_installed/x64-windows/include/sol/sol.hpp"
+            Invoke-Measurement "$prefix-tests" ($compile + 'check-tests')
+        }
+    }
+
+    Import-Csv "$run/summary.csv" | Group-Object { $_.Scenario -replace '^\d+-', '' } | ForEach-Object {
+        $values = @($_.Group.Seconds | ForEach-Object { [double]$_ } | Sort-Object)
+        $middle = $values.Count -shr 1
+        $median = ($values[$middle] + $values[$values.Count - 1 - $middle]) / 2
+        [pscustomobject]@{ Scenario = $_.Name; MedianSeconds = $median.ToString('F3', [cultureinfo]::InvariantCulture) }
+    } | Export-Csv "$run/medians.csv"
 }
 
 function Test-NinjaIncludes([string]$Name) {
@@ -155,6 +187,10 @@ try {
     $configure = @('--preset', $preset, '-B', $build)
     $compile = @('--build', $build, '--parallel', $Jobs, '--target')
     $editor = $compile + 'NeneEngine'
+    if ($PchPairs) {
+        Compare-PrecompiledHeaders
+        return
+    }
     Invoke-Measurement 'configure' ($configure + @('-DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF', '-DCMAKE_CXX_COMPILER_LAUNCHER='))
     Invoke-Measurement 'clean' $editor
     Test-NinjaIncludes 'clean'
